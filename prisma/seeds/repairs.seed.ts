@@ -1121,6 +1121,7 @@ export async function seedRepairs(
     touch(t, moved.edit.at);
   }
   // One of two mechanics taken off (any open ticket), a demo mechanic when one is on it
+  let removals = 0;
   for (const t of take(
     (t) =>
       !t.editedAt &&
@@ -1137,6 +1138,29 @@ export async function seedRepairs(
       (a) => !(a.repairTicketId === t.id && a.mechanicId === off.id),
     );
     off.openCount -= 1;
+    Object.assign(t, editStamp(edit));
+    touch(t, edit.at);
+    removals++;
+  }
+  // Not enough two mechanic tickets today: a ticket logged with a second mechanic from the same
+  // garage, whom the Chief then took off (the create assigned them, so no assignment row stays).
+  // Every seed has open Assigned tickets, so the bell always has this type (AC-29)
+  for (const t of take(
+    (t) =>
+      !t.editedAt &&
+      t.repairStatus === RepairStatus.ASSIGNED &&
+      crewOf(t).length === 1,
+    Math.max(0, 2 - removals),
+  )) {
+    const [kept] = crewOf(t);
+    const sameGarage = crews.filter(
+      (c) => c.garage === kept.garage && c.id !== kept.id,
+    );
+    if (!sameGarage.length) continue;
+    const off =
+      sameGarage.find((c) => c.demo && c.email !== CHIEF.email) ??
+      pick(sameGarage);
+    const edit = removeMechanic(t.id!, off, recentAfter(t));
     Object.assign(t, editStamp(edit));
     touch(t, edit.at);
   }
