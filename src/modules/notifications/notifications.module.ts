@@ -6,6 +6,7 @@ import { InboxService } from './inbox.service';
 import { NotificationBus } from './notification-bus';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
+import { NotificationRetentionJob } from './notification-retention.job';
 import { PreferencesService } from './preferences.service';
 
 // Spec 0031. Global so every service that changes a ticket can call notify() in its transaction
@@ -20,6 +21,7 @@ import { PreferencesService } from './preferences.service';
     NotificationBus,
     PreferencesService,
     DueAlertsJob,
+    NotificationRetentionJob,
     NotificationEmailSender,
   ],
   exports: [NotificationsService, NotificationEmailSender],

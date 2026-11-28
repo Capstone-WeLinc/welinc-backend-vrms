@@ -9,7 +9,8 @@ export type JobName =
   | 'delivery-worker'
   | 'fleet-reconcile'
   | 'delivery-retention'
-  | 'due-alerts';
+  | 'due-alerts'
+  | 'notification-retention';
 
 /**
  * Reports a scheduled job's failure as a Sentry issue tagged with the job name. Never throws and
