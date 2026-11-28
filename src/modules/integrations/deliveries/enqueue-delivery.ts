@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { DeliveryKind, Prisma } from '@prisma/client';
-import { KIND_ROUTES } from './delivery-kinds';
+import type { Prisma } from '@prisma/client';
+import { KIND_ROUTES, type HttpKind } from './delivery-kinds';
 
 export type EnqueueInput = {
-  kind: DeliveryKind;
+  kind: HttpKind;
   /** The message as the other system reads it, minus `eventId` (set here) and `eventVersion` (set at send). */
   payload: Record<string, unknown>;
   repairTicketId?: string;

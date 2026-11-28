@@ -5,7 +5,7 @@ import type { Env } from '../../../config/env';
 import { reportJobFailure } from '../../../monitoring/job-failure';
 import { SettingsService } from '../../../settings/settings.service';
 import { ServiceTokens } from '../service-tokens';
-import { KIND_ROUTES, type KindRoute } from './delivery-kinds';
+import { isHttpKind, KIND_ROUTES, type KindRoute } from './delivery-kinds';
 import {
   DeliveryStore,
   type ClaimedDelivery,
@@ -89,6 +89,10 @@ export class DeliveryWorker {
   }
 
   private async deliver(row: ClaimedDelivery, now: () => Date) {
+    if (!isHttpKind(row.kind)) {
+      // Spec 0031 slice 4 adds the email branch; nothing queues email rows before it
+      throw new Error(`No sender for delivery kind ${row.kind}`);
+    }
     const route = KIND_ROUTES[row.kind];
     let payload: Record<string, unknown> = row.payload;
     let version: SentVersion | undefined;

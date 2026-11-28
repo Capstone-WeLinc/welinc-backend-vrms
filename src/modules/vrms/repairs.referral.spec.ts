@@ -8,6 +8,7 @@ import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { RepairsService } from './repairs.service';
 import type { CreateRepairDto } from './dto/create-repair.dto';
 import { withDueDateMocks } from './due-dates.helper-spec';
+import { fakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
 jest.mock('../integrations/bms/bms-repair-updates', () => ({
@@ -120,6 +121,7 @@ function setup(
     new FakeSettings(),
     new FakeEmbeddings().asService(),
     new FakeFleet().asClient(),
+    fakeNotifications(),
   );
   jest
     .spyOn(

@@ -7,6 +7,7 @@ import { AppService } from './app.service';
 import SharedModule from './shared/shared.module';
 import AuthModule from './auth/auth.module';
 import { VrmsModule } from './modules/vrms/vrms.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
 import { AiModule } from './modules/ai/ai.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
@@ -25,6 +26,7 @@ import { MonitoringModule } from './monitoring/monitoring.module';
     ScheduleModule.forRoot(),
     SharedModule,
     AuthModule,
+    NotificationsModule,
     VrmsModule,
     KnowledgeModule,
     AiModule,

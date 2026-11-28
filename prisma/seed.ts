@@ -11,6 +11,7 @@ import { seedRepairs } from './seeds/repairs.seed';
 import { seedKnowledge } from './seeds/knowledge.seed';
 import { seedPermissions } from './seeds/permissions.seed';
 import { seedSettings } from './seeds/settings.seed';
+import { seedNotifications } from './seeds/notifications.seed';
 import { SEED } from './seeds/random';
 import { referenceProblem, seedGuard } from './seeds/guard';
 
@@ -22,6 +23,12 @@ const prisma = new PrismaClient({ adapter });
 
 async function cleanDatabase(prisma: PrismaClient) {
   console.log('Cleaning database...');
+  await prisma.notification.deleteMany({});
+  await prisma.notificationPreference.deleteMany({});
+  // Spec 0029's rows point at tickets and trucks, so they go first (local test runs leave some)
+  await prisma.delivery.deleteMany({});
+  await prisma.expediteRequest.deleteMany({});
+  await prisma.referral.deleteMany({});
   await prisma.knowledgeSuggestion.deleteMany({});
   await prisma.knowledgeEntryChange.deleteMany({});
   // Audit rows first: the database refuses to delete a ticket that still has them (spec 0010, AC-8).
@@ -116,6 +123,7 @@ async function main() {
   await seedRepairs(prisma, { now, vehicles, drivers, entries, categoryId });
   await seedPermissions(prisma);
   await prisma.$transaction((tx) => seedSettings(tx));
+  await seedNotifications(prisma, now);
 
   console.log('Database seeded successfully!');
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');

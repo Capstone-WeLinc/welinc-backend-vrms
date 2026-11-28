@@ -15,7 +15,10 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import type { Request } from 'express';
+import { get as httpGet, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
+import { NotificationBus } from '../../modules/notifications/notification-bus';
 import { AppModule } from '../../app.module';
 import {
   SESSION_CONFIG,
@@ -156,7 +159,7 @@ describe('Route decorators (AC-7)', () => {
     expect(misplaced.map(label)).toEqual([]);
   });
 
-  it('opens only the health check and the cookie session routes (spec 0003, AC-16) to everyone, and only /permissions/me, the nav counts (spec 0027, AC-5), the attachment routes (spec 0017, AC-12; spec 0018, AC-9) and the session status to any signed in user', () => {
+  it('opens only the health check and the cookie session routes (spec 0003, AC-16) to everyone, and only /permissions/me, the notification routes (spec 0031, AC-21), the nav counts (spec 0027, AC-5), the attachment routes (spec 0017, AC-12; spec 0018, AC-9) and the session status to any signed in user', () => {
     expect(routes.filter((r) => r.isPublic).map(label)).toEqual([
       'GET /',
       'GET /vrms/health',
@@ -168,6 +171,14 @@ describe('Route decorators (AC-7)', () => {
     ]);
     expect(routes.filter((r) => r.authenticated).map(label)).toEqual([
       'GET /vrms/permissions/me',
+      // Spec 0031, AC-21: every VRMS session, for its own notifications only
+      'GET /vrms/notifications/inbox',
+      'GET /vrms/notifications/inbox/count',
+      'PATCH /vrms/notifications/inbox/read-all',
+      'PATCH /vrms/notifications/inbox/tickets/:ticketId/read',
+      'PATCH /vrms/notifications/inbox/:id/read',
+      'PATCH /vrms/notifications/inbox/:id/unread',
+      'GET /vrms/notifications/stream',
       'GET /vrms/nav/counts',
       'GET /vrms/repairs/:id/attachments',
       'DELETE /vrms/repairs/:id/attachments/:attachmentId',
@@ -211,6 +222,30 @@ const stubService = () =>
 
 const UUID = '00000000-0000-4000-8000-0000000000e1';
 
+/** The status of a GET that may never end (spec 0031's stream); the request is closed once known. */
+async function streamStatus(server: Server, path: string, role: string) {
+  if (!server.listening) {
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+  }
+  const { port } = server.address() as AddressInfo;
+  return new Promise<number>((resolve, reject) => {
+    const req = httpGet(
+      {
+        port,
+        path,
+        headers: { 'x-test-role': role, authorization: 'Bearer test' },
+      },
+      (res) => {
+        resolve(res.statusCode ?? 0);
+        req.destroy();
+      },
+    );
+    req.on('error', (err) => {
+      if (!req.destroyed) reject(err);
+    });
+  });
+}
+
 const TEST_SESSION_CONFIG: SessionConfig = {
   webAppUrl: 'http://localhost:8001',
   webAppOrigin: 'http://localhost:8001',
@@ -234,6 +269,7 @@ describe('Every route against every matrix role, under the default matrix (AC-15
       ),
     );
     deps.delete(PermissionsService);
+    deps.delete(NotificationBus);
     const moduleRef = await Test.createTestingModule({
       // The upload route's per user throttle guard needs its options (spec 0017, AC-12)
       imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10_000 }])],
@@ -241,6 +277,11 @@ describe('Every route against every matrix role, under the default matrix (AC-15
       providers: [
         ...[...deps].map((dep) => ({ provide: dep, useValue: stubService() })),
         { provide: PermissionsService, useClass: FakePermissions },
+        // The notification stream (spec 0031) subscribes and must be able to let go
+        {
+          provide: NotificationBus,
+          useValue: { openCount: () => 0, subscribe: () => () => undefined },
+        },
         // The session routes (spec 0003) read their config and check the bearer themselves
         { provide: SESSION_CONFIG, useValue: TEST_SESSION_CONFIG },
         {
@@ -276,6 +317,16 @@ describe('Every route against every matrix role, under the default matrix (AC-15
       route.authenticated ||
       (route.keys ?? []).some((key) => granted.has(key));
     const path = route.path.replace(/:\w+/g, UUID);
+    if (route.path.endsWith('/stream')) {
+      // A server sent events stream never ends on its own: read the status, then hang up
+      const status = await streamStatus(
+        app.getHttpServer() as Server,
+        path,
+        role,
+      );
+      expect(status).toBe(allowed ? 200 : 403);
+      return;
+    }
     const res = await (
       request(
         app.getHttpServer() as Parameters<typeof request>[0],

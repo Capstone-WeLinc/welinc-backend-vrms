@@ -15,6 +15,7 @@ import { editNote } from './ticket-edits';
 import { TicketEditsService } from './ticket-edits.service';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import { OutsideShopsService } from '../integrations/fleet/outside-shops.service';
+import { fakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
 jest.mock('../integrations/bms/bms-repair-updates', () => ({
@@ -132,6 +133,7 @@ function setup(
     new FakeSettings({ 'tickets.odometer_jump_warn_km': 5000 }),
     embeddings.asService(),
     new OutsideShopsService(fleet.asClient()),
+    fakeNotifications(),
   );
   return { service, tx, prisma, repairs, embeddings, fleet };
 }

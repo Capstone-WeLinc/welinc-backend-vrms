@@ -42,6 +42,7 @@ import {
   type TicketRow,
 } from './repairs.service';
 import { OutsideShopsService } from '../integrations/fleet/outside-shops.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { assertFresh, editNote, stampEdit } from './ticket-edits';
 import {
@@ -88,6 +89,7 @@ export class TicketEditsService {
     private readonly settings: SettingsService,
     private readonly embeddings: EmbeddingService,
     private readonly outsideShops: OutsideShopsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ── Outside shop (spec 0029, AC-36) ───────────────────────────────────────
@@ -469,6 +471,31 @@ export class TicketEditsService {
         if (removedEvent) await write(removedEvent);
         if (addedEvent) await write(addedEvent);
       }
+      // Spec 0031, AC-1: the mechanics added and removed hear of it, in this transaction
+      await this.notifications.notify(
+        tx,
+        { userId: user.sub, name: whoName(user) },
+        [
+          ...(added.length
+            ? [
+                {
+                  type: 'ticket.assigned' as const,
+                  ticketId: id,
+                  mechanicIds: added.map((m) => m.id),
+                },
+              ]
+            : []),
+          ...(removed.length
+            ? [
+                {
+                  type: 'ticket.unassigned' as const,
+                  ticketId: id,
+                  mechanicIds: removed.map((m) => m.id),
+                },
+              ]
+            : []),
+        ],
+      );
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,

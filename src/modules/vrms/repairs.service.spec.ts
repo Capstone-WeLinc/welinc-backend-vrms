@@ -28,6 +28,7 @@ import { UpdateRepairStatusDto } from './dto/update-repair-status.dto';
 import { FakeSettings } from '../../settings/settings.fake';
 import { FakeEmbeddings } from '../ai/embedding.fake';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
+import { fakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0029: the VMMS repair event has its own tests (repairs.referral.spec.ts)
 jest.mock('../integrations/vmms-repair-events', () => ({
@@ -112,6 +113,7 @@ function setup() {
       new FakeSettings(),
       new FakeEmbeddings().asService(),
       new FakeFleet().asClient(),
+      fakeNotifications(),
     ),
   };
 }
@@ -437,6 +439,7 @@ function listSetup() {
       new FakeSettings(),
       new FakeEmbeddings().asService(),
       new FakeFleet().asClient(),
+      fakeNotifications(),
     ),
   };
 }
@@ -692,6 +695,7 @@ describe('RepairsService.findAuditEvents', () => {
       new FakeSettings(),
       new FakeEmbeddings().asService(),
       new FakeFleet().asClient(),
+      fakeNotifications(),
     );
     await service.findAuditEvents({ ticketId: GARAGE }, asAdmin);
     const [args] = prisma.auditLog.findMany.mock.calls[0] as [
@@ -715,6 +719,7 @@ describe('RepairsService.findAuditEvents', () => {
         new FakeSettings(),
         new FakeEmbeddings().asService(),
         new FakeFleet().asClient(),
+        fakeNotifications(),
       );
 
       await service.findAuditEvents(query, asMechanic);
@@ -768,6 +773,7 @@ describe('RepairsService.findAuditEvents', () => {
         new FakeSettings(),
         new FakeEmbeddings().asService(),
         new FakeFleet().asClient(),
+        fakeNotifications(),
       );
       await service.findAuditEvents(query, ability);
       const [args] = prisma.auditLog.findMany.mock.calls[0] as [
@@ -826,6 +832,7 @@ describe('RepairsService.findAuditEvents', () => {
         new FakeSettings(),
         new FakeEmbeddings().asService(),
         new FakeFleet().asClient(),
+        fakeNotifications(),
       );
       const full = service.findAuditCatalog(asAdmin);
       expect(full.map((c) => c.category)).toEqual([
@@ -858,6 +865,7 @@ describe('RepairsService.findAuditEvents', () => {
       new FakeSettings(),
       new FakeEmbeddings().asService(),
       new FakeFleet().asClient(),
+      fakeNotifications(),
     );
     await service.findAuditEvents({ actorId: GARAGE }, asAdmin);
     const [args] = prisma.auditLog.findMany.mock.calls[0] as [
@@ -925,6 +933,7 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
         new FakeSettings(),
         new FakeEmbeddings().asService(),
         new FakeFleet().asClient(),
+        fakeNotifications(),
       ),
     };
   }
@@ -1018,6 +1027,7 @@ describe('RepairsService.findAuditActors (AC-10)', () => {
         new FakeSettings(),
         new FakeEmbeddings().asService(),
         new FakeFleet().asClient(),
+        fakeNotifications(),
       ),
     };
   }

@@ -168,6 +168,19 @@ export class PermissionsService implements OnApplicationBootstrap {
     return keys;
   }
 
+  /**
+   * Spec 0031, AC-3: every role code whose grants hold `key` in the loaded matrix (custom roles
+   * included), the reverse of `keysFor`. Empty when the key's module is off or nothing is loaded.
+   */
+  rolesHolding(key: PermissionKey): string[] {
+    const owner = catalogEntry(key)?.module;
+    if (owner && !this.settings.isModuleOn(owner)) return [];
+    return [...(this.grants ?? new Map<string, ReadonlySet<PermissionKey>>())]
+      .filter(([, keys]) => keys.has(key))
+      .map(([role]) => role)
+      .sort();
+  }
+
   /** Built per request and never cached, because its conditions carry the caller's id (AC-9). */
   abilityFor(user: Pick<AuthUser, 'sub' | 'roles'>): AppAbility {
     return buildAbility(user.sub, this.keysFor(user.roles.map((r) => r.role)));

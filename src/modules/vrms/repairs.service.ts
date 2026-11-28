@@ -106,6 +106,7 @@ import { loadStats } from '../knowledge/knowledge-stats';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
 import { EmbeddingService } from '../ai/embedding.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   checkResolutions,
   formatIssue,
@@ -334,6 +335,7 @@ export class RepairsService {
     private readonly settings: SettingsService,
     private readonly embeddings: EmbeddingService,
     private readonly fleet: VmmsFleetClient,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -695,6 +697,14 @@ export class RepairsService {
     });
     // Child 0003, AC-17: BMS gets one update with the ticket as created, Assigned or not
     await queueBmsRepairUpdate(tx, ticket.id, CHANGE_REASON.opened);
+    // Spec 0031, AC-1: each mechanic named on create hears of it, in this transaction
+    await this.notifications.notify(
+      tx,
+      reporter,
+      mechanicIds.length
+        ? [{ type: 'ticket.assigned', ticketId: ticket.id, mechanicIds }]
+        : [],
+    );
 
     return { ...ticket, ...(await this.dueFields(tx, ticket.id)) };
   }

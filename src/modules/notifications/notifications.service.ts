@@ -1,0 +1,338 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PermissionsService } from '../../auth/permissions/permissions.service';
+import {
+  clip,
+  MESSAGE_MAX,
+  NOTIFICATION_CATALOG,
+  NOTIFICATION_TYPES,
+  NotificationData,
+  NotificationType,
+  RecipientRule,
+  TITLE_MAX,
+} from './notification-catalog';
+import { chunkNew, publish } from './notify-channel';
+
+type Tx = Prisma.TransactionClient;
+
+/**
+ * Whose action caused the events. A person carries their welinc-auth id (from the token, never a
+ * body); a job, VMMS or BMS has none, so nobody is skipped (AC-2).
+ */
+export type NotifyActor =
+  | { userId: string; name: string }
+  | { userId: null; name: 'VRMS' | 'VMMS' | 'BMS' };
+
+export type NotifyEvent = {
+  type: NotificationType;
+  /** Every type except `referral.received`. */
+  ticketId?: string;
+  /** `referral.received`. */
+  referralId?: string;
+  /** The `changed` rule: the Mechanic ids added or removed. */
+  mechanicIds?: string[];
+  /** The change itself: old and new priority or date, remarks, reason, BMS job order. */
+  data?: NotificationData;
+};
+
+type Recipient = { userId: string; viaAssigned: boolean };
+
+type Planned = {
+  event: NotifyEvent;
+  recipient: Recipient;
+  rank: number;
+};
+
+const TIMED = new Set<NotificationType>(['ticket.due_soon', 'ticket.overdue']);
+
+const TYPE_RANK = new Map(NOTIFICATION_TYPES.map((t, i) => [t, i]));
+
+type TicketSnapshot = {
+  id: string;
+  repairNumber: string;
+  priority: string;
+  dueAt: Date | null;
+  plate: string;
+  issue: string | null;
+  assigned: string[];
+};
+
+/**
+ * Spec 0031: VRMS's one notification service. `notify` runs inside the transaction of the change
+ * that caused the events, so a rolled back change leaves no row and sends nothing (AC-1).
+ */
+@Injectable()
+export class NotificationsService {
+  constructor(private readonly permissions: PermissionsService) {}
+
+  /**
+   * Takes every event of one action, resolves recipients in the transaction, skips the actor,
+   * keeps one item per person (AC-31), applies the person's choices and writes the rows. Returns
+   * the ids written per person.
+   */
+  async notify(
+    tx: Tx,
+    actor: NotifyActor,
+    events: NotifyEvent[],
+  ): Promise<Record<string, string[]>> {
+    if (!events.length) return {};
+    const tickets = await this.loadTickets(tx, events);
+    const referrals = await this.loadReferrals(tx, events);
+    const planned: Planned[] = [];
+    for (const event of events) {
+      const ticket = event.ticketId ? tickets.get(event.ticketId) : undefined;
+      if (event.ticketId && !ticket) continue;
+      for (const recipient of await this.recipients(tx, event, ticket)) {
+        if (actor.userId && recipient.userId === actor.userId) continue; // AC-2
+        planned.push({
+          event,
+          recipient,
+          rank: TYPE_RANK.get(event.type) ?? 99,
+        });
+      }
+    }
+    const chosen = mergePerPerson(planned);
+    if (!chosen.length) return {};
+
+    const prefs = await tx.notificationPreference.findMany({
+      where: {
+        authUserId: { in: [...new Set(chosen.map((p) => p.recipient.userId))] },
+        type: { in: [...new Set(chosen.map((p) => p.event.type))] },
+      },
+    });
+    const prefOf = (userId: string, type: string) =>
+      prefs.find((p) => p.authUserId === userId && p.type === type);
+
+    const rows: Prisma.NotificationCreateManyInput[] = [];
+    for (const { event, recipient } of chosen) {
+      const entry = NOTIFICATION_CATALOG[event.type];
+      const locked =
+        entry.bellLocked === 'all' ||
+        (entry.bellLocked === 'assigned' && recipient.viaAssigned);
+      const pref = prefOf(recipient.userId, event.type);
+      const inApp = locked ? true : (pref?.inApp ?? true);
+      // AC-19: the email channel joins here with the email slice (spec 0031, slice 4)
+      const email = false;
+      if (!inApp && !email) continue;
+
+      const ticket = event.ticketId ? tickets.get(event.ticketId) : undefined;
+      const referral = event.referralId
+        ? referrals.get(event.referralId)
+        : undefined;
+      const data = snapshot(event, ticket, referral);
+      const text = entry.text(data, actor.name);
+      rows.push({
+        id: randomUUID(),
+        recipientUserId: recipient.userId,
+        type: event.type,
+        category: entry.category,
+        severity: entry.severity(data),
+        title: clip(text.title, TITLE_MAX),
+        message: clip(text.message, MESSAGE_MAX),
+        data,
+        actorUserId: actor.userId,
+        actorName: actor.name.slice(0, 100),
+        targetType: entry.target,
+        targetId:
+          entry.target === 'REFERRAL'
+            ? (event.referralId ?? null)
+            : (event.ticketId ?? null),
+        repairTicketId: event.ticketId ?? null,
+        inApp,
+      });
+    }
+    if (!rows.length) return {};
+    await tx.notification.createMany({ data: rows });
+
+    const byUser: Record<string, string[]> = {};
+    for (const row of rows) {
+      if (!row.inApp) continue;
+      (byUser[row.recipientUserId] ??= []).push(row.id as string);
+    }
+    await publish(tx, chunkNew(byUser));
+    return byUser;
+  }
+
+  private async recipients(
+    tx: Tx,
+    event: NotifyEvent,
+    ticket: TicketSnapshot | undefined,
+  ): Promise<Recipient[]> {
+    const found = new Map<string, Recipient>();
+    const add = (userId: string, viaAssigned: boolean) => {
+      const had = found.get(userId);
+      found.set(userId, {
+        userId,
+        viaAssigned: viaAssigned || (had?.viaAssigned ?? false),
+      });
+    };
+    for (const rule of NOTIFICATION_CATALOG[event.type].recipients) {
+      for (const userId of await this.byRule(tx, rule, event, ticket)) {
+        add(userId, rule.kind === 'assigned' || rule.kind === 'changed');
+      }
+    }
+    return [...found.values()];
+  }
+
+  private async byRule(
+    tx: Tx,
+    rule: RecipientRule,
+    event: NotifyEvent,
+    ticket: TicketSnapshot | undefined,
+  ): Promise<string[]> {
+    if (rule.kind === 'assigned') return ticket?.assigned ?? [];
+    if (rule.kind === 'changed') {
+      if (!event.mechanicIds?.length) return [];
+      const mechanics = await tx.mechanic.findMany({
+        where: { id: { in: event.mechanicIds }, isActive: true },
+        select: { authUserId: true },
+      });
+      return mechanics.map((m) => m.authUserId);
+    }
+    // AC-3: roles from the matrix, temporary roles included (roles holds them too)
+    const roles = this.permissions.rolesHolding(rule.key);
+    if (!roles.length) return [];
+    const people = await tx.vrmsPerson.findMany({
+      where: { isActive: true, deleted: false, roles: { hasSome: roles } },
+      select: { authUserId: true },
+    });
+    return people.map((p) => p.authUserId);
+  }
+
+  private async loadTickets(tx: Tx, events: NotifyEvent[]) {
+    const ids = [
+      ...new Set(
+        events.map((e) => e.ticketId).filter((id): id is string => !!id),
+      ),
+    ];
+    const map = new Map<string, TicketSnapshot>();
+    if (!ids.length) return map;
+    const rows = await tx.repairTicket.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        repairNumber: true,
+        priority: true,
+        dueAt: true,
+        vehicle: { select: { plateNumber: true } },
+        issues: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          take: 1,
+          select: { category: { select: { name: true } } },
+        },
+        assignments: {
+          where: { mechanic: { isActive: true } },
+          select: { mechanic: { select: { authUserId: true } } },
+        },
+      },
+    });
+    for (const row of rows) {
+      map.set(row.id, {
+        id: row.id,
+        repairNumber: row.repairNumber,
+        priority: row.priority,
+        dueAt: row.dueAt,
+        plate: row.vehicle.plateNumber,
+        issue: row.issues[0]?.category?.name ?? null,
+        assigned: row.assignments.map((a) => a.mechanic.authUserId),
+      });
+    }
+    return map;
+  }
+
+  private async loadReferrals(tx: Tx, events: NotifyEvent[]) {
+    const ids = [
+      ...new Set(
+        events.map((e) => e.referralId).filter((id): id is string => !!id),
+      ),
+    ];
+    const map = new Map<string, NotificationData>();
+    if (!ids.length) return map;
+    const rows = await tx.referral.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        vehiclePlate: true,
+        workOrderNumber: true,
+        findings: true,
+      },
+    });
+    for (const row of rows) {
+      map.set(row.id, {
+        plate: row.vehiclePlate,
+        woNumber: row.workOrderNumber,
+        findingsCount: Array.isArray(row.findings) ? row.findings.length : 0,
+      });
+    }
+    return map;
+  }
+}
+
+/**
+ * AC-31: one item per person per action. A priority change and a due date change in one action
+ * become one `ticket.priority_changed` that also names the date; otherwise the type first in the
+ * catalog wins (an assignment beats a due date change on the same edit).
+ */
+export function mergePerPerson(planned: Planned[]): Planned[] {
+  const byUser = new Map<string, Planned[]>();
+  for (const p of planned) {
+    const list = byUser.get(p.recipient.userId) ?? [];
+    list.push(p);
+    byUser.set(p.recipient.userId, list);
+  }
+  const out: Planned[] = [];
+  for (const list of byUser.values()) {
+    list.sort((a, b) => a.rank - b.rank);
+    const first = list[0];
+    const due = list.find((p) => p.event.type === 'ticket.due_changed');
+    if (first.event.type === 'ticket.priority_changed' && due) {
+      out.push({
+        ...first,
+        event: {
+          ...first.event,
+          data: { ...first.event.data, dueAt: due.event.data?.dueAt ?? null },
+        },
+        recipient: {
+          userId: first.recipient.userId,
+          viaAssigned: list.some((p) => p.recipient.viaAssigned),
+        },
+      });
+      continue;
+    }
+    out.push({
+      ...first,
+      recipient: {
+        userId: first.recipient.userId,
+        viaAssigned: list.some((p) => p.recipient.viaAssigned),
+      },
+    });
+  }
+  return out;
+}
+
+/** The `data` snapshot: the ticket or referral values, then the change's own values on top. */
+function snapshot(
+  event: NotifyEvent,
+  ticket: TicketSnapshot | undefined,
+  referral: NotificationData | undefined,
+): NotificationData {
+  const base: NotificationData = ticket
+    ? {
+        repairNumber: ticket.repairNumber,
+        plate: ticket.plate,
+        issue: ticket.issue,
+        priority: ticket.priority,
+        // Only the timed alerts read the ticket's own date; a change passes its dates itself,
+        // and a priority change names a date only when merged with one (AC-31)
+        ...(TIMED.has(event.type)
+          ? { dueAt: ticket.dueAt?.toISOString() ?? null }
+          : {}),
+      }
+    : { ...referral };
+  const extra = { ...event.data };
+  for (const key of ['remarks', 'reason'] as const) {
+    if (typeof extra[key] === 'string') extra[key] = clip(extra[key]);
+  }
+  return { ...base, ...extra };
+}

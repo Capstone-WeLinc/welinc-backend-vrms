@@ -14,6 +14,7 @@ import type { SettingKey } from '../../settings/catalog';
 import { FakeEmbeddings } from '../ai/embedding.fake';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import { photoRows } from './photo-rules.fake';
+import { fakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
 jest.mock('../integrations/bms/bms-repair-updates', () => ({
@@ -164,6 +165,7 @@ function setup(
       }),
       new FakeEmbeddings().asService(),
       new FakeFleet().asClient(),
+      fakeNotifications(),
     ),
   };
 }
