@@ -11,10 +11,13 @@ import {
   CANCEL_REASONS,
   CHANGE_SUGGESTIONS,
   DRIVERS,
+  DUE_EARLIER_REASONS,
+  DUE_LATER_REASONS,
   NEW_ENTRY_SUGGESTIONS,
   PROBLEMS,
   Problem,
   REMARKS,
+  SEND_BACK_REMARKS,
   UNLOCK_REASONS,
   VEHICLES,
 } from './catalog';
@@ -22,16 +25,19 @@ import { SeededEntry } from './knowledge.seed';
 import {
   computeDueAt,
   decimalHours,
+  dueReason,
   type DueSettings,
 } from '../../src/modules/vrms/due-dates';
 import { SETTINGS_CATALOG } from '../../src/settings/catalog';
-import { seedActor, VRMS_ADMIN } from './shared-ids';
+import { CHIEF, seedActor, VRMS_ADMIN } from './shared-ids';
 import {
   AuditEventData,
   costEvent,
   createdEvent,
+  dueDateEvent,
   garageEvent,
   knowledgeLinkEvent,
+  mechanicsChangedEvent,
   statusEvent,
   unlockEvent,
 } from '../../src/modules/vrms/audit-events';
@@ -165,10 +171,12 @@ export async function seedRepairs(
   );
   // As on create: the date when the ticket was logged, from its issues pushed just before it.
   // No knowledge history at that moment, so a linked issue counts its fix's estimate.
-  const seedDue = (
+  // `at` is when the date is worked out: create, or a later priority edit (which can escalate)
+  const dueResult = (
     ticketId: string,
     priority: RepairPriority,
     createdAt: number,
+    at = createdAt,
   ) => {
     const issues = rows.issues
       .filter((issue) => issue.repairTicketId === ticketId)
@@ -187,14 +195,13 @@ export async function seedRepairs(
             : null,
         };
       });
-    const result = computeDueAt(
+    return computeDueAt(
       { priority, createdAt: new Date(createdAt) },
       issues,
       DUE_SETTINGS,
       new Map(),
-      new Date(createdAt),
+      new Date(at),
     );
-    return { dueAt: result.dueAt, dueAtSource: result.source };
   };
 
   // ── Crews ────────────────────────────────────────────────────────────────
@@ -269,6 +276,79 @@ export async function seedRepairs(
       note: event.note,
       createdAt: new Date(at),
     });
+
+  // ── Edits a person makes after create, each writing the rows the API writes ──
+  type DueSource = 'PRIORITY' | 'ISSUE_TYPE' | 'MANUAL';
+  type Edit = { at: number; email: string };
+  const editStamp = (edit: Edit) => ({
+    editedAt: new Date(edit.at),
+    editedByUserId: seedActor(edit.email).actorUserId,
+    editedByName: seedActor(edit.email).actorName,
+  });
+
+  /** Spec 0019: the Admin raises the priority; an automatic date moves with it (spec 0030). */
+  const raisePriority = (
+    ticketId: string,
+    priority: RepairPriority,
+    createdAt: number,
+    dueBefore: Date,
+    at: number,
+  ) => {
+    const next: RepairPriority =
+      priority === 'LOW'
+        ? pick<RepairPriority>(['MEDIUM', 'HIGH'])
+        : priority === 'MEDIUM'
+          ? 'HIGH'
+          : 'CRITICAL';
+    const after = dueResult(ticketId, next, createdAt, at);
+    audit(ticketId, at, ADMIN, {
+      action: 'TICKET_EDITED',
+      changes: [{ field: 'priority', before: priority, after: next }],
+      note: null,
+    });
+    // setDueAt's row, 1 ms after the edit (stampedAt): one action, one bell item (AC-31)
+    if (+after.dueAt !== +dueBefore) {
+      audit(
+        ticketId,
+        at + 1,
+        ADMIN,
+        dueDateEvent(dueBefore, after.dueAt, dueReason(after, 'PRIORITY')),
+      );
+    }
+    return {
+      priority: next,
+      dueAt: after.dueAt,
+      dueAtSource: after.source as DueSource,
+      edit: { at: at + 1, email: ADMIN },
+    };
+  };
+
+  /** Spec 0030: the Admin moves the date by hand, earlier or later, and says why. */
+  const moveDueByHand = (ticketId: string, dueBefore: Date, at: number) => {
+    let moved = +dueBefore + (chance(0.5) ? -1 : 1) * between(2, 8) * HOUR;
+    if (moved < at + HOUR) moved = +dueBefore + between(4, 24) * HOUR;
+    const dueAt = new Date(Math.round(moved / 60_000) * 60_000);
+    const reason = pick(
+      +dueAt < +dueBefore ? DUE_EARLIER_REASONS : DUE_LATER_REASONS,
+    );
+    audit(ticketId, at, ADMIN, dueDateEvent(dueBefore, dueAt, reason));
+    return {
+      dueAt,
+      dueAtSource: 'MANUAL' as DueSource,
+      edit: { at, email: ADMIN },
+    };
+  };
+
+  /** Spec 0019: the Chief takes one mechanic off the job (the Admin, when it is the Chief). */
+  const removeMechanic = (
+    ticketId: string,
+    off: { name: string; email: string | null },
+    at: number,
+  ): Edit => {
+    const by = off.email === CHIEF.email ? ADMIN : CHIEF.email;
+    audit(ticketId, at, by, mechanicsChangedEvent('removed', [off.name]));
+    return { at, email: by };
+  };
 
   const historyStart = now - HISTORY_MONTHS * 30 * DAY;
 
@@ -395,11 +475,17 @@ export async function seedRepairs(
     };
     const startAt = addWorkHours(createdAt, between(...QUEUE[priority]));
     const partsWait = chance(0.3) ? between(1, 5) * DAY : 0;
-    const fvAt = addWorkHours(startAt + partsWait, workHours);
+    const firstFvAt = addWorkHours(startAt + partsWait, workHours);
+    // Now and then the Chief's check sends the job back (move M6) and the crew sends it again
+    const sentBack = chance(0.07);
+    const returnAt = sentBack
+      ? addWorkHours(firstFvAt, between(0.5, 6))
+      : firstFvAt;
+    const fvAt = sentBack ? addWorkHours(returnAt, between(1, 6)) : firstFvAt;
     const costAt = addWorkHours(fvAt, between(0.5, 8));
     const completeAt = addWorkHours(costAt, between(0.5, 12));
 
-    const cancels = chance(0.05);
+    const cancels = !sentBack && chance(0.05);
     const cancelFromProgress = cancels && chance(0.3);
     const cancelAt = cancels
       ? addWorkHours(cancelFromProgress ? startAt : createdAt, between(0.5, 12))
@@ -413,6 +499,9 @@ export async function seedRepairs(
           ? RepairStatus.IN_PROGRESS
           : RepairStatus.ASSIGNED;
     else if (now < startAt) status = RepairStatus.ASSIGNED;
+    else if (now < firstFvAt) status = RepairStatus.IN_PROGRESS;
+    else if (now < returnAt) status = RepairStatus.FOR_VERIFICATION;
+    // Sent back and being worked on again
     else if (now < fvAt) status = RepairStatus.IN_PROGRESS;
     else if (now < completeAt) status = RepairStatus.FOR_VERIFICATION;
     else status = RepairStatus.CLOSED;
@@ -432,6 +521,9 @@ export async function seedRepairs(
     const reachedVerification =
       status === RepairStatus.FOR_VERIFICATION ||
       status === RepairStatus.CLOSED;
+    // The latest move to For verification that has happened: the first one while it still waits
+    const fvDoneAt = sentBack && now < fvAt ? firstFvAt : fvAt;
+    const returned = sentBack && now >= returnAt;
     const costsIn =
       status === RepairStatus.CLOSED ||
       (status === RepairStatus.FOR_VERIFICATION && costAt <= now);
@@ -489,6 +581,7 @@ export async function seedRepairs(
     const cancellationReason =
       status === RepairStatus.CANCELLED ? pick(CANCEL_REASONS) : null;
     const remarks = reachedVerification && chance(0.3) ? pick(REMARKS) : null;
+    const sendBackRemark = sentBack ? pick(SEND_BACK_REMARKS) : null;
 
     audit(ticketId, createdAt, ADMIN, createdEvent());
     let lastChange = createdAt;
@@ -554,8 +647,8 @@ export async function seedRepairs(
       const linkedWhileOpen =
         linked &&
         (closedAt == null || linkAt! < closedAt) &&
-        linkAt! < (reachedVerification ? fvAt : Infinity);
-      const linkedBeforeVerification = linked && linkAt! < fvAt;
+        linkAt! < (reachedVerification ? fvDoneAt : Infinity);
+      const linkedBeforeVerification = linked && linkAt! < fvDoneAt;
 
       const rootCause = pick(problem.rootCauses);
       const report = pick(problem.reports);
@@ -581,7 +674,7 @@ export async function seedRepairs(
               )
             : 0;
         const from = Math.max(startAt, linkAt!);
-        const to = reachedVerification ? fvAt : Math.min(now, fvAt);
+        const to = reachedVerification ? fvDoneAt : Math.min(now, fvAt);
         entry!.steps.forEach((text, i) => {
           const checked = i < doneCount;
           rows.steps.push({
@@ -611,7 +704,7 @@ export async function seedRepairs(
           resolutionNote: note,
           hoursSpent: chance(0.88) ? hours : null,
           followedKnownFix: linkedBeforeVerification ? chance(0.9) : null,
-          resolvedAt: new Date(fvAt),
+          resolvedAt: new Date(fvDoneAt),
         };
       }
 
@@ -635,7 +728,7 @@ export async function seedRepairs(
         updatedAt: new Date(
           Math.max(
             createdAt,
-            reachedVerification ? fvAt : createdAt,
+            reachedVerification ? fvDoneAt : createdAt,
             linked ? linkAt! : createdAt,
           ),
         ),
@@ -651,10 +744,31 @@ export async function seedRepairs(
       });
     });
 
+    // Sent for verification, then returned by the Chief with what still needs work (M6)
+    if (returned) {
+      audit(
+        ticketId,
+        firstFvAt,
+        worker,
+        statusEvent(RepairStatus.IN_PROGRESS, RepairStatus.FOR_VERIFICATION),
+      );
+      audit(
+        ticketId,
+        returnAt,
+        CHIEF.email,
+        statusEvent(
+          RepairStatus.FOR_VERIFICATION,
+          RepairStatus.IN_PROGRESS,
+          sendBackRemark,
+        ),
+      );
+      lastChange = returnAt;
+    }
+
     if (reachedVerification) {
       audit(
         ticketId,
-        fvAt,
+        fvDoneAt,
         worker,
         statusEvent(
           RepairStatus.IN_PROGRESS,
@@ -662,7 +776,7 @@ export async function seedRepairs(
           remarks,
         ),
       );
-      lastChange = fvAt;
+      lastChange = fvDoneAt;
     }
 
     // ── Costs ──
@@ -796,16 +910,66 @@ export async function seedRepairs(
     }
     rows.parts.push(...ticketParts);
 
+    // ── Edits before work starts: a raised priority, a date moved by hand, or one of two
+    // mechanics taken off the job ──
+    let finalPriority = priority;
+    const due = dueResult(ticketId, priority, createdAt);
+    let dueAt = due.dueAt;
+    let dueAtSource: DueSource = due.source;
+    let edited: Edit | null = null;
+    const editUntil = Math.min(startAt, closedAt ?? Infinity, now);
+    const editAt =
+      editUntil - createdAt > HOUR
+        ? createdAt + between(0.2, 0.8) * (editUntil - createdAt)
+        : null;
+    const editKind = editAt == null ? 1 : random();
+    if (editAt != null && editKind < 0.05 && priority !== 'CRITICAL') {
+      const raised = raisePriority(
+        ticketId,
+        priority,
+        createdAt,
+        due.dueAt,
+        editAt,
+      );
+      finalPriority = raised.priority;
+      dueAt = raised.dueAt;
+      dueAtSource = raised.dueAtSource;
+      edited = raised.edit;
+    } else if (editAt != null && editKind < 0.09) {
+      const moved = moveDueByHand(ticketId, due.dueAt, editAt);
+      dueAt = moved.dueAt;
+      dueAtSource = moved.dueAtSource;
+      edited = moved.edit;
+    }
+    let assigned = crew;
+    if (editAt != null && crew.length === 2 && chance(0.25)) {
+      const at = editAt + between(5, 30) * 60_000;
+      if (at < editUntil) {
+        const removal = removeMechanic(ticketId, crew[1], at);
+        assigned = [crew[0]];
+        if (isOpen) crew[1].openCount -= 1;
+        if (!edited || at > edited.at) edited = removal;
+      }
+    }
+    if (edited) lastChange = Math.max(lastChange, edited.at);
+
     rows.tickets.push({
       id: ticketId,
       repairNumber,
       repairStatus: status,
-      priority,
+      priority: finalPriority,
       vehicleId: vehicle.id,
       driverId: driver.id,
       garageId: garage.id,
       odometer: km,
-      ...seedDue(ticketId, priority, createdAt),
+      dueAt,
+      dueAtSource,
+      ...(edited && editStamp(edited)),
+      // Returned by the Chief and not sent again yet: the "Sent back to me" list (spec 0027)
+      sentBackAt:
+        returned && status === RepairStatus.IN_PROGRESS
+          ? new Date(returnAt)
+          : null,
       reportedByUserId: VRMS_ADMIN.id,
       reportedByName: VRMS_ADMIN.name,
       // Whoever closes a ticket verified it (Admin today)
@@ -828,7 +992,7 @@ export async function seedRepairs(
       lastActivityAt: new Date(lastChange),
       closedAt: closedAt ? new Date(closedAt) : null,
     });
-    for (const c of crew) {
+    for (const c of assigned) {
       rows.assignments.push({
         id: uuid(),
         repairTicketId: ticketId,
@@ -856,6 +1020,125 @@ export async function seedRepairs(
     recent.unlockReason = UNLOCK_REASONS[0];
     recent.updatedAt = new Date(at);
     audit(recent.id!, at, ADMIN, unlockEvent(UNLOCK_REASONS[0]));
+  }
+
+  // ── Live examples (spec 0031, AC-29) ──
+  // The history makes send backs and edits now and then; these make sure today's queue shows
+  // each one fresh on open tickets, so the bell has them read and unread and "Sent back to me"
+  // has work in it
+  type TicketRow = (typeof rows.tickets)[number];
+  const crewOf = (t: TicketRow) =>
+    rows.assignments
+      .filter((a) => a.repairTicketId === t.id)
+      .map((a) => crews.find((c) => c.id === a.mechanicId)!);
+  const lastAuditAt = (t: TicketRow) =>
+    Math.max(
+      ...rows.audits
+        .filter((a) => a.repairTicketId === t.id)
+        .map((a) => +(a.createdAt as Date)),
+    );
+  /** A moment in the last day and a half, after everything already on the ticket. */
+  const recentAfter = (t: TicketRow) =>
+    Math.min(
+      now - 5 * 60_000,
+      Math.max(lastAuditAt(t) + 10 * 60_000, now - between(1, 36) * HOUR),
+    );
+  const touch = (t: TicketRow, at: number) => {
+    t.updatedAt = new Date(Math.max(+(t.updatedAt as Date), at));
+  };
+  const used = new Set<string>();
+  const take = (filter: (t: TicketRow) => boolean, n: number) => {
+    const picked = shuffle(
+      rows.tickets.filter((t) => !used.has(t.id!) && filter(t)),
+    ).slice(0, n);
+    for (const t of picked) used.add(t.id!);
+    return picked;
+  };
+  const inProgressCount = (crewId: string) =>
+    rows.assignments.filter(
+      (a) =>
+        a.mechanicId === crewId &&
+        rows.tickets.find((t) => t.id === a.repairTicketId)?.repairStatus ===
+          RepairStatus.IN_PROGRESS,
+    ).length;
+
+  // Sent back to a demo mechanic who has no other truck in progress (one at a time)
+  for (const t of take(
+    (t) =>
+      t.repairStatus === RepairStatus.FOR_VERIFICATION &&
+      crewOf(t).some((c) => c.demo) &&
+      crewOf(t).every((c) => inProgressCount(c.id) === 0),
+    2,
+  )) {
+    const at = recentAfter(t);
+    audit(
+      t.id!,
+      at,
+      CHIEF.email,
+      statusEvent(
+        RepairStatus.FOR_VERIFICATION,
+        RepairStatus.IN_PROGRESS,
+        pick(SEND_BACK_REMARKS),
+      ),
+    );
+    t.repairStatus = RepairStatus.IN_PROGRESS;
+    t.sentBackAt = new Date(at);
+    touch(t, at);
+    counts.FOR_VERIFICATION--;
+    counts.IN_PROGRESS++;
+  }
+  const waiting = (t: TicketRow) =>
+    t.repairStatus === RepairStatus.ASSIGNED && !t.editedAt;
+  // A priority raised on a ticket logged in the last few days
+  for (const t of take(
+    (t) =>
+      waiting(t) &&
+      t.priority !== 'CRITICAL' &&
+      t.dueAtSource !== 'MANUAL' &&
+      now - +(t.createdAt as Date) < 3 * DAY,
+    2,
+  )) {
+    const at = recentAfter(t);
+    const raised = raisePriority(
+      t.id!,
+      t.priority as RepairPriority,
+      +(t.createdAt as Date),
+      t.dueAt as Date,
+      at,
+    );
+    t.priority = raised.priority;
+    t.dueAt = raised.dueAt;
+    t.dueAtSource = raised.dueAtSource;
+    Object.assign(t, editStamp(raised.edit));
+    touch(t, raised.edit.at);
+  }
+  // A date moved by hand
+  for (const t of take((t) => waiting(t) && t.dueAt != null, 2)) {
+    const moved = moveDueByHand(t.id!, t.dueAt as Date, recentAfter(t));
+    t.dueAt = moved.dueAt;
+    t.dueAtSource = moved.dueAtSource;
+    Object.assign(t, editStamp(moved.edit));
+    touch(t, moved.edit.at);
+  }
+  // One of two mechanics taken off (any open ticket), a demo mechanic when one is on it
+  for (const t of take(
+    (t) =>
+      !t.editedAt &&
+      (t.repairStatus === RepairStatus.ASSIGNED ||
+        t.repairStatus === RepairStatus.IN_PROGRESS) &&
+      crewOf(t).length === 2,
+    2,
+  )) {
+    const crewHere = crewOf(t);
+    const off =
+      crewHere.find((c) => c.demo && c.email !== CHIEF.email) ?? crewHere[1];
+    const edit = removeMechanic(t.id!, off, recentAfter(t));
+    rows.assignments = rows.assignments.filter(
+      (a) => !(a.repairTicketId === t.id && a.mechanicId === off.id),
+    );
+    off.openCount -= 1;
+    Object.assign(t, editStamp(edit));
+    touch(t, edit.at);
   }
 
   // lastActivityAt is the newest audit row's time, as the API keeps it (spec 0010, AC-10)

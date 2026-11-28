@@ -19,8 +19,10 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 /** Older items are left out, as retention would have deleted most of them. */
 const KEEP_DAYS = 45;
-/** Items on open tickets newer than this are unread about four times in five. */
+/** Items newer than this are often still unread: most on open tickets, half on finished ones. */
 const FRESH_DAYS = 3;
+/** The API writes a priority edit's recomputed date 1 ms after it (stampedAt): one action. */
+const SAME_ACTION_MS = 5;
 
 type Row = Prisma.NotificationCreateManyInput;
 
@@ -56,8 +58,8 @@ function item(
 }
 
 /** When the person would have opened it: minutes to hours later, never in the future. */
-function readTime(at: Date, now: number, fresh: boolean): Date | null {
-  if (fresh && random() < 0.8) return null;
+function readTime(at: Date, now: number, unreadChance: number): Date | null {
+  if (random() < unreadChance) return null;
   const t = Math.min(at.getTime() + around(0.1, 6) * HOUR, now - 60_000);
   return new Date(Math.max(t, at.getTime()));
 }
@@ -106,9 +108,12 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     extra: NotificationData = {},
     target: string | null = ticket?.id ?? null,
   ) => {
-    const fresh =
-      now - at.getTime() < FRESH_DAYS * DAY &&
-      (!ticket || !isFinished(ticket.repairStatus));
+    const fresh = now - at.getTime() < FRESH_DAYS * DAY;
+    const unreadChance = !fresh
+      ? 0
+      : ticket && isFinished(ticket.repairStatus)
+        ? 0.5
+        : 0.8;
     const data: NotificationData = ticket
       ? {
           repairNumber: ticket.repairNumber,
@@ -128,7 +133,7 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
         actor,
         data,
         ticket?.id ?? null,
-        readTime(at, now, fresh),
+        readTime(at, now, unreadChance),
       );
       rows.push({ ...row, targetId: target });
     }
@@ -173,17 +178,37 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
       createdAt: true,
     },
   });
+  type Change = { field: string; before: string | null; after: string | null };
+  const changesOf = (row: (typeof audit)[number]) =>
+    (row.changes ?? []) as Change[];
+  // AC-31: a priority edit and the date it moved are one action, so one item
+  const priorityAt = new Map<string, number[]>();
+  for (const row of audit) {
+    if (changesOf(row).some((c) => c.field === 'priority')) {
+      const list = priorityAt.get(row.repairTicketId!) ?? [];
+      list.push(row.createdAt.getTime());
+      priorityAt.set(row.repairTicketId!, list);
+    }
+  }
+  const sameAction = (ticketId: string, dueRowAt: number) =>
+    (priorityAt.get(ticketId) ?? []).some(
+      (t) => dueRowAt >= t && dueRowAt - t <= SAME_ACTION_MS,
+    );
+  const dueRowAfter = (ticketId: string, at: number) =>
+    audit.find(
+      (r) =>
+        r.repairTicketId === ticketId &&
+        r.createdAt.getTime() > at &&
+        r.createdAt.getTime() - at <= SAME_ACTION_MS &&
+        changesOf(r).some((c) => c.field === 'dueAt'),
+    );
   for (const row of audit) {
     const ticket = tickets.get(row.repairTicketId!);
     if (!ticket) continue;
     const actor: Actor = row.actorUserId
       ? { userId: row.actorUserId, name: row.actorName ?? 'VRMS' }
       : { userId: null, name: row.actorName ?? 'VRMS' };
-    const changes = (row.changes ?? []) as {
-      field: string;
-      before: string | null;
-      after: string | null;
-    }[];
+    const changes = changesOf(row);
     const change = (field: string) => changes.find((c) => c.field === field);
     const at = row.createdAt;
     if (row.action === 'STATUS_CHANGE') {
@@ -228,14 +253,23 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     } else {
       // AC-31: a priority change names the date changed with it, as one item
       const priority = change('priority');
-      const due = change('dueAt');
+      const dueRow = priority ? dueRowAfter(ticket.id, at.getTime()) : null;
+      const due =
+        change('dueAt') ??
+        (dueRow
+          ? changesOf(dueRow).find((c) => c.field === 'dueAt')
+          : undefined);
       if (priority) {
         add('ticket.priority_changed', at, ticket.mechanics, actor, ticket, {
           priority: priority.after,
           oldPriority: priority.before,
           ...(due?.after ? { dueAt: due.after } : {}),
         });
-      } else if (due?.before && due.after) {
+      } else if (
+        due?.before &&
+        due.after &&
+        !sameAction(ticket.id, at.getTime())
+      ) {
         add('ticket.due_changed', at, ticket.mechanics, actor, ticket, {
           dueAt: due.after,
           oldDueAt: due.before,
@@ -310,6 +344,20 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
         ticket,
         { dueAt },
       );
+    }
+  }
+
+  // AC-29: every type in both states, whatever the dice gave this run. Someone not opening the
+  // newest item of a type yet, or having opened the oldest, is still a real inbox.
+  for (const type of new Set(rows.map((r) => r.type))) {
+    const ofType = rows
+      .filter((r) => r.type === type)
+      .sort((a, b) => +(a.createdAt as Date) - +(b.createdAt as Date));
+    if (ofType.length < 2) continue;
+    if (ofType.every((r) => r.readAt)) ofType[ofType.length - 1].readAt = null;
+    if (ofType.every((r) => !r.readAt)) {
+      const at = +(ofType[0].createdAt as Date);
+      ofType[0].readAt = new Date(Math.min(at + HOUR, now - 60_000));
     }
   }
 
