@@ -1,7 +1,10 @@
+import type { PermissionKey } from '../../auth/permissions/catalog';
+import { FakePermissions } from '../../auth/permissions/permissions.fake';
+import { UserRole } from '../../auth/built-in-roles.testing';
 import { FakeSettings } from '../../settings/settings.fake';
 import type { PrismaService } from '../../shared/prisma.service';
 import type { NotificationsService } from './notifications.service';
-import { channelsFor } from './preferences';
+import { channelsFor, receivableLock } from './preferences';
 import { PreferencesService } from './preferences.service';
 
 // Spec 0031, AC-18 to AC-20 and AC-26
@@ -62,8 +65,53 @@ describe('channelsFor', () => {
   });
 });
 
+describe('receivableLock (AC-18, amended 2026-11-28)', () => {
+  const keys = (...k: PermissionKey[]) => new Set<PermissionKey>(k);
+
+  it('lists a mechanic type only with ticket.assignable', () => {
+    expect(receivableLock('ticket.verified', keys())).toBeNull();
+    expect(receivableLock('ticket.verified', keys('ticket.assignable'))).toBe(
+      'none',
+    );
+  });
+
+  it('lists a permission type only with its key', () => {
+    expect(
+      receivableLock('referral.received', keys('ticket.assignable')),
+    ).toBeNull();
+    expect(
+      receivableLock('referral.received', keys('integration.respond')),
+    ).toBe('none');
+  });
+
+  it('works out the overdue lock from the keys held', () => {
+    expect(receivableLock('ticket.overdue', keys('ticket.assignable'))).toBe(
+      'all',
+    );
+    expect(receivableLock('ticket.overdue', keys('ticket.verify'))).toBe(
+      'none',
+    );
+    expect(
+      receivableLock(
+        'ticket.overdue',
+        keys('ticket.assignable', 'ticket.verify'),
+      ),
+    ).toBe('assigned');
+  });
+
+  it('keeps your own work locked', () => {
+    expect(receivableLock('ticket.assigned', keys('ticket.assignable'))).toBe(
+      'all',
+    );
+  });
+});
+
 describe('PreferencesService', () => {
-  const user = '00000000-0000-4000-8000-000000000001';
+  const role = (r: string) => ({ role: r, system: 'VRMS' });
+  const user = {
+    sub: '00000000-0000-4000-8000-000000000001',
+    roles: [role(UserRole.CHIEF_MECHANIC)],
+  };
 
   function build(
     stored: {
@@ -116,15 +164,55 @@ describe('PreferencesService', () => {
         prisma,
         new FakeSettings(),
         notifications,
+        new FakePermissions() as never,
       ),
     };
   }
 
-  it('lists all 12 types with their lock and defaults (AC-18)', async () => {
+  it('lists only the types each seeded role can receive (AC-18)', async () => {
+    const { service } = build();
+    const count = async (r: string) =>
+      (await service.view({ sub: user.sub, roles: [role(r)] })).types.length;
+    expect(await count(UserRole.MECHANIC)).toBe(9);
+    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(10);
+    expect(await count(UserRole.ADMIN)).toBe(4);
+    expect(await count('C_NOTHING')).toBe(0);
+    const admin = await service.view({
+      sub: user.sub,
+      roles: [role(UserRole.ADMIN)],
+    });
+    expect(
+      admin.types.find((t) => t.type === 'ticket.overdue')?.bellLocked,
+    ).toBe('none');
+    const mechanic = await service.view({
+      sub: user.sub,
+      roles: [role(UserRole.MECHANIC)],
+    });
+    expect(
+      mechanic.types.find((t) => t.type === 'ticket.overdue'),
+    ).toMatchObject({
+      bell: true,
+      bellLocked: 'all',
+    });
+  });
+
+  it('keeps a stored choice for a type the caller no longer sees', async () => {
+    const { service, rows } = build([
+      { type: 'referral.received', inApp: false, email: null },
+    ]);
+    await service.update(user, [{ type: 'referral.received', email: true }]);
+    expect(rows.get('referral.received')).toMatchObject({
+      inApp: false,
+      email: true,
+    });
+    const view = await service.view(user);
+    expect(view.types.some((t) => t.type === 'referral.received')).toBe(false);
+  });
+
+  it('shows the Chief every work type with the overdue verifier choice (AC-18)', async () => {
     const { service } = build();
     const view = await service.view(user);
     expect(view.emailAvailable).toBe(true);
-    expect(view.types).toHaveLength(12);
     const assigned = view.types.find((t) => t.type === 'ticket.assigned');
     expect(assigned).toMatchObject({
       bell: true,

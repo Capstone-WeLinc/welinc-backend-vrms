@@ -150,13 +150,13 @@ export class NotificationsController {
   @Get('preferences')
   @Header('Cache-Control', 'no-store')
   getPreferences(@Req() req: Req) {
-    return this.preferences.view(req.user.sub);
+    return this.preferences.view(req.user);
   }
 
   @ApiBody({
     type: [PreferenceChangeDto],
     description:
-      'Only the types you change. A left out field stays, `null` clears your choice (Reset to defaults sends null for every type), a boolean stores it.',
+      'Only the types you change. A left out field stays, `null` clears your choice (Reset to defaults sends null for every type in the view), a boolean stores it. Any catalog type is accepted, also one you cannot receive today.',
   })
   @ApiOkResponse({ type: PreferencesReply })
   @ApiErrors(422, ['UNKNOWN_TYPE', 'TYPE_LOCKED'])
@@ -174,7 +174,7 @@ export class NotificationsController {
     )
     changes: PreferenceChangeDto[],
   ) {
-    return this.preferences.update(req.user.sub, changes);
+    return this.preferences.update(req.user, changes);
   }
 
   @ApiProduces('text/event-stream')

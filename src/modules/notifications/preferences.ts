@@ -1,3 +1,4 @@
+import type { PermissionKey } from '../../auth/permissions/catalog';
 import type { SettingsService } from '../../settings/settings.service';
 import {
   emailSettingKey,
@@ -24,6 +25,33 @@ export function emailDefaultOf(
   settings: Pick<SettingsService, 'get'>,
 ): boolean {
   return settings.get(emailSettingKey(type));
+}
+
+/** A Bell lock as one person sees it. */
+export type BellLock = 'all' | 'assigned' | 'none';
+
+/**
+ * AC-18 (amended 2026-11-28): whether the settings view lists a type for someone holding `keys`,
+ * and the Bell lock they see; null when they can't receive it. A ticket's mechanics are always
+ * people with `ticket.assignable` (the roster key), and a permission rule needs its own key.
+ * `ticket.overdue` is locked fully for someone who gets it only as a mechanic, free for a
+ * verifier only, and partly locked for someone who is both.
+ */
+export function receivableLock(
+  type: NotificationType,
+  keys: ReadonlySet<PermissionKey>,
+): BellLock | null {
+  const entry = NOTIFICATION_CATALOG[type];
+  const asMechanic =
+    keys.has('ticket.assignable') &&
+    entry.recipients.some((r) => r.kind !== 'permission');
+  const asHolder = entry.recipients.some(
+    (r) => r.kind === 'permission' && keys.has(r.key),
+  );
+  if (!asMechanic && !asHolder) return null;
+  if (entry.bellLocked !== 'assigned') return entry.bellLocked;
+  if (!asMechanic) return 'none';
+  return asHolder ? 'assigned' : 'all';
 }
 
 /**

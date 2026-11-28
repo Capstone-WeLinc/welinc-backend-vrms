@@ -44,7 +44,7 @@ export class PreferenceTypeReply {
   @ApiProperty({
     enum: ['all', 'assigned', 'none'],
     description:
-      '`all`: always on for your own work. `assigned`: can be turned off only for alerts you get as a verifier (`ticket.overdue`).',
+      'Worked out for you. `all`: always on for your own work (also `ticket.overdue` when you get it only as an assigned mechanic). `assigned`: `ticket.overdue` when you are both a mechanic and a verifier, off only for alerts you get as a verifier. `none`: free.',
   })
   bellLocked!: 'all' | 'assigned' | 'none';
   @ApiProperty({
@@ -66,5 +66,10 @@ export class PreferencesReply {
       'False when the server has no notification sender (AC-26): the Email switches are disabled',
   })
   emailAvailable!: boolean;
-  @ApiProperty({ type: [PreferenceTypeReply] }) types!: PreferenceTypeReply[];
+  @ApiProperty({
+    type: [PreferenceTypeReply],
+    description:
+      'Only the types your roles can receive (AC-18); empty when nothing in VRMS notifies you',
+  })
+  types!: PreferenceTypeReply[];
 }

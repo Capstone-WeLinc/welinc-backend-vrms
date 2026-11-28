@@ -4645,7 +4645,7 @@
         "parameters": [],
         "requestBody": {
           "required": true,
-          "description": "Only the types you change. A left out field stays, `null` clears your choice (Reset to defaults sends null for every type), a boolean stores it.",
+          "description": "Only the types you change. A left out field stays, `null` clears your choice (Reset to defaults sends null for every type in the view), a boolean stores it. Any catalog type is accepted, also one you cannot receive today.",
           "content": {
             "application/json": {
               "schema": {
@@ -9604,6 +9604,7 @@
             "description": "False when the server has no notification sender (AC-26): the Email switches are disabled"
           },
           "types": {
+            "description": "Only the types your roles can receive (AC-18); empty when nothing in VRMS notifies you",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PreferenceTypeReply"
@@ -9646,7 +9647,7 @@
               "none"
             ],
             "type": "string",
-            "description": "`all`: always on for your own work. `assigned`: can be turned off only for alerts you get as a verifier (`ticket.overdue`)."
+            "description": "Worked out for you. `all`: always on for your own work (also `ticket.overdue` when you get it only as an assigned mechanic). `assigned`: `ticket.overdue` when you are both a mechanic and a verifier, off only for alerts you get as a verifier. `none`: free."
           },
           "email": {
             "type": "boolean",

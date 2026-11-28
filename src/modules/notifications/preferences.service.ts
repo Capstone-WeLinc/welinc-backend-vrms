@@ -3,6 +3,8 @@ import {
   Injectable,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import type { AuthUser } from '../../auth/account-check';
+import { PermissionsService } from '../../auth/permissions/permissions.service';
 import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import type {
@@ -16,7 +18,13 @@ import {
   type NotificationType,
 } from './notification-catalog';
 import { NotificationsService } from './notifications.service';
-import { emailDefaultOf, type StoredChoice } from './preferences';
+import {
+  emailDefaultOf,
+  receivableLock,
+  type StoredChoice,
+} from './preferences';
+
+type Caller = Pick<AuthUser, 'sub' | 'roles'>;
 
 /** More than every type twice is not a settings view talking. */
 const MAX_CHANGES = NOTIFICATION_TYPES.length * 2;
@@ -31,11 +39,17 @@ export class PreferencesService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
+    private readonly permissions: PermissionsService,
   ) {}
 
-  async view(userId: string): Promise<PreferencesReply> {
+  /**
+   * Only the types the caller can receive today (AC-18). Stored choices for the others stay in
+   * the table and apply again if a role change brings the type back.
+   */
+  async view(user: Caller): Promise<PreferencesReply> {
+    const keys = this.permissions.keysFor(user.roles.map((r) => r.role));
     const rows = await this.prisma.notificationPreference.findMany({
-      where: { authUserId: userId },
+      where: { authUserId: user.sub },
       select: { type: true, inApp: true, email: true },
     });
     const stored = new Map<string, StoredChoice>(
@@ -43,7 +57,9 @@ export class PreferencesService {
     );
     return {
       emailAvailable: this.notifications.emailAvailable,
-      types: NOTIFICATION_TYPES.map((type) => {
+      types: NOTIFICATION_TYPES.flatMap((type) => {
+        const lock = receivableLock(type, keys);
+        if (lock === null) return [];
         const entry = NOTIFICATION_CATALOG[type];
         const choice = stored.get(type);
         const emailDefault = emailDefaultOf(type, this.settings);
@@ -52,8 +68,8 @@ export class PreferencesService {
           label: entry.label,
           group: entry.group,
           // A fully locked Bell always shows on; overdue shows the verifier choice (AC-18)
-          bell: entry.bellLocked === 'all' ? true : (choice?.inApp ?? true),
-          bellLocked: entry.bellLocked,
+          bell: lock === 'all' ? true : (choice?.inApp ?? true),
+          bellLocked: lock,
           email: choice?.email ?? emailDefault,
           emailDefault,
           customized: choice?.inApp != null || choice?.email != null,
@@ -64,10 +80,12 @@ export class PreferencesService {
 
   /**
    * Applies every change in one transaction, or none (a bad entry refuses the whole body). A row
-   * whose two choices end up null is deleted, so "Reset to defaults" leaves no rows (AC-19).
+   * whose two choices end up null is deleted, so "Reset to defaults" leaves no rows (AC-19). Any
+   * catalog type is accepted, also one the caller can't receive today, so a role change while the
+   * view is open never fails a save (AC-18).
    */
   async update(
-    userId: string,
+    user: Caller,
     changes: PreferenceChangeDto[],
   ): Promise<PreferencesReply> {
     if (changes.length > MAX_CHANGES) {
@@ -100,6 +118,7 @@ export class PreferencesService {
       merged.set(change.type, next);
     }
 
+    const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       for (const [type, change] of merged) {
         if (!('inApp' in change) && !('email' in change)) continue;
@@ -121,6 +140,6 @@ export class PreferencesService {
         }
       }
     });
-    return this.view(userId);
+    return this.view(user);
   }
 }
