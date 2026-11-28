@@ -151,10 +151,21 @@ export class DeliveryWorker {
       );
       return rows.map(() => 'DISMISSED');
     }
+    // A bundled row whose items were all read or turned off was not in this email
+    const included = new Set(outcome.included);
+    const leftOut = rows.filter(
+      (row) => !notificationIdsOf(row).some((id) => included.has(id)),
+    );
+    if (leftOut.length) {
+      await this.store.dismissClaimed(
+        leftOut.map((r) => r.id),
+        NOTHING_TO_SEND,
+      );
+    }
     const at = now();
     const windowHours = this.settings.get('integration.retryWindowHours');
-    const statuses: DeliveryStatus[] = [];
-    for (const row of rows) {
+    const statuses: DeliveryStatus[] = leftOut.map(() => 'DISMISSED');
+    for (const row of rows.filter((r) => !leftOut.includes(r))) {
       const update = nextState(outcome, row, at, windowHours, smtpRetryable);
       await this.store.settle(row.id, update, at);
       statuses.push(update.status);

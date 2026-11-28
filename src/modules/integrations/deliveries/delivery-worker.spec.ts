@@ -31,7 +31,12 @@ function setup(
   rows: ClaimedDelivery[],
   answer: () => Promise<Response>,
   emailAnswer: () => Promise<EmailOutcome> = () =>
-    Promise.resolve({ kind: 'answer', status: 250, error: null }),
+    Promise.resolve({
+      kind: 'answer',
+      status: 250,
+      error: null,
+      included: ['n1', 'n2', 'n3', 'n4'],
+    }),
   peers: ClaimedDelivery[] = [],
 ) {
   const settled: { id: string; update: RowUpdate; version?: unknown }[] = [];
@@ -319,9 +324,95 @@ describe('DeliveryWorker.tick, notification email', () => {
     expect(settled).toEqual([]);
   });
 
+  it('dismisses a bundled row whose items were all left out, and sends the rest (AC-22)', async () => {
+    const { worker, store, settled } = setup(
+      [mail('e1', 'ana', ['n1'])],
+      reply(202),
+      () =>
+        Promise.resolve({
+          kind: 'answer',
+          status: 250,
+          error: null,
+          included: ['n1'],
+        }),
+      [mail('e2', 'ana', ['n2'])],
+    );
+    await worker.tick(() => now);
+    expect(store.dismissClaimed).toHaveBeenCalledWith(
+      ['e2'],
+      'Read in VRMS or turned off',
+    );
+    expect(settled.map((s) => [s.id, s.update.status])).toEqual([
+      ['e1', 'SENT'],
+    ]);
+  });
+
+  it('sends a bundled row when at least one of its items is in the email (AC-22, AC-23)', async () => {
+    const { worker, store, settled } = setup(
+      [mail('e1', 'ana', ['n1', 'n2'])],
+      reply(202),
+      () =>
+        Promise.resolve({
+          kind: 'answer',
+          status: 250,
+          error: null,
+          included: ['n2'],
+        }),
+    );
+    await worker.tick(() => now);
+    expect(store.dismissClaimed).not.toHaveBeenCalled();
+    expect(settled.map((s) => [s.id, s.update.status])).toEqual([
+      ['e1', 'SENT'],
+    ]);
+  });
+
+  it('counts a left out row as dismissed, not sent (AC-22)', async () => {
+    const { worker } = setup(
+      [mail('e1', 'ana', ['n1'])],
+      reply(202),
+      () =>
+        Promise.resolve({
+          kind: 'answer',
+          status: 250,
+          error: null,
+          included: ['n1'],
+        }),
+      [mail('e2', 'ana', ['n2']), mail('e3', 'ana', ['n3'])],
+    );
+    const result = await worker.tick(() => now);
+    expect(result.sent).toBe(1);
+  });
+
+  it('dismisses a left out row on a timeout too, and retries only the rows in the email (AC-22, AC-25)', async () => {
+    const { worker, store, settled } = setup(
+      [mail('e1', 'ana', ['n1'])],
+      reply(202),
+      () =>
+        Promise.resolve({
+          kind: 'no_answer',
+          error: 'ETIMEDOUT',
+          included: ['n1'],
+        }),
+      [mail('e2', 'ana', ['n2'])],
+    );
+    await worker.tick(() => now);
+    expect(store.dismissClaimed).toHaveBeenCalledWith(
+      ['e2'],
+      'Read in VRMS or turned off',
+    );
+    expect(settled.map((s) => [s.id, s.update.status])).toEqual([
+      ['e1', 'PENDING'],
+    ]);
+  });
+
   it('retries an SMTP 4xx answer and fails a 5xx one at once (AC-25)', async () => {
     const soft = setup([mail('e1', 'ana', ['n1'])], reply(202), () =>
-      Promise.resolve({ kind: 'answer', status: 421, error: 'ECONNECTION' }),
+      Promise.resolve({
+        kind: 'answer',
+        status: 421,
+        error: 'ECONNECTION',
+        included: ['n1'],
+      }),
     );
     await soft.worker.tick(() => now);
     expect(soft.settled[0].update).toMatchObject({
@@ -330,7 +421,12 @@ describe('DeliveryWorker.tick, notification email', () => {
     });
 
     const hard = setup([mail('e1', 'ana', ['n1'])], reply(202), () =>
-      Promise.resolve({ kind: 'answer', status: 550, error: 'EENVELOPE' }),
+      Promise.resolve({
+        kind: 'answer',
+        status: 550,
+        error: 'EENVELOPE',
+        included: ['n1'],
+      }),
     );
     await hard.worker.tick(() => now);
     expect(hard.settled[0].update).toMatchObject({
@@ -343,7 +439,12 @@ describe('DeliveryWorker.tick, notification email', () => {
     const { worker, settled } = setup(
       [mail('e1', 'ana', ['n1'])],
       reply(202),
-      () => Promise.resolve({ kind: 'no_answer', error: 'ETIMEDOUT' }),
+      () =>
+        Promise.resolve({
+          kind: 'no_answer',
+          error: 'ETIMEDOUT',
+          included: ['n1'],
+        }),
     );
     await worker.tick(() => now);
     expect(settled[0].update).toMatchObject({

@@ -161,6 +161,7 @@ describe('NotificationEmailSender.send', () => {
       kind: 'answer',
       status: 250,
       error: null,
+      included: ['n1'],
     });
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -197,6 +198,34 @@ describe('NotificationEmailSender.send', () => {
     expect(sendMail).toHaveBeenCalledTimes(1);
     const [mail] = sendMail.mock.calls[0] as unknown as [{ subject: string }];
     expect(mail.subject).toBe('[VRMS] RT-1 closed');
+  });
+
+  it('reports only the items the email holds, without read or turned off ones (AC-22)', async () => {
+    const { sender } = build({
+      rows: [
+        row('n1', 'ticket.assigned'),
+        row('n2', 'ticket.assigned', { readAt: new Date() }),
+        row('n3', 'ticket.overdue'),
+      ],
+      prefs: [{ type: 'ticket.overdue', inApp: null, email: false }],
+    });
+    const outcome = await sender.send(ana, ['n1', 'n2', 'n3']);
+    expect(outcome).toMatchObject({ kind: 'answer', included: ['n1'] });
+  });
+
+  it('reports the included items on a timeout too, so the retry keeps only them (AC-22, AC-25)', async () => {
+    const { sender } = build({
+      rows: [row('n1', 'ticket.assigned')],
+      sendMail: () =>
+        Promise.reject(
+          Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }),
+        ),
+    });
+    await expect(sender.send(ana, ['n1'])).resolves.toEqual({
+      kind: 'no_answer',
+      error: 'ETIMEDOUT',
+      included: ['n1'],
+    });
   });
 
   it('sends nothing to an inactive, deleted or unknown person (AC-22)', async () => {
@@ -241,6 +270,7 @@ describe('NotificationEmailSender.send', () => {
       kind: 'answer',
       status: 450,
       error: 'EENVELOPE',
+      included: ['n1'],
     });
   });
 });

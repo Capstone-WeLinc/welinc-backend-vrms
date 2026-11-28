@@ -29,8 +29,12 @@ export const NOTIFY_TRANSPORT = Symbol('NOTIFY_TRANSPORT');
 /** AC-22: nothing left to send. The worker dismisses the rows with this reason. */
 export const NOTHING_TO_SEND = 'Read in VRMS or turned off';
 
-/** How one email send ended: nothing to send, or an SMTP answer (or none). */
-export type EmailOutcome = { kind: 'nothing' } | SendOutcome;
+/**
+ * How one email send ended: nothing to send, or an SMTP answer (or none) with the notification
+ * ids the email held, so the worker can dismiss a bundled row whose items were all left out.
+ */
+export type EmailOutcome =
+  { kind: 'nothing' } | (SendOutcome & { included: string[] });
 
 /** AC-25: an SMTP 4xx answer retries; a 5xx answer fails at once. */
 export function smtpRetryable(status: number): boolean {
@@ -124,6 +128,7 @@ export class NotificationEmailSender {
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
+        id: true,
         type: true,
         title: true,
         message: true,
@@ -150,6 +155,7 @@ export class NotificationEmailSender {
         ).email,
     );
     if (!items.length) return { kind: 'nothing' };
+    const included = items.map((item) => item.id);
 
     const mail = buildNotificationEmail(
       items,
@@ -161,9 +167,14 @@ export class NotificationEmailSender {
         to: person.email,
         ...mail,
       });
-      return { kind: 'answer', status: smtpCode(info.response), error: null };
+      return {
+        kind: 'answer',
+        status: smtpCode(info.response),
+        error: null,
+        included,
+      };
     } catch (error) {
-      return smtpFailure(error);
+      return { ...smtpFailure(error), included };
     }
   }
 }
