@@ -1097,19 +1097,17 @@ const ONE_OFFS: [string, string, string, string, [number, number]][] = [
 ];
 
 PROBLEMS.push(
-  ...ONE_OFFS.map(
-    ([rootCause, report, fix, part, price], i): Problem => ({
-      key: `one-off-${i}`,
-      category: 'General',
-      priority: 'LOW',
-      weight: 0.2,
-      laborHours: [0.5, 1.5],
-      rootCauses: [rootCause],
-      reports: [report],
-      fixes: [fix],
-      parts: [{ name: part, price }],
-    }),
-  ),
+  ...ONE_OFFS.map(([rootCause, report, fix, part, price], i): Problem => ({
+    key: `one-off-${i}`,
+    category: 'General',
+    priority: 'LOW',
+    weight: 0.2,
+    laborHours: [0.5, 1.5],
+    rootCauses: [rootCause],
+    reports: [report],
+    fixes: [fix],
+    parts: [{ name: part, price }],
+  })),
 );
 
 // ── Fleet and people ─────────────────────────────────────────────────────────
@@ -1521,6 +1519,28 @@ export const REMARKS = [
   'Engine oil change is due in about 1,000 km.',
   'Road tested 10 km with a load, no issues.',
   'Waited two days for parts from the Banawe supplier.',
+];
+
+/** Spec 0031: what the Chief writes when a road test or check sends the job back (move M6). */
+export const SEND_BACK_REMARKS = [
+  'Brakes still pull to the left on the road test, check the caliper on that side.',
+  'Coolant is still dripping at the lower hose clamp after a 10 km run.',
+  'Check engine light came back on during the road test, scan it again.',
+  'Steps say the belt was replaced but the old one is still on the truck.',
+  'Horn works but the wiring is loose under the dash, secure it before I sign.',
+  'Before and after photos show the same part, add a clear photo of the new one.',
+];
+
+/** Spec 0030: why the Admin moved a due date by hand, earlier then later. */
+export const DUE_EARLIER_REASONS = [
+  'Client moved the trip up, the truck is needed tomorrow morning.',
+  'Booking for this truck was confirmed earlier than planned.',
+  'Only spare truck at this garage is also down, we need this one back sooner.',
+];
+export const DUE_LATER_REASONS = [
+  'Parts from the Banawe supplier arrive a day late.',
+  'Waiting on the dealer for a warranty part.',
+  'Truck has no trip until next week, other jobs go first.',
 ];
 
 export const UNLOCK_REASONS = [

@@ -15,6 +15,8 @@ export type ClaimedDelivery = {
 };
 
 export const CLAIM_LIMIT = 50;
+/** One email takes at most this many of a person's other due rows. */
+export const PEER_LIMIT = 200;
 
 /** A versioned row's number, saved on its ticket once the other system took it. */
 export type SentVersion = {
@@ -82,6 +84,54 @@ export class DeliveryStore {
           first_attempt_at AS "firstAttemptAt",
           repair_ticket_id AS "repairTicketId"
       `;
+    });
+  }
+
+  /**
+   * Spec 0031, AC-23: takes every other due email row of one person, leased and counted like
+   * `claim`, so the worker sends them in the same email. Rows another worker holds are skipped.
+   */
+  async claimEmailPeers(
+    recipientUserId: string,
+    now: Date,
+    exclude: string[],
+  ): Promise<ClaimedDelivery[]> {
+    const lease = new Date(now.getTime() + LEASE_MS);
+    return this.prisma.$queryRaw<ClaimedDelivery[]>`
+      UPDATE deliveries SET
+        attempts = attempts + 1,
+        first_attempt_at = COALESCE(first_attempt_at, ${now}),
+        last_attempt_at = ${now},
+        next_attempt_at = ${lease},
+        last_status_code = NULL,
+        last_error = ${LEASE_EXPIRED}
+      WHERE id IN (
+        SELECT id FROM deliveries
+        WHERE kind = 'NOTIFICATION_EMAIL'
+          AND status = 'PENDING'
+          AND next_attempt_at <= ${now}
+          AND payload->>'recipientUserId' = ${recipientUserId}
+          AND NOT (id = ANY(${exclude}::uuid[]))
+        ORDER BY seq
+        LIMIT ${PEER_LIMIT}
+        FOR UPDATE SKIP LOCKED
+      )
+      RETURNING
+        id,
+        kind::text AS kind,
+        payload,
+        attempts,
+        first_attempt_at AS "firstAttemptAt",
+        repair_ticket_id AS "repairTicketId"
+    `;
+  }
+
+  /** AC-22: claimed email rows with nothing left to send are dismissed with the reason. */
+  async dismissClaimed(ids: string[], reason: string): Promise<void> {
+    if (!ids.length) return;
+    await this.prisma.delivery.updateMany({
+      where: { id: { in: ids }, status: 'PENDING' },
+      data: { status: 'DISMISSED', dismissReason: reason, lastError: null },
     });
   }
 

@@ -77,6 +77,12 @@ export const ERASURE_COPY_COLUMNS: readonly {
     nameColumn: 'actor_name',
     emailColumn: 'actor_email',
   },
+  {
+    // Spec 0031: the person whose action caused a bell item
+    table: 'notifications',
+    idColumn: 'actor_user_id',
+    nameColumn: 'actor_name',
+  },
   // permission_changes moved to welinc-auth (suite spec 0013, AC-30), whose erasure blanks it
   {
     table: 'setting_changes',
@@ -185,6 +191,16 @@ export async function rewriteErased(
         UPDATE "audit_logs" SET "changes" = ${JSON.stringify(next)}::jsonb WHERE "id" = ${row.id}::uuid`;
     }
   }
+
+  // Spec 0031: a bell item's text was filled with the actor's name when it was made, so swap it
+  // out before the name column below forgets which name to look for
+  rows += await tx.$executeRaw`
+    UPDATE "notifications"
+       SET "title" = replace("title", "actor_name", ${ERASED_NAME}),
+           "message" = replace("message", "actor_name", ${ERASED_NAME})
+     WHERE "actor_user_id" = ${authUserId}::uuid
+       AND "actor_name" IS DISTINCT FROM ${ERASED_NAME}
+       AND "actor_name" <> ''`;
 
   for (const copy of ERASURE_COPY_COLUMNS) {
     const sets: string[] = [];

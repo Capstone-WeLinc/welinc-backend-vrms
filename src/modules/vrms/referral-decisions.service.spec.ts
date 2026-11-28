@@ -13,6 +13,7 @@ import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { queueBmsRepairUpdate } from '../integrations/bms/bms-repair-updates';
 import { ReferralDecisionsService } from './referral-decisions.service';
 import type { RepairsService } from './repairs.service';
+import { FakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0029 (child 0002), AC-9 to AC-11: Add to the open ticket, and Reject.
 
@@ -145,6 +146,7 @@ function setup(
     repairs as unknown as RepairsService,
     referrals as unknown as ReferralsService,
     embeddings.asService(),
+    new FakeNotifications().asService(),
   );
   return { service, prisma, tx, calls };
 }

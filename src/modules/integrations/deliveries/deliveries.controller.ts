@@ -38,8 +38,8 @@ export class DeliveryListQueryDto {
   status?: 'PENDING' | 'SENT' | 'FAILED' | 'DISMISSED';
 
   @IsOptional()
-  @IsEnum(['VMMS', 'BMS'])
-  target?: 'VMMS' | 'BMS';
+  @IsEnum(['VMMS', 'BMS', 'EMAIL'])
+  target?: 'VMMS' | 'BMS' | 'EMAIL';
 
   @IsOptional()
   @IsEnum([
@@ -47,9 +47,14 @@ export class DeliveryListQueryDto {
     'REFERRAL_REJECTED',
     'REPAIR_UPDATE',
     'EXPEDITE_ANSWER',
+    'NOTIFICATION_EMAIL',
   ])
   kind?:
-    'REPAIR_EVENT' | 'REFERRAL_REJECTED' | 'REPAIR_UPDATE' | 'EXPEDITE_ANSWER';
+    | 'REPAIR_EVENT'
+    | 'REFERRAL_REJECTED'
+    | 'REPAIR_UPDATE'
+    | 'EXPEDITE_ANSWER'
+    | 'NOTIFICATION_EMAIL';
 
   @IsOptional()
   @IsString()

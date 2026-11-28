@@ -14,6 +14,7 @@ import {
 import { OPEN_STATUSES } from '../../vrms/ticket-statuses';
 import { payloadHash } from '../referrals/referral-intake';
 import type { ExpediteRequestDto } from './bms-integration.dto';
+import { NotificationsService } from '../../notifications/notifications.service';
 
 export type ExpediteAnswer = {
   requestId: string;
@@ -31,7 +32,10 @@ export type ExpediteAnswer = {
 export class ExpediteIntakeService {
   private readonly logger = new Logger(ExpediteIntakeService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   async receive(
     dto: ExpediteRequestDto,
@@ -86,6 +90,14 @@ export class ExpediteIntakeService {
             ),
           },
         });
+        // Spec 0031: integration.respond holders hear of it, in this transaction
+        await this.notifications.notify(tx, { userId: null, name: 'BMS' }, [
+          {
+            type: 'expedite.received',
+            ticketId: ticket.id,
+            data: { joNumber: jobOrderNumber, reason },
+          },
+        ]);
         return {
           requestId: dto.requestId,
           status: 'WAITING' as const,

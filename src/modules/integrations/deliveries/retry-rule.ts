@@ -50,13 +50,15 @@ export function clipError(error: string): string {
 
 /**
  * The row's next state. `attempts` already counts this send (the worker counts it at claim
- * time), and `firstAttemptAt` is set.
+ * time), and `firstAttemptAt` is set. `retryable` reads an answer's code: HTTP by default, the
+ * SMTP rule for notification email (spec 0031, AC-25).
  */
 export function nextState(
   outcome: SendOutcome,
   row: { attempts: number; firstAttemptAt: Date },
   now: Date,
   windowHours: number,
+  retryable: (status: number) => boolean = isRetryable,
 ): RowUpdate {
   if (
     outcome.kind === 'answer' &&
@@ -70,10 +72,10 @@ export function nextState(
     outcome.error ??
       (outcome.kind === 'answer' ? `HTTP ${outcome.status}` : ''),
   );
-  const retryable = outcome.kind === 'no_answer' || isRetryable(outcome.status);
+  const retries = outcome.kind === 'no_answer' || retryable(outcome.status);
   const windowOver =
     now.getTime() - row.firstAttemptAt.getTime() >= windowHours * 3_600_000;
-  if (!retryable || windowOver) {
+  if (!retries || windowOver) {
     return { status: 'FAILED', lastStatusCode, lastError };
   }
   return {

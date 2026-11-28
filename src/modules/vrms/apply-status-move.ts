@@ -27,6 +27,8 @@ import {
   queueBmsRepairUpdate,
 } from '../integrations/bms/bms-repair-updates';
 import { declineWaitingExpedites } from '../integrations/bms/expedite-answers';
+import { queueNotification } from '../notifications/notify-queue';
+import type { NotifyEvent } from '../notifications/notifications.service';
 
 // Spec 0014, AC-1, AC-7, AC-9, AC-10 and AC-12: every effect of one status move, inside the
 // caller's transaction. Later features call it with their own trigger's move.
@@ -195,6 +197,40 @@ export async function applyStatusMove(
       options.auditAt ?? now,
     );
   }
+
+  // 7. Spec 0031: the move's notification, sent by the action's notify() at the end of its
+  // transaction (the assignment moves M1 and M2 notify through their own edit)
+  const event = moveNotification(move, ticket.id, note);
+  if (event) queueNotification(tx, event);
+}
+
+/** Spec 0031, Event catalog: what a status move tells people, if anything. */
+export function moveNotification(
+  move: Pick<TicketMove, 'id' | 'to'>,
+  ticketId: string,
+  note: string | null | undefined,
+): NotifyEvent | null {
+  if (move.id === 'M6') {
+    return {
+      type: 'ticket.sent_back',
+      ticketId,
+      data: { remarks: note ?? null },
+    };
+  }
+  if (move.to === RepairStatus.FOR_VERIFICATION) {
+    return { type: 'ticket.verify_requested', ticketId };
+  }
+  if (move.to === RepairStatus.CLOSED) {
+    return { type: 'ticket.verified', ticketId };
+  }
+  if (move.to === RepairStatus.CANCELLED) {
+    return {
+      type: 'ticket.cancelled',
+      ticketId,
+      data: { reason: note ?? null },
+    };
+  }
+  return null;
 }
 
 /** The change reason a move sends BMS. */

@@ -10,6 +10,10 @@ import type { AuthUser } from '../account-check';
 import { AppAbility, buildAbility } from './ability.factory';
 import { catalogEntry, PERMISSION_CATALOG, PermissionKey } from './catalog';
 import { PermissionSync } from './sync/permission-sync.service';
+import {
+  permissionsMessage,
+  publish,
+} from '../../modules/notifications/notify-channel';
 import { setRoleWeights } from './widest-role';
 
 // Spec 0011, read side. Since suite spec 0013 (AC-29, AC-30) role_permissions is written only by
@@ -133,6 +137,8 @@ export class PermissionsService implements OnApplicationBootstrap {
       if (versions.settings !== this.settings.currentVersion) {
         await this.settings.load();
         this.keyCache.clear();
+        // A module switched on or off changes everyone's keys too
+        this.signalEveryone();
       }
     } catch (err) {
       if (!this.isReady) {
@@ -166,6 +172,19 @@ export class PermissionsService implements OnApplicationBootstrap {
     }
     this.keyCache.set(cacheKey, keys);
     return keys;
+  }
+
+  /**
+   * Spec 0031, AC-3: every role code whose grants hold `key` in the loaded matrix (custom roles
+   * included), the reverse of `keysFor`. Empty when the key's module is off or nothing is loaded.
+   */
+  rolesHolding(key: PermissionKey): string[] {
+    const owner = catalogEntry(key)?.module;
+    if (owner && !this.settings.isModuleOn(owner)) return [];
+    return [...(this.grants ?? new Map<string, ReadonlySet<PermissionKey>>())]
+      .filter(([, keys]) => keys.has(key))
+      .map(([role]) => role)
+      .sort();
   }
 
   /** Built per request and never cached, because its conditions carry the caller's id (AC-9). */
@@ -240,6 +259,7 @@ export class PermissionsService implements OnApplicationBootstrap {
       grants.set(role, keys);
     }
     const syncedKeys = new Set(rows.map((r) => r.permission));
+    const moved = this.version !== null && this.version !== version;
 
     this.grants = grants;
     this.version = version;
@@ -255,6 +275,18 @@ export class PermissionsService implements OnApplicationBootstrap {
         this.logger.warn(`A grants listener failed: ${reason(err)}`);
       }
     }
+    if (moved) this.signalEveryone();
+  }
+
+  /**
+   * Spec 0031, AC-16: every open VRMS tab refetches its permissions at once instead of within 60 s.
+   * Each replica sends this when it loads the new version, so a browser may hear it twice; the
+   * refetch is cheap and the web app folds repeats together. Never throws.
+   */
+  private signalEveryone() {
+    publish(this.prisma, [permissionsMessage('*')]).catch((err: unknown) =>
+      this.logger.warn(`Could not signal a permissions change: ${reason(err)}`),
+    );
   }
 }
 

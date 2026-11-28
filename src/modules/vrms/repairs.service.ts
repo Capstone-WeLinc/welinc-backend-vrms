@@ -107,6 +107,10 @@ import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
 import { EmbeddingService } from '../ai/embedding.service';
 import {
+  NotificationsService,
+  personActor,
+} from '../notifications/notifications.service';
+import {
   checkResolutions,
   formatIssue,
   issueInclude,
@@ -334,6 +338,7 @@ export class RepairsService {
     private readonly settings: SettingsService,
     private readonly embeddings: EmbeddingService,
     private readonly fleet: VmmsFleetClient,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -695,6 +700,14 @@ export class RepairsService {
     });
     // Child 0003, AC-17: BMS gets one update with the ticket as created, Assigned or not
     await queueBmsRepairUpdate(tx, ticket.id, CHANGE_REASON.opened);
+    // Spec 0031, AC-1: each mechanic named on create hears of it, in this transaction
+    await this.notifications.notify(
+      tx,
+      reporter,
+      mechanicIds.length
+        ? [{ type: 'ticket.assigned', ticketId: ticket.id, mechanicIds }]
+        : [],
+    );
 
     return { ...ticket, ...(await this.dueFields(tx, ticket.id)) };
   }
@@ -1138,6 +1151,8 @@ export class RepairsService {
         // Spec 0018, AC-7: the photo rules run last, under the row lock the move takes
         { data, issues, photoRules: this.photoSwitches() },
       );
+      // Spec 0031: the move's notification, queued by applyStatusMove
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -1359,6 +1374,8 @@ export class RepairsService {
         now,
         at: stampedAt(now, 1),
       });
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,

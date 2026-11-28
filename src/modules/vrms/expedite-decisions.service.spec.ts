@@ -10,6 +10,7 @@ import type { PrismaService } from '../../shared/prisma.service';
 import { setDueAt } from '../integrations/bms/set-due-at';
 import { ExpediteDecisionsService } from './expedite-decisions.service';
 import type { RepairsService } from './repairs.service';
+import { FakeNotifications } from '../notifications/notifications.fake';
 
 // covers: spec 0029 AC-11 and AC-19 (answering a BMS expedite request, child 0003)
 
@@ -111,11 +112,13 @@ function setup(
     recomputeDueAt: jest.fn().mockResolvedValue(false),
     present: jest.fn(() => Promise.resolve({ id: 't1' })),
   };
+  const notifications = new FakeNotifications();
   const service = new ExpediteDecisionsService(
     prisma as unknown as PrismaService,
     repairs as unknown as RepairsService,
+    notifications.asService(),
   );
-  return { service, tx, calls, deliveries, ticket, repairs };
+  return { service, tx, calls, deliveries, ticket, repairs, notifications };
 }
 
 describe('ExpediteDecisionsService.accept (AC-19)', () => {

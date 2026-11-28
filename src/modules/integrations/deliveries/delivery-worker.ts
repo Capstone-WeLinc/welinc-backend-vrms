@@ -4,8 +4,13 @@ import { Interval } from '@nestjs/schedule';
 import type { Env } from '../../../config/env';
 import { reportJobFailure } from '../../../monitoring/job-failure';
 import { SettingsService } from '../../../settings/settings.service';
+import {
+  NOTHING_TO_SEND,
+  NotificationEmailSender,
+  smtpRetryable,
+} from '../../notifications/email/notification-email.sender';
 import { ServiceTokens } from '../service-tokens';
-import { KIND_ROUTES, type KindRoute } from './delivery-kinds';
+import { isHttpKind, KIND_ROUTES, type KindRoute } from './delivery-kinds';
 import {
   DeliveryStore,
   type ClaimedDelivery,
@@ -28,6 +33,21 @@ export const DELIVERY_FETCH = Symbol('DELIVERY_FETCH');
 
 export type TickResult = { claimed: number; sent: number; failed: number };
 
+type DeliveryStatus = 'SENT' | 'PENDING' | 'FAILED' | 'DISMISSED';
+
+/** The person an email row is for (spec 0031 payload: `{ recipientUserId, notificationIds }`). */
+function emailRecipient(row: ClaimedDelivery): string {
+  const value = row.payload.recipientUserId;
+  return typeof value === 'string' ? value : '';
+}
+
+function notificationIdsOf(row: ClaimedDelivery): string[] {
+  const value = row.payload.notificationIds;
+  return Array.isArray(value)
+    ? value.filter((id): id is string => typeof id === 'string')
+    : [];
+}
+
 /**
  * Spec 0029 (child 0004), AC-21: every 15 s, claims due outbox rows, posts each to the suite
  * gateway with a service token, and writes the outcome by the retry rule. Payloads are sent as
@@ -44,6 +64,7 @@ export class DeliveryWorker {
     private readonly store: DeliveryStore,
     private readonly tokens: ServiceTokens,
     private readonly settings: SettingsService,
+    private readonly email: NotificationEmailSender,
     config: ConfigService<Env, true>,
     @Optional() @Inject(DELIVERY_FETCH) fetchFn?: typeof fetch,
   ) {
@@ -73,22 +94,92 @@ export class DeliveryWorker {
   async tick(now: () => Date = () => new Date()): Promise<TickResult> {
     const claimed = await this.store.claim(now());
     const result: TickResult = { claimed: claimed.length, sent: 0, failed: 0 };
+    // Spec 0031, AC-23: a person's email rows travel together as one job, so one email each
+    const jobs: (() => Promise<DeliveryStatus[]>)[] = [];
+    const emailRows = new Map<string, ClaimedDelivery[]>();
+    for (const row of claimed) {
+      if (isHttpKind(row.kind)) {
+        jobs.push(async () => [await this.deliver(row, now)]);
+        continue;
+      }
+      const recipient = emailRecipient(row);
+      const group = emailRows.get(recipient) ?? [];
+      if (!group.length) {
+        jobs.push(() => this.deliverEmail(recipient, group, now, result));
+      }
+      group.push(row);
+      emailRows.set(recipient, group);
+    }
     let next = 0;
     const lane = async () => {
-      while (next < claimed.length) {
-        const row = claimed[next++];
-        const status = await this.deliver(row, now);
-        if (status === 'SENT') result.sent += 1;
-        if (status === 'FAILED') result.failed += 1;
+      while (next < jobs.length) {
+        for (const status of await jobs[next++]()) {
+          if (status === 'SENT') result.sent += 1;
+          if (status === 'FAILED') result.failed += 1;
+        }
       }
     };
     await Promise.all(
-      Array.from({ length: Math.min(SEND_CONCURRENCY, claimed.length) }, lane),
+      Array.from({ length: Math.min(SEND_CONCURRENCY, jobs.length) }, lane),
     );
     return result;
   }
 
+  /**
+   * Spec 0031, AC-22 to AC-25: one email for every due email row of one person. Every row in it
+   * ends the same way: sent, retried, failed, or dismissed when nothing is left to send.
+   */
+  private async deliverEmail(
+    recipient: string,
+    claimed: ClaimedDelivery[],
+    now: () => Date,
+    result: TickResult,
+  ): Promise<DeliveryStatus[]> {
+    const peers = await this.store.claimEmailPeers(
+      recipient,
+      now(),
+      claimed.map((r) => r.id),
+    );
+    result.claimed += peers.length;
+    const rows = [...claimed, ...peers];
+    const ids = [...new Set(rows.flatMap(notificationIdsOf))];
+    const outcome = await this.email.send(recipient, ids);
+    if (outcome.kind === 'nothing') {
+      await this.store.dismissClaimed(
+        rows.map((r) => r.id),
+        NOTHING_TO_SEND,
+      );
+      return rows.map(() => 'DISMISSED');
+    }
+    // A bundled row whose items were all read or turned off was not in this email
+    const included = new Set(outcome.included);
+    const leftOut = rows.filter(
+      (row) => !notificationIdsOf(row).some((id) => included.has(id)),
+    );
+    if (leftOut.length) {
+      await this.store.dismissClaimed(
+        leftOut.map((r) => r.id),
+        NOTHING_TO_SEND,
+      );
+    }
+    const at = now();
+    const windowHours = this.settings.get('integration.retryWindowHours');
+    const statuses: DeliveryStatus[] = leftOut.map(() => 'DISMISSED');
+    for (const row of rows.filter((r) => !leftOut.includes(r))) {
+      const update = nextState(outcome, row, at, windowHours, smtpRetryable);
+      await this.store.settle(row.id, update, at);
+      statuses.push(update.status);
+    }
+    if (outcome.kind !== 'answer' || outcome.status >= 300) {
+      this.logger.warn(
+        `Notification email (${rows.length} rows) not sent: ${outcome.kind === 'answer' ? outcome.status : 'no answer'} ${outcome.error ?? ''}`,
+      );
+    }
+    return statuses;
+  }
+
   private async deliver(row: ClaimedDelivery, now: () => Date) {
+    if (!isHttpKind(row.kind)) throw new Error(`Not an HTTP kind: ${row.kind}`);
     const route = KIND_ROUTES[row.kind];
     let payload: Record<string, unknown> = row.payload;
     let version: SentVersion | undefined;

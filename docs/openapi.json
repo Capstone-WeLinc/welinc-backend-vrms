@@ -4169,6 +4169,590 @@
         ]
       }
     },
+    "/vrms/notifications/inbox": {
+      "get": {
+        "operationId": "NotificationsController_list",
+        "parameters": [
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "flat",
+              "type": "string",
+              "enum": [
+                "flat",
+                "grouped"
+              ]
+            }
+          },
+          {
+            "name": "filter",
+            "required": false,
+            "in": "query",
+            "description": "Default `all` for the flat view, `unread` for the grouped view",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unread",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "ticketId",
+            "required": false,
+            "in": "query",
+            "description": "Flat view only: pages the items of one ticket (one group)",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Default 30 flat, 20 grouped",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "The `nextCursor` of the previous page",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`view=flat` (the shape VMMS uses, AC-27) or `view=grouped` (the bell, AC-7)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FlatInboxReply"
+                    },
+                    {
+                      "$ref": "#/components/schemas/GroupedInboxReply"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`INVALID_CURSOR` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "INVALID_CURSOR"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/inbox/{id}/read": {
+      "patch": {
+        "operationId": "NotificationsController_read",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountsReply"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOTIFICATION_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "NOTIFICATION_NOT_FOUND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/inbox/{id}/unread": {
+      "patch": {
+        "operationId": "NotificationsController_unread",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountsReply"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`NOTIFICATION_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "NOTIFICATION_NOT_FOUND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/inbox/count": {
+      "get": {
+        "operationId": "NotificationsController_count",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BadgeCountsReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/inbox/read-all": {
+      "patch": {
+        "operationId": "NotificationsController_readAll",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountsReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/inbox/tickets/{ticketId}/read": {
+      "patch": {
+        "operationId": "NotificationsController_readTicket",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CountsReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/preferences": {
+      "get": {
+        "operationId": "NotificationsController_getPreferences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      },
+      "put": {
+        "operationId": "NotificationsController_putPreferences",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "description": "Only the types you change. A left out field stays, `null` clears your choice (Reset to defaults sends null for every type in the view), a boolean stores it. Any catalog type is accepted, also one you cannot receive today.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PreferenceChangeDto"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesReply"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`UNKNOWN_TYPE` or `TYPE_LOCKED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNKNOWN_TYPE",
+                            "TYPE_LOCKED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/stream": {
+      "get": {
+        "operationId": "NotificationsController_stream",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Server sent events: `notification` ({ item, counts }), `read` ({ ids | ticketId | all | resync, counts }), `unread` ({ id, counts }), `permissions` ({}), and `ping` ({}) every 25 s. Ends after 150 to 180 s or at token expiry; reconnect at once."
+          },
+          "429": {
+            "description": "`STREAM_LIMIT`",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "STREAM_LIMIT"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/vrms/people": {
       "get": {
         "operationId": "ConfigController_people",
@@ -7648,6 +8232,9 @@
       "name": "Navigation"
     },
     {
+      "name": "Notifications"
+    },
+    {
       "name": "Operations"
     },
     {
@@ -7857,6 +8444,21 @@
           "lastUpdatedAt"
         ]
       },
+      "BadgeCountsReply": {
+        "type": "object",
+        "properties": {
+          "unread": {
+            "type": "number"
+          },
+          "unreadGroups": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "unread",
+          "unreadGroups"
+        ]
+      },
       "ChangeDueDateDto": {
         "type": "object",
         "properties": {
@@ -7943,6 +8545,17 @@
           "error"
         ]
       },
+      "CountsReply": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/InboxCountsReply"
+          }
+        },
+        "required": [
+          "counts"
+        ]
+      },
       "CreateCategoryDto": {
         "type": "object",
         "properties": {
@@ -8001,10 +8614,10 @@
           "suggestedPriority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "estimatedHours": {
@@ -8114,10 +8727,10 @@
           "priority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "issues": {
@@ -8340,10 +8953,10 @@
           "priority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "accountType": {
@@ -8510,6 +9123,44 @@
           "ticketPriority"
         ]
       },
+      "FlatCounts": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "unread": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "total",
+          "unread"
+        ]
+      },
+      "FlatInboxReply": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItemReply"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FlatCounts"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "counts"
+        ]
+      },
       "FleetChangeAcceptedView": {
         "type": "object",
         "properties": {
@@ -8559,6 +9210,205 @@
           "entityId",
           "changeType",
           "occurredAt"
+        ]
+      },
+      "GroupedInboxReply": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxGroupReply"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "counts": {
+            "$ref": "#/components/schemas/InboxCountsReply"
+          }
+        },
+        "required": [
+          "groups",
+          "nextCursor",
+          "counts"
+        ]
+      },
+      "GroupTicket": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repairNumber": {
+            "type": "string"
+          },
+          "plate": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repairNumber",
+          "plate"
+        ]
+      },
+      "InboxCountsReply": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "unread": {
+            "type": "number"
+          },
+          "unreadGroups": {
+            "type": "number",
+            "description": "Tickets with unread items; an item with no ticket counts alone"
+          }
+        },
+        "required": [
+          "total",
+          "unread",
+          "unreadGroups"
+        ]
+      },
+      "InboxGroupReply": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The ticket id, or the item id for an item with no ticket"
+          },
+          "ticket": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GroupTicket"
+              }
+            ]
+          },
+          "latest": {
+            "$ref": "#/components/schemas/InboxItemReply"
+          },
+          "items": {
+            "description": "The newest 5",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItemReply"
+            }
+          },
+          "itemCount": {
+            "type": "number"
+          },
+          "unreadCount": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "ticket",
+          "latest",
+          "items",
+          "itemCount",
+          "unreadCount"
+        ]
+      },
+      "InboxItemReply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "vrms"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "example": "ticket.assigned"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "REPAIR",
+              "VERIFICATION",
+              "DEADLINE",
+              "INTEGRATION"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "INFO",
+              "WARNING",
+              "CRITICAL"
+            ]
+          },
+          "isRead": {
+            "type": "boolean"
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorName": {
+            "type": "string",
+            "nullable": true
+          },
+          "repairTicketId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "actionTarget": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NotificationTarget"
+              }
+            ]
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "The snapshot the text was filled from (repairNumber, plate, …)"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "type",
+          "category",
+          "title",
+          "message",
+          "severity",
+          "isRead",
+          "readAt",
+          "createdAt",
+          "actorName",
+          "repairTicketId",
+          "actionTarget",
+          "data"
         ]
       },
       "IssueResolutionDto": {
@@ -8670,6 +9520,26 @@
           "licenseNumber"
         ]
       },
+      "NotificationTarget": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "REPAIR_TICKET",
+              "REFERRAL"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ]
+      },
       "OAuthError": {
         "type": "object",
         "properties": {
@@ -8703,6 +9573,104 @@
         "required": [
           "vmmsProviderId",
           "lastUpdatedAt"
+        ]
+      },
+      "PreferenceChangeDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 50,
+            "example": "ticket.verified"
+          },
+          "bell": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "email": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "PreferencesReply": {
+        "type": "object",
+        "properties": {
+          "emailAvailable": {
+            "type": "boolean",
+            "description": "False when the server has no notification sender (AC-26): the Email switches are disabled"
+          },
+          "types": {
+            "description": "Only the types your roles can receive (AC-18); empty when nothing in VRMS notifies you",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreferenceTypeReply"
+            }
+          }
+        },
+        "required": [
+          "emailAvailable",
+          "types"
+        ]
+      },
+      "PreferenceTypeReply": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "example": "ticket.verified"
+          },
+          "label": {
+            "type": "string",
+            "example": "Your ticket is verified and closed"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "Your work",
+              "Verification",
+              "Deadlines",
+              "Other systems"
+            ]
+          },
+          "bell": {
+            "type": "boolean",
+            "description": "What the Bell switch shows"
+          },
+          "bellLocked": {
+            "enum": [
+              "all",
+              "assigned",
+              "none"
+            ],
+            "type": "string",
+            "description": "Worked out for you. `all`: always on for your own work (also `ticket.overdue` when you get it only as an assigned mechanic). `assigned`: `ticket.overdue` when you are both a mechanic and a verifier, off only for alerts you get as a verifier. `none`: free."
+          },
+          "email": {
+            "type": "boolean",
+            "description": "What the Email switch shows: your choice, else the Settings default. Email only goes out when `emailAvailable` is true."
+          },
+          "emailDefault": {
+            "type": "boolean",
+            "description": "The Settings default for this type (AC-20)"
+          },
+          "customized": {
+            "type": "boolean",
+            "description": "True when you have set either switch yourself"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "group",
+          "bell",
+          "bellLocked",
+          "email",
+          "emailDefault",
+          "customized"
         ]
       },
       "ReferralAcceptedView": {
@@ -10547,10 +11515,10 @@
           "suggestedPriority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "estimatedHours": {

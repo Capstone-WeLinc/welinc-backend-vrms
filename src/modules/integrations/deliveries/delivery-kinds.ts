@@ -17,7 +17,14 @@ export type KindRoute = {
   versionColumn?: VersionColumn;
 };
 
-export const KIND_ROUTES: Record<DeliveryKind, KindRoute> = {
+/** The kinds sent over HTTP to another system; notification email has its own branch (spec 0031). */
+export type HttpKind = Exclude<DeliveryKind, 'NOTIFICATION_EMAIL'>;
+
+export function isHttpKind(kind: DeliveryKind): kind is HttpKind {
+  return kind !== 'NOTIFICATION_EMAIL';
+}
+
+export const KIND_ROUTES: Record<HttpKind, KindRoute> = {
   REPAIR_EVENT: {
     target: 'VMMS',
     path: '/vmms/integrations/vrms/repair-events',

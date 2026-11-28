@@ -210,18 +210,25 @@ describe('envWarnings (AC-5)', () => {
     return envWarnings(<K extends keyof Env>(key: K) => env[key]);
   };
 
-  it('warns once each when the AI and storage are off', () => {
+  const mail = {
+    NOTIFY_SMTP_HOST: 'mailpit',
+    NOTIFY_SMTP_FROM: 'VRMS <alerts@example.com>',
+  };
+
+  it('warns once each when the AI, storage and notification email are off', () => {
     const lines = warnings({});
-    expect(lines).toHaveLength(2);
+    expect(lines).toHaveLength(3);
     expect(lines[0]).toMatch(/^AI is off: GEMINI_API_KEY/);
     expect(lines[1]).toMatch(/^File storage is off/);
+    expect(lines[2]).toMatch(/^Notification email is off: NOTIFY_SMTP_HOST/);
   });
 
-  it('says nothing when both are set up', () => {
+  it('says nothing when all are set up', () => {
     expect(
       warnings({
         GEMINI_API_KEY: 'k',
         STORAGE_CONNECTION_STRING: 'AccountName=a;AccountKey=b',
+        ...mail,
       }),
     ).toEqual([]);
   });
@@ -231,10 +238,53 @@ describe('envWarnings (AC-5)', () => {
       GEMINI_API_KEY: 'k',
       STORAGE_CONNECTION_STRING: 'AccountName=a;AccountKey=b',
       STORAGE_ACCOUNT_URL: 'https://acct.blob.core.windows.net',
+      ...mail,
     });
     expect(lines).toEqual([
       expect.stringContaining('STORAGE_ACCOUNT_URL is ignored'),
     ]);
+  });
+});
+
+describe('notification email settings (VRMS spec 0031)', () => {
+  it('turns email off with a blank host and defaults to port 587 without TLS', () => {
+    const env = validateEnv({ ...testEnv });
+    expect(env.NOTIFY_SMTP_HOST).toBeUndefined();
+    expect(env.NOTIFY_SMTP_PORT).toBe(587);
+    expect(env.NOTIFY_SMTP_SECURE).toBe(false);
+  });
+
+  it('accepts Mailpit with no login', () => {
+    const env = validateEnv({
+      ...testEnv,
+      NOTIFY_SMTP_HOST: 'mailpit',
+      NOTIFY_SMTP_PORT: '1025',
+      NOTIFY_SMTP_FROM: 'VRMS <alerts@example.com>',
+    });
+    expect(env.NOTIFY_SMTP_PORT).toBe(1025);
+  });
+
+  it('needs the login and the key together', () => {
+    expect(() =>
+      validateEnv({ ...testEnv, NOTIFY_SMTP_USER: 'apikey' }),
+    ).toThrow(/NOTIFY_SMTP_USER and NOTIFY_SMTP_PASS: set both or neither/);
+  });
+
+  it('needs a sender with a host', () => {
+    expect(() =>
+      validateEnv({ ...testEnv, NOTIFY_SMTP_HOST: 'smtp-relay.brevo.com' }),
+    ).toThrow(/NOTIFY_SMTP_FROM: is required/);
+  });
+
+  it('never prints the key', () => {
+    let message = '';
+    try {
+      validateEnv({ ...testEnv, NOTIFY_SMTP_PASS: 'xsmtpsib-secret' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('NOTIFY_SMTP_USER and NOTIFY_SMTP_PASS');
+    expect(message).not.toContain('xsmtpsib');
   });
 });
 
@@ -354,6 +404,8 @@ describe('Sentry settings (spec 0025 AC-14, AC-15)', () => {
       ...PRODUCTION,
       SENTRY_ENVIRONMENT: 'production',
       GEMINI_API_KEY: 'k',
+      NOTIFY_SMTP_HOST: 'smtp-relay.brevo.com',
+      NOTIFY_SMTP_FROM: 'VRMS <alerts@example.com>',
     });
     expect(envWarnings((key) => env[key])).toEqual([
       expect.stringMatching(/^Error monitoring is off: SENTRY_DSN/),

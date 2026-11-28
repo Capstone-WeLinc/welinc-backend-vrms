@@ -135,6 +135,16 @@ export const envSchema = z.object({
   SENTRY_RELEASE: optional(z.string().trim()),
   /** Staging only: POST /vrms/debug/sentry-test. Refused with SENTRY_ENVIRONMENT=production. */
   SENTRY_TEST_ROUTES: flag,
+
+  // Notification email (VRMS spec 0031): its own sender, never welinc-auth's. A blank host turns
+  // email off (AC-26); the pairing rules are in notifyIssues
+  NOTIFY_SMTP_HOST: optional(z.string().trim()),
+  NOTIFY_SMTP_PORT: whole(1, 65535, 587),
+  NOTIFY_SMTP_USER: optional(z.string().trim()),
+  NOTIFY_SMTP_PASS: optional(z.string()),
+  /** true for port 465 (TLS from the start); false for 587 (STARTTLS) and Mailpit's 1025. */
+  NOTIFY_SMTP_SECURE: flag,
+  NOTIFY_SMTP_FROM: optional(z.string().trim()),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -230,6 +240,22 @@ function sentryIssues(raw: Record<string, unknown>): string[] {
   return lines;
 }
 
+/** VRMS spec 0031: the notification sender's pairing rules, on the raw values like the others. */
+function notifyIssues(raw: Record<string, unknown>): string[] {
+  const lines: string[] = [];
+  const user = text(raw, 'NOTIFY_SMTP_USER');
+  const pass = text(raw, 'NOTIFY_SMTP_PASS');
+  if (!!user !== !!pass) {
+    lines.push(
+      'NOTIFY_SMTP_USER and NOTIFY_SMTP_PASS: set both or neither (Mailpit needs no login)',
+    );
+  }
+  if (text(raw, 'NOTIFY_SMTP_HOST') && !text(raw, 'NOTIFY_SMTP_FROM')) {
+    lines.push('NOTIFY_SMTP_FROM: is required when NOTIFY_SMTP_HOST is set');
+  }
+  return lines;
+}
+
 /** ConfigModule's validate hook. Throws one Error listing every problem; never includes a value. */
 export function validateEnv(raw: Record<string, unknown>): Env {
   const result = envSchema.safeParse(raw);
@@ -239,6 +265,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
       : result.error.issues.map((i) => `${String(i.path[0])}: ${i.message}`)),
     ...productionIssues(raw),
     ...sentryIssues(raw),
+    ...notifyIssues(raw),
   ];
   if (lines.length) {
     const unique = [...new Set(lines)];
@@ -271,6 +298,11 @@ export function envWarnings(
   if (get('SENTRY_ENVIRONMENT') === 'production' && !get('SENTRY_DSN')) {
     lines.push(
       'Error monitoring is off: SENTRY_DSN is not set, so production errors reach no one',
+    );
+  }
+  if (!get('NOTIFY_SMTP_HOST')) {
+    lines.push(
+      'Notification email is off: NOTIFY_SMTP_HOST is not set, so notifications reach the bell only',
     );
   }
   return lines;

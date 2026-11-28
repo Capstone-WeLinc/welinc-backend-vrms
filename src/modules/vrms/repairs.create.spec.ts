@@ -10,6 +10,7 @@ import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import type { CreateRepairDto } from './dto/create-repair.dto';
 import { RepairsService } from './repairs.service';
 import { driverForLicense } from './ticket-inputs';
+import { fakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0029: the VMMS repair event has its own tests (repairs.referral.spec.ts)
 jest.mock('../integrations/vmms-repair-events', () => ({
@@ -64,6 +65,7 @@ function setup() {
     new FakeSettings(),
     new FakeEmbeddings().asService(),
     new FakeFleet().asClient(),
+    fakeNotifications(),
   );
   const internals = service as unknown as {
     createLocked: jest.Mock;

@@ -7,6 +7,7 @@ import { FakeSettings } from '../../settings/settings.fake';
 import { FakeEmbeddings } from '../ai/embedding.fake';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import { RepairsService } from './repairs.service';
+import { fakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0021, AC-4 and AC-5: a step tick writes one STEP_CHECKED or STEP_UNCHECKED row in the same
 // transaction as the conditional update, moves lastActivityAt, and never touches updatedAt.
@@ -71,6 +72,7 @@ function setup(
       new FakeSettings(),
       new FakeEmbeddings().asService(),
       new FakeFleet().asClient(),
+      fakeNotifications(),
     ),
   };
 }

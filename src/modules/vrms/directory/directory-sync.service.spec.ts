@@ -78,6 +78,8 @@ function fakePrisma(state: State, mechanics: MechanicRow[] = []) {
     vrmsPerson: {
       // Filled already, so a stored cursor reads the feed
       count: jest.fn(() => Promise.resolve(1)),
+      // Nobody is in the copy yet, so no role change signals (spec 0031, AC-16)
+      findUnique: jest.fn(() => Promise.resolve(null)),
       upsert: jest.fn(() => Promise.resolve({})),
       deleteMany: jest.fn(() => Promise.resolve({ count: 0 })),
     },

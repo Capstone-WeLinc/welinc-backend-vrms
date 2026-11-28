@@ -42,6 +42,10 @@ import {
   type TicketRow,
 } from './repairs.service';
 import { OutsideShopsService } from '../integrations/fleet/outside-shops.service';
+import {
+  NotificationsService,
+  personActor,
+} from '../notifications/notifications.service';
 import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { assertFresh, editNote, stampEdit } from './ticket-edits';
 import {
@@ -88,6 +92,7 @@ export class TicketEditsService {
     private readonly settings: SettingsService,
     private readonly embeddings: EmbeddingService,
     private readonly outsideShops: OutsideShopsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ── Outside shop (spec 0029, AC-36) ───────────────────────────────────────
@@ -273,6 +278,23 @@ export class TicketEditsService {
           at: stampedAt(now, 1),
         });
       }
+      // Spec 0031, AC-31: the new priority, merged with a recomputed date into one item
+      await this.notifications.notify(
+        tx,
+        personActor(user),
+        after.priority !== before.priority
+          ? [
+              {
+                type: 'ticket.priority_changed',
+                ticketId: id,
+                data: {
+                  priority: after.priority,
+                  oldPriority: before.priority,
+                },
+              },
+            ]
+          : [],
+      );
       const updated = await tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -469,6 +491,27 @@ export class TicketEditsService {
         if (removedEvent) await write(removedEvent);
         if (addedEvent) await write(addedEvent);
       }
+      // Spec 0031, AC-1: the mechanics added and removed hear of it, in this transaction
+      await this.notifications.notify(tx, personActor(user), [
+        ...(added.length
+          ? [
+              {
+                type: 'ticket.assigned' as const,
+                ticketId: id,
+                mechanicIds: added.map((m) => m.id),
+              },
+            ]
+          : []),
+        ...(removed.length
+          ? [
+              {
+                type: 'ticket.unassigned' as const,
+                ticketId: id,
+                mechanicIds: removed.map((m) => m.id),
+              },
+            ]
+          : []),
+      ]);
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -555,6 +598,8 @@ export class TicketEditsService {
         now,
         at: stampedAt(now, 1),
       });
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       const updated = await tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -654,6 +699,8 @@ export class TicketEditsService {
           at: stampedAt(now, 1),
         });
       }
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -719,6 +766,8 @@ export class TicketEditsService {
         now,
         at: stampedAt(now, 1),
       });
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -794,6 +843,8 @@ export class TicketEditsService {
         user,
         now,
       );
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -851,6 +902,8 @@ export class TicketEditsService {
         now,
         includeManual: true,
       });
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,

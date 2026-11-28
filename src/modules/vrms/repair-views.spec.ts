@@ -16,6 +16,7 @@ import {
 import { RepairsService } from './repairs.service';
 import { readableTickets } from './ticket-access';
 import { OPEN_STATUSES } from './ticket-statuses';
+import { fakeNotifications } from '../notifications/notifications.fake';
 
 jest.mock('../integrations/vmms-repair-events', () => ({
   queueVmmsRepairEvent: jest.fn().mockResolvedValue({ skipped: 'NOT_LINKED' }),
@@ -55,6 +56,7 @@ const listService = (prisma: ReturnType<typeof fakePrisma>) =>
     new FakeSettings(),
     new FakeEmbeddings().asService(),
     new FakeFleet().asClient(),
+    fakeNotifications(),
   );
 
 // covers: spec 0027 AC-2, AC-4

@@ -46,6 +46,7 @@ enum ReferralStatus {
 enum DeliveryTarget {
   VMMS
   BMS
+  EMAIL // spec 0031: notification email, sent by the worker's email branch
 }
 
 enum DeliveryKind {
@@ -53,6 +54,7 @@ enum DeliveryKind {
   REFERRAL_REJECTED
   REPAIR_UPDATE
   EXPEDITE_ANSWER
+  NOTIFICATION_EMAIL
 }
 
 // Spec 0029 (child 0003): a BMS expedite request leaves WAITING exactly once.
@@ -263,6 +265,9 @@ model RepairTicket {
   vmmsProviderId     String?            @map("vmms_provider_id") @db.Uuid // VMMS's outside shop, set on the move to OUTSOURCED (spec 0029, AC-36)
   outsideShopName    String?            @map("outside_shop_name") @db.VarChar(150)
   bmsEventVersion    Int                @default(0) @map("bms_event_version") // the last repair update version BMS accepted (spec 0029, child 0003)
+  // Spec 0031, AC-4: the dueAt value each timed alert was sent for, claimed with one atomic update
+  dueSoonAlertedFor  DateTime?          @map("due_soon_alerted_for") @db.Timestamptz(6)
+  overdueAlertedFor  DateTime?          @map("overdue_alerted_for") @db.Timestamptz(6)
 
   vehicle        Vehicle            @relation(fields: [vehicleId], references: [id])
   driver         Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
@@ -277,6 +282,7 @@ model RepairTicket {
   referrals        Referral[]
   deliveries       Delivery[]
   expediteRequests ExpediteRequest[]
+  notifications    Notification[]
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])
@@ -851,4 +857,44 @@ model Delivery {
   @@index([status, nextAttemptAt])
   @@index([target, repairTicketId, createdAt])
   @@map("deliveries")
+}
+
+// Spec 0031: one bell item for one person. Written only by NotificationsService.notify, in the
+// transaction of the change that caused it. Only readAt changes after create.
+model Notification {
+  id              String    @id @default(uuid()) @db.Uuid
+  recipientUserId String    @map("recipient_user_id") @db.Uuid // welinc-auth User.id, no foreign key
+  type            String    @db.VarChar(50) // a catalog type (notification-catalog.ts)
+  category        String    @db.VarChar(30)
+  severity        String    @db.VarChar(10)
+  title           String    @db.VarChar(120)
+  message         String    @db.VarChar(300)
+  data            Json // snapshot for the UI, frozen at create
+  actorUserId     String?   @map("actor_user_id") @db.Uuid // null for jobs, VMMS and BMS
+  actorName       String?   @map("actor_name") @db.VarChar(100)
+  targetType      String?   @map("target_type") @db.VarChar(30) // REPAIR_TICKET or REFERRAL, never a URL
+  targetId        String?   @map("target_id") @db.Uuid
+  repairTicketId  String?   @map("repair_ticket_id") @db.Uuid // the group key
+  inApp           Boolean   @map("in_app") // false: the person has Bell off, the row exists only for email
+  readAt          DateTime? @map("read_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  repairTicket RepairTicket? @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([createdAt])
+  @@index([repairTicketId, recipientUserId])
+  @@map("notifications")
+}
+
+// Spec 0031, AC-19: a person's own Bell and Email choice per type. Null follows the default.
+model NotificationPreference {
+  authUserId String   @map("auth_user_id") @db.Uuid
+  type       String   @db.VarChar(50)
+  inApp      Boolean? @map("in_app")
+  email      Boolean?
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@id([authUserId, type])
+  @@map("notification_preferences")
 }
