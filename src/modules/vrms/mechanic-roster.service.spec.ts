@@ -84,7 +84,9 @@ function fakePrisma(rows: Row[]) {
       },
     ),
   };
-  return { mechanic };
+  // Spec 0031, AC-16: pg_notify when someone joins or leaves the roster
+  const $executeRaw = jest.fn(() => Promise.resolve(1));
+  return { mechanic, $executeRaw };
 }
 
 const user = (
@@ -615,6 +617,29 @@ describe('MechanicRoster.apply', () => {
     await roster.apply(person(), tx as never);
     expect(tx.mechanic.upsert).toHaveBeenCalled();
     expect(prisma.mechanic.upsert).not.toHaveBeenCalled();
+    // The roster signal goes through the same transaction (spec 0031, AC-16)
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  // covers: spec 0031 AC-16 (joining or leaving the roster refetches that person's permissions)
+  it('signals the person only when they join or leave the roster', async () => {
+    const rows: Row[] = [];
+    const { roster, prisma } = setup(rows, []);
+    await roster.apply(person());
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    const payload = (
+      prisma.$executeRaw.mock.calls[0] as unknown[]
+    )[2] as string;
+    expect(JSON.parse(payload)).toEqual({ k: 'perm', u: [person().id] });
+
+    // A new name alone keeps them in the roster: no signal
+    await roster.apply(person({ name: 'Ana Cruz Reyes' }));
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+
+    // Leaving VRMS takes them out
+    await roster.apply(person({ roles: [] }));
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
   });
 });
 

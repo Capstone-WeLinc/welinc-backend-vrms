@@ -60,6 +60,8 @@ function setup(
       ]),
     ),
     $transaction: jest.fn((run: (t: typeof tx) => Promise<unknown>) => run(tx)),
+    // Spec 0031, AC-16: the permissions signal on the notification channel
+    $executeRaw: jest.fn(() => Promise.resolve(1)),
   };
   const sync = {
     tick: jest.fn(() => Promise.resolve({ kind: 'unchanged' })),
@@ -169,6 +171,27 @@ describe('PermissionsService', () => {
 
     expect(service.keysFor(['MECHANIC']).has('audit.view')).toBe(true);
     expect(service.currentVersion).toBe(state.version);
+  });
+
+  // covers: spec 0031 AC-16 (a new matrix or settings version reaches every open tab)
+  it('signals every stream when a loaded version moves, never on the first load', async () => {
+    const { service, prisma, state } = setup();
+    await service.onApplicationBootstrap();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+
+    state.version += 1;
+    await service.ensureFresh();
+    // Same versions again: nothing more
+    await service.ensureFresh();
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    // (FakeSettings keeps its own version at 1, so the settings move goes last)
+    state.settingsVersion += 1;
+    await service.ensureFresh();
+
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    for (const call of prisma.$executeRaw.mock.calls as unknown[][]) {
+      expect(JSON.parse(call[2] as string)).toEqual({ k: 'perm', u: '*' });
+    }
   });
 
   it('keeps the last matrix when the version read fails on a warm replica (AC-21)', async () => {

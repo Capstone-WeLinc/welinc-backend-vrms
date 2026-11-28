@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { permissionsMessage, publish } from '../notifications/notify-channel';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma.service';
 import { AccountCheck, type AuthUser } from '../../auth/account-check';
@@ -292,10 +293,12 @@ export class MechanicRoster implements OnModuleInit {
 
     if (!standing) {
       if (!row?.isActive) return 'unchanged';
+      const wasAssignable = row.assignable;
       await db.mechanic.update({
         where: { authUserId: user.id },
         data: { isActive: false },
       });
+      if (wasAssignable) await publish(db, [permissionsMessage([user.id])]);
       return 'deactivated';
     }
     // Someone who was never assignable gets no row
@@ -309,12 +312,18 @@ export class MechanicRoster implements OnModuleInit {
     };
     if (row && !this.differs(row, want)) return 'unchanged';
     const wasActive = row?.isActive ?? false;
+    const wasInRoster = wasActive && (row?.assignable ?? false);
     // A native upsert (INSERT ... ON CONFLICT), so a just in time insert racing it can't fail it
     await db.mechanic.upsert({
       where: { authUserId: user.id },
       create: { authUserId: user.id, ...want },
       update: want,
     });
+    // Spec 0031, AC-16: "Assigned to me" follows the roster row (`inRoster`), so that person's
+    // tabs refetch their permissions once this commits
+    if (wasInRoster !== (want.isActive && want.assignable)) {
+      await publish(db, [permissionsMessage([user.id])]);
+    }
     if (!row) return 'created';
     return wasActive && !want.isActive ? 'deactivated' : 'updated';
   }

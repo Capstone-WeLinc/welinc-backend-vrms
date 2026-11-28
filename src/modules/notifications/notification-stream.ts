@@ -90,7 +90,11 @@ export function openStream(deps: {
           });
           return;
         case 'perm':
-          sub.next({ type: 'permissions', data: {} });
+          // Silent: no bell item. `roles` asks the browser to refresh its token first (AC-16)
+          sub.next({
+            type: 'permissions',
+            data: event.r ? { roles: true } : {},
+          });
           return;
         case 'resync':
           // The LISTEN connection came back: anything sent meanwhile was lost, so refetch

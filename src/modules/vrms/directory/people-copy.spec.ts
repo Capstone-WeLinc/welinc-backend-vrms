@@ -21,7 +21,12 @@ const person = (fields: Partial<DirectoryUser> = {}): DirectoryUser => ({
 
 function fakeTx() {
   return {
+    $executeRaw: jest.fn(() => Promise.resolve(1)),
     vrmsPerson: {
+      findUnique: jest.fn(
+        (): Promise<{ roles: string[]; temporaryRoles: string[] } | null> =>
+          Promise.resolve(null),
+      ),
       upsert: jest.fn(() => Promise.resolve({})),
       deleteMany: jest.fn(() => Promise.resolve({ count: 2 })),
     },
@@ -99,6 +104,49 @@ describe('applyPerson', () => {
       where: { authUserId: person().id },
     });
     expect(tx.vrmsPerson.upsert).not.toHaveBeenCalled();
+  });
+
+  // covers: spec 0031 AC-16 (a role change in the directory reaches that person's tabs)
+  it('signals the person when their roles change, with the token flag', async () => {
+    const tx = fakeTx();
+    tx.vrmsPerson.findUnique.mockResolvedValueOnce({
+      roles: ['MECHANIC'],
+      temporaryRoles: [],
+    });
+    await applyPerson(tx as never, person());
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const payload = (tx.$executeRaw.mock.calls[0] as unknown[])[2] as string;
+    expect(JSON.parse(payload)).toEqual({
+      k: 'perm',
+      u: [person().id],
+      r: true,
+    });
+  });
+
+  it('signals a temporary role change too', async () => {
+    const tx = fakeTx();
+    tx.vrmsPerson.findUnique.mockResolvedValueOnce({
+      roles: ['CHIEF_MECHANIC'],
+      temporaryRoles: ['CHIEF_MECHANIC'],
+    });
+    await applyPerson(tx as never, person());
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when the roles are the same, in any order, or the person is new', async () => {
+    const same = fakeTx();
+    same.vrmsPerson.findUnique.mockResolvedValueOnce({
+      roles: ['MECHANIC', 'CHIEF_MECHANIC'],
+      temporaryRoles: [],
+    });
+    await applyPerson(
+      same as never,
+      person({ roles: ['CHIEF_MECHANIC', 'MECHANIC'] }),
+    );
+    const fresh = fakeTx();
+    await applyPerson(fresh as never, person());
+    expect(same.$executeRaw).not.toHaveBeenCalled();
+    expect(fresh.$executeRaw).not.toHaveBeenCalled();
   });
 });
 

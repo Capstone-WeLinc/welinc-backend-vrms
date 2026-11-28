@@ -13,7 +13,19 @@ export type ChannelMessage =
   | { k: 'new'; u: Record<string, string[]> }
   | { k: 'read'; u: string; ids?: string[]; ticketId?: string; all?: true }
   | { k: 'unread'; u: string; id: string }
-  | { k: 'perm'; u: '*' | string[] };
+  | { k: 'perm'; u: '*' | string[]; r?: true };
+
+/**
+ * AC-16: tells open streams to refetch permissions. `'*'` is everyone (a new matrix or settings
+ * version); a list is the people whose own roles or roster row changed. `roles` marks a change
+ * that lives in the access token, so the browser refreshes its token before refetching.
+ */
+export function permissionsMessage(
+  who: '*' | string[],
+  roles = false,
+): ChannelMessage {
+  return roles ? { k: 'perm', u: who, r: true } : { k: 'perm', u: who };
+}
 
 type Sql = Pick<Prisma.TransactionClient, '$executeRaw'>;
 
