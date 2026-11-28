@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import SharedModule from '../../shared/shared.module';
+import { DueAlertsJob } from './due-alerts.job';
 import { InboxService } from './inbox.service';
 import { NotificationBus } from './notification-bus';
 import { NotificationsController } from './notifications.controller';
@@ -11,7 +12,12 @@ import { NotificationsService } from './notifications.service';
 @Module({
   imports: [SharedModule],
   controllers: [NotificationsController],
-  providers: [NotificationsService, InboxService, NotificationBus],
+  providers: [
+    NotificationsService,
+    InboxService,
+    NotificationBus,
+    DueAlertsJob,
+  ],
   exports: [NotificationsService],
 })
 export class NotificationsModule {}

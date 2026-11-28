@@ -106,7 +106,10 @@ import { loadStats } from '../knowledge/knowledge-stats';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
 import { EmbeddingService } from '../ai/embedding.service';
-import { NotificationsService } from '../notifications/notifications.service';
+import {
+  NotificationsService,
+  personActor,
+} from '../notifications/notifications.service';
 import {
   checkResolutions,
   formatIssue,
@@ -1148,6 +1151,8 @@ export class RepairsService {
         // Spec 0018, AC-7: the photo rules run last, under the row lock the move takes
         { data, issues, photoRules: this.photoSwitches() },
       );
+      // Spec 0031: the move's notification, queued by applyStatusMove
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,
@@ -1369,6 +1374,8 @@ export class RepairsService {
         now,
         at: stampedAt(now, 1),
       });
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
         where: { id },
         include: ticketInclude,

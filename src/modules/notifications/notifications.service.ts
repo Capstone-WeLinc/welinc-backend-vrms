@@ -13,8 +13,12 @@ import {
   TITLE_MAX,
 } from './notification-catalog';
 import { chunkNew, publish } from './notify-channel';
+import { takeQueued } from './notify-queue';
+import { isFinished } from '../vrms/ticket-statuses';
+import { whoName, type Actor } from '../vrms/audit-events';
 
 type Tx = Prisma.TransactionClient;
+type TicketStatus = Parameters<typeof isFinished>[0];
 
 /**
  * Whose action caused the events. A person carries their welinc-auth id (from the token, never a
@@ -36,6 +40,11 @@ export type NotifyEvent = {
   data?: NotificationData;
 };
 
+/** The actor of a person's action: their token id and display name. */
+export function personActor(user: Actor): NotifyActor {
+  return { userId: user.sub, name: whoName(user) };
+}
+
 type Recipient = { userId: string; viaAssigned: boolean };
 
 type Planned = {
@@ -46,6 +55,13 @@ type Planned = {
 
 const TIMED = new Set<NotificationType>(['ticket.due_soon', 'ticket.overdue']);
 
+/** Catalog: these only reach anyone while the ticket is open. */
+const OPEN_ONLY = new Set<NotificationType>([
+  ...TIMED,
+  'ticket.priority_changed',
+  'ticket.due_changed',
+]);
+
 const TYPE_RANK = new Map(NOTIFICATION_TYPES.map((t, i) => [t, i]));
 
 type TicketSnapshot = {
@@ -53,6 +69,7 @@ type TicketSnapshot = {
   repairNumber: string;
   priority: string;
   dueAt: Date | null;
+  repairStatus: TicketStatus;
   plate: string;
   issue: string | null;
   assigned: string[];
@@ -67,15 +84,18 @@ export class NotificationsService {
   constructor(private readonly permissions: PermissionsService) {}
 
   /**
-   * Takes every event of one action, resolves recipients in the transaction, skips the actor,
-   * keeps one item per person (AC-31), applies the person's choices and writes the rows. Returns
-   * the ids written per person.
+   * Takes every event of one action (its own, plus those applyStatusMove and setDueAt queued on
+   * this transaction), resolves recipients in the transaction, skips the actor, keeps one item
+   * per person (AC-31), applies the person's choices and writes the rows. Call it once, last,
+   * in every transaction that changes a ticket, even with no events of its own. Returns the ids
+   * written per person.
    */
   async notify(
     tx: Tx,
     actor: NotifyActor,
-    events: NotifyEvent[],
+    own: NotifyEvent[] = [],
   ): Promise<Record<string, string[]>> {
+    const events = [...takeQueued(tx), ...own];
     if (!events.length) return {};
     const tickets = await this.loadTickets(tx, events);
     const referrals = await this.loadReferrals(tx, events);
@@ -83,6 +103,13 @@ export class NotificationsService {
     for (const event of events) {
       const ticket = event.ticketId ? tickets.get(event.ticketId) : undefined;
       if (event.ticketId && !ticket) continue;
+      if (
+        ticket &&
+        OPEN_ONLY.has(event.type) &&
+        isFinished(ticket.repairStatus)
+      ) {
+        continue;
+      }
       for (const recipient of await this.recipients(tx, event, ticket)) {
         if (actor.userId && recipient.userId === actor.userId) continue; // AC-2
         planned.push({
@@ -215,6 +242,7 @@ export class NotificationsService {
         repairNumber: true,
         priority: true,
         dueAt: true,
+        repairStatus: true,
         vehicle: { select: { plateNumber: true } },
         issues: {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -233,6 +261,7 @@ export class NotificationsService {
         repairNumber: row.repairNumber,
         priority: row.priority,
         dueAt: row.dueAt,
+        repairStatus: row.repairStatus,
         plate: row.vehicle.plateNumber,
         issue: row.issues[0]?.category?.name ?? null,
         assigned: row.assignments.map((a) => a.mechanic.authUserId),

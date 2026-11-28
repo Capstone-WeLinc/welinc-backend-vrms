@@ -15,6 +15,7 @@ import {
 } from '../fleet/vmms-fleet.client';
 import { payloadHash, storedReferral } from './referral-intake';
 import type { RepairReferralDto } from './repair-referral.dto';
+import { NotificationsService } from '../../notifications/notifications.service';
 
 export type IntakeAnswer = {
   referralId: string;
@@ -33,6 +34,7 @@ export class ReferralIntakeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly fleet: VmmsFleetClient,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async receive(
@@ -91,6 +93,10 @@ export class ReferralIntakeService {
             payloadHash: hash,
           },
         });
+        // Spec 0031: integration.respond holders hear of it; a resend never reaches here
+        await this.notifications.notify(tx, { userId: null, name: 'VMMS' }, [
+          { type: 'referral.received', referralId: dto.referralId },
+        ]);
         return {
           referralId: dto.referralId,
           status: 'WAITING' as const,

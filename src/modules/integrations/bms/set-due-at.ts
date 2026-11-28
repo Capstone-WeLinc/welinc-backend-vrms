@@ -5,6 +5,7 @@ import {
   type RowActor,
 } from '../../vrms/audit-events';
 import { queueBmsRepairUpdate } from './bms-repair-updates';
+import { queueNotification } from '../../notifications/notify-queue';
 
 // Spec 0029 (child 0003): the one writer of RepairTicket.dueAt and dueAtSource. Every change
 // writes its audit row and reaches BMS as a repair update with the reason. Spec 0030 (feature 42)
@@ -68,6 +69,18 @@ export async function setDueAt(
   });
   if (!options.skipBmsUpdate) {
     await queueBmsRepairUpdate(tx, ticket.id, change.reason);
+  }
+  // Spec 0031: a date that moves after create reaches the assigned mechanics through the
+  // action's notify(). The first date (create, the backfill) is no change to them.
+  if (ticket.dueAt && change.dueAt) {
+    queueNotification(tx, {
+      type: 'ticket.due_changed',
+      ticketId: ticket.id,
+      data: {
+        dueAt: change.dueAt.toISOString(),
+        oldDueAt: ticket.dueAt.toISOString(),
+      },
+    });
   }
   return true;
 }

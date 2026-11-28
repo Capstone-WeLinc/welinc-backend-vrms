@@ -8,6 +8,7 @@ import type { PrismaService } from '../../../shared/prisma.service';
 import { payloadHash } from '../referrals/referral-intake';
 import type { ExpediteRequestDto } from './bms-integration.dto';
 import { ExpediteIntakeService } from './expedite-intake.service';
+import { FakeNotifications } from '../../notifications/notifications.fake';
 
 // covers: spec 0029 AC-18 and AC-25 (BMS expedite intake, child 0003)
 
@@ -54,8 +55,12 @@ function setup(opts: {
     },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
   };
-  const service = new ExpediteIntakeService(prisma as unknown as PrismaService);
-  return { service, prisma, tx };
+  const notifications = new FakeNotifications();
+  const service = new ExpediteIntakeService(
+    prisma as unknown as PrismaService,
+    notifications.asService(),
+  );
+  return { service, prisma, tx, notifications };
 }
 
 describe('ExpediteIntakeService.receive', () => {

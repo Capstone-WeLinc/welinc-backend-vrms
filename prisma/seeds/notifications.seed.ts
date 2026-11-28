@@ -8,6 +8,7 @@ import {
   TITLE_MAX,
 } from '../../src/modules/notifications/notification-catalog';
 import { isFinished } from '../../src/modules/vrms/ticket-statuses';
+import { dueSoonAt } from '../../src/modules/vrms/due-dates';
 import { around, random, uuid } from './random';
 
 // Spec 0031, AC-29: the bell items the seed people would really have, matching the seeded
@@ -61,54 +62,255 @@ function readTime(at: Date, now: number, fresh: boolean): Date | null {
   return new Date(Math.max(t, at.getTime()));
 }
 
+type Actor = { userId: string | null; name: string };
+type TicketInfo = {
+  id: string;
+  repairNumber: string;
+  repairStatus: Parameters<typeof isFinished>[0];
+  createdAt: Date;
+  dueAt: Date | null;
+  priority: string;
+  plate: string;
+  issue: string | null;
+  /** Active mechanics on the ticket (the seed never changes a ticket's mechanics later). */
+  mechanics: string[];
+};
+
+const VRMS: Actor = { userId: null, name: 'VRMS' };
+
+/**
+ * AC-29: the bell items the seed people would really have, projected from the seeded history so
+ * every item matches a change on a seeded ticket: assignments, status moves (verify requested,
+ * verified, cancelled, sent back), edits to priority, due date and mechanics, referrals and
+ * expedite requests, and today's Due soon and overdue tickets. A type whose history the seed
+ * doesn't hold gets no items until the repair seed writes that history.
+ */
 export async function seedNotifications(prisma: PrismaClient, now: number) {
   const since = new Date(now - KEEP_DAYS * DAY);
+  const tickets = await loadTickets(prisma);
+  const verifiers = await holders(prisma, 'ticket.verify');
+  const responders = await holders(prisma, 'integration.respond');
+  const dueSoonHours = await settingNumber(
+    prisma,
+    'tickets.due_soon_hours',
+    24,
+  );
+
+  const rows: Row[] = [];
+  const add = (
+    type: NotificationType,
+    at: Date,
+    recipients: string[],
+    actor: Actor,
+    ticket: TicketInfo | null,
+    extra: NotificationData = {},
+    target: string | null = ticket?.id ?? null,
+  ) => {
+    const fresh =
+      now - at.getTime() < FRESH_DAYS * DAY &&
+      (!ticket || !isFinished(ticket.repairStatus));
+    const data: NotificationData = ticket
+      ? {
+          repairNumber: ticket.repairNumber,
+          plate: ticket.plate,
+          issue: ticket.issue,
+          priority: ticket.priority,
+          ...extra,
+        }
+      : extra;
+    for (const userId of new Set(recipients)) {
+      // AC-2: nobody hears of their own action
+      if (actor.userId && userId === actor.userId) continue;
+      const row = item(
+        type,
+        at,
+        userId,
+        actor,
+        data,
+        ticket?.id ?? null,
+        readTime(at, now, fresh),
+      );
+      rows.push({ ...row, targetId: target });
+    }
+  };
+
+  // ticket.assigned: every seeded assignment someone made
   const assignments = await prisma.ticketAssignment.findMany({
     where: { assignedAt: { gte: since }, mechanic: { isActive: true } },
     select: {
+      repairTicketId: true,
       assignedAt: true,
       assignedByUserId: true,
       assignedByName: true,
       mechanic: { select: { authUserId: true } },
-      repairTicket: {
-        select: {
-          id: true,
-          repairNumber: true,
-          repairStatus: true,
-          vehicle: { select: { plateNumber: true } },
-          issues: {
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            take: 1,
-            select: { category: { select: { name: true } } },
-          },
-        },
-      },
     },
   });
-
-  const rows: Row[] = [];
   for (const a of assignments) {
-    const ticket = a.repairTicket;
-    // AC-2: nobody hears of their own action
-    if (!a.assignedByUserId || a.assignedByUserId === a.mechanic.authUserId) continue;
-    const fresh =
-      !isFinished(ticket.repairStatus) &&
-      now - a.assignedAt.getTime() < FRESH_DAYS * DAY;
-    rows.push(
-      item(
-        'ticket.assigned',
-        a.assignedAt,
-        a.mechanic.authUserId,
-        { userId: a.assignedByUserId, name: a.assignedByName ?? 'VRMS' },
-        {
-          repairNumber: ticket.repairNumber,
-          plate: ticket.vehicle.plateNumber,
-          issue: ticket.issues[0]?.category?.name ?? null,
-        },
-        ticket.id,
-        readTime(a.assignedAt, now, fresh),
-      ),
+    if (!a.assignedByUserId) continue;
+    add(
+      'ticket.assigned',
+      a.assignedAt,
+      [a.mechanic.authUserId],
+      { userId: a.assignedByUserId, name: a.assignedByName ?? 'VRMS' },
+      tickets.get(a.repairTicketId) ?? null,
     );
+  }
+
+  // Status moves, priority and due date edits, and mechanics removed, from the audit trail
+  const audit = await prisma.auditLog.findMany({
+    where: {
+      createdAt: { gte: since },
+      repairTicketId: { not: null },
+      action: { in: ['STATUS_CHANGE', 'TICKET_EDITED', 'MECHANIC_UNASSIGNED'] },
+    },
+    select: {
+      repairTicketId: true,
+      actorUserId: true,
+      actorName: true,
+      action: true,
+      changes: true,
+      note: true,
+      createdAt: true,
+    },
+  });
+  for (const row of audit) {
+    const ticket = tickets.get(row.repairTicketId!);
+    if (!ticket) continue;
+    const actor: Actor = row.actorUserId
+      ? { userId: row.actorUserId, name: row.actorName ?? 'VRMS' }
+      : { userId: null, name: row.actorName ?? 'VRMS' };
+    const changes = (row.changes ?? []) as {
+      field: string;
+      before: string | null;
+      after: string | null;
+    }[];
+    const change = (field: string) => changes.find((c) => c.field === field);
+    const at = row.createdAt;
+    if (row.action === 'STATUS_CHANGE') {
+      const status = change('repairStatus');
+      if (!status) continue;
+      if (
+        status.before === 'FOR_VERIFICATION' &&
+        status.after === 'IN_PROGRESS'
+      ) {
+        add('ticket.sent_back', at, ticket.mechanics, actor, ticket, {
+          remarks: clip(row.note),
+        });
+      } else if (status.after === 'FOR_VERIFICATION') {
+        add('ticket.verify_requested', at, verifiers, actor, ticket);
+      } else if (status.after === 'CLOSED') {
+        add('ticket.verified', at, ticket.mechanics, actor, ticket);
+      } else if (status.after === 'CANCELLED') {
+        add('ticket.cancelled', at, ticket.mechanics, actor, ticket, {
+          reason: clip(row.note),
+        });
+      }
+    } else if (row.action === 'MECHANIC_UNASSIGNED') {
+      // Only a person's edit: a release by the directory reaches someone who has left
+      if (!row.actorUserId) continue;
+      const names = changes
+        .filter((c) => c.field === 'mechanic')
+        .map((c) => c.before);
+      const removed = await prisma.mechanic.findMany({
+        where: {
+          name: { in: names.filter((n): n is string => !!n) },
+          isActive: true,
+        },
+        select: { authUserId: true },
+      });
+      add(
+        'ticket.unassigned',
+        at,
+        removed.map((m) => m.authUserId),
+        actor,
+        ticket,
+      );
+    } else {
+      // AC-31: a priority change names the date changed with it, as one item
+      const priority = change('priority');
+      const due = change('dueAt');
+      if (priority) {
+        add('ticket.priority_changed', at, ticket.mechanics, actor, ticket, {
+          priority: priority.after,
+          oldPriority: priority.before,
+          ...(due?.after ? { dueAt: due.after } : {}),
+        });
+      } else if (due?.before && due.after) {
+        add('ticket.due_changed', at, ticket.mechanics, actor, ticket, {
+          dueAt: due.after,
+          oldDueAt: due.before,
+        });
+      }
+    }
+  }
+
+  // Referrals from VMMS and expedite requests from BMS
+  const referrals = await prisma.referral.findMany({
+    where: { receivedAt: { gte: since } },
+    select: {
+      id: true,
+      vehiclePlate: true,
+      workOrderNumber: true,
+      findings: true,
+      receivedAt: true,
+    },
+  });
+  for (const r of referrals) {
+    add(
+      'referral.received',
+      r.receivedAt,
+      responders,
+      { userId: null, name: 'VMMS' },
+      null,
+      {
+        plate: r.vehiclePlate,
+        woNumber: r.workOrderNumber,
+        findingsCount: Array.isArray(r.findings) ? r.findings.length : 0,
+      },
+      r.id,
+    );
+  }
+  const expedites = await prisma.expediteRequest.findMany({
+    where: { receivedAt: { gte: since } },
+    select: {
+      repairTicketId: true,
+      jobOrderNumber: true,
+      reason: true,
+      receivedAt: true,
+    },
+  });
+  for (const e of expedites) {
+    add(
+      'expedite.received',
+      e.receivedAt,
+      responders,
+      { userId: null, name: 'BMS' },
+      tickets.get(e.repairTicketId) ?? null,
+      { joNumber: e.jobOrderNumber, reason: clip(e.reason) },
+    );
+  }
+
+  // Today's Due soon and overdue tickets, alerted by the job when they crossed the line
+  for (const ticket of tickets.values()) {
+    if (!ticket.dueAt || isFinished(ticket.repairStatus)) continue;
+    const soon = dueSoonAt(ticket, dueSoonHours);
+    const dueAt = ticket.dueAt.toISOString();
+    if (soon && soon.getTime() <= now && soon.getTime() >= since.getTime()) {
+      add('ticket.due_soon', soon, ticket.mechanics, VRMS, ticket, { dueAt });
+    }
+    if (
+      ticket.dueAt.getTime() < now &&
+      ticket.dueAt.getTime() >= since.getTime()
+    ) {
+      add(
+        'ticket.overdue',
+        ticket.dueAt,
+        [...ticket.mechanics, ...verifiers],
+        VRMS,
+        ticket,
+        { dueAt },
+      );
+    }
   }
 
   await prisma.notification.deleteMany({});
@@ -117,9 +319,79 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     await prisma.notification.createMany({ data: rows.slice(i, i + 500) });
   }
   const markers = await stampAlertMarkers(prisma);
+  const types = new Set(rows.map((r) => r.type));
   console.log(
-    `Notifications: ${rows.length} (${rows.filter((r) => !r.readAt).length} unread); alert markers stamped on ${markers} tickets`,
+    `Notifications: ${rows.length} (${rows.filter((r) => !r.readAt).length} unread, ${types.size} types); alert markers stamped on ${markers} tickets`,
   );
+}
+
+async function loadTickets(
+  prisma: PrismaClient,
+): Promise<Map<string, TicketInfo>> {
+  const rows = await prisma.repairTicket.findMany({
+    select: {
+      id: true,
+      repairNumber: true,
+      repairStatus: true,
+      createdAt: true,
+      dueAt: true,
+      priority: true,
+      vehicle: { select: { plateNumber: true } },
+      issues: {
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 1,
+        select: { category: { select: { name: true } } },
+      },
+      assignments: {
+        where: { mechanic: { isActive: true } },
+        select: { mechanic: { select: { authUserId: true } } },
+      },
+    },
+  });
+  return new Map(
+    rows.map((t) => [
+      t.id,
+      {
+        id: t.id,
+        repairNumber: t.repairNumber,
+        repairStatus: t.repairStatus,
+        createdAt: t.createdAt,
+        dueAt: t.dueAt,
+        priority: t.priority,
+        plate: t.vehicle.plateNumber,
+        issue: t.issues[0]?.category?.name ?? null,
+        mechanics: t.assignments.map((a) => a.mechanic.authUserId),
+      },
+    ]),
+  );
+}
+
+/** AC-3: the active VRMS people whose roles hold the key in the seeded matrix. */
+async function holders(prisma: PrismaClient, key: string): Promise<string[]> {
+  const roles = await prisma.rolePermission.findMany({
+    where: { permission: key, allowed: true },
+    select: { role: true },
+  });
+  if (!roles.length) return [];
+  const people = await prisma.vrmsPerson.findMany({
+    where: {
+      isActive: true,
+      deleted: false,
+      roles: { hasSome: roles.map((r) => r.role) },
+    },
+    select: { authUserId: true },
+  });
+  return people.map((p) => p.authUserId);
+}
+
+async function settingNumber(
+  prisma: PrismaClient,
+  key: string,
+  fallback: number,
+) {
+  const row = await prisma.appSetting.findUnique({ where: { key } });
+  const value = Number(row?.value);
+  return Number.isFinite(value) && row ? value : fallback;
 }
 
 /**

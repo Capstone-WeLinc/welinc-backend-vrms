@@ -39,6 +39,10 @@ import {
 import { STALE_TICKET } from './ticket-knowledge';
 import { stampEdit } from './ticket-edits';
 import { OPEN_STATUSES } from './ticket-statuses';
+import {
+  NotificationsService,
+  personActor,
+} from '../notifications/notifications.service';
 
 // Spec 0029 (child 0002), AC-9 to AC-11: the two decisions on a VMMS referral besides opening a
 // ticket from it (that one goes through RepairsService.create). The route checks
@@ -59,6 +63,7 @@ export class ReferralDecisionsService {
     private readonly repairs: RepairsService,
     private readonly referrals: ReferralsService,
     private readonly embeddings: EmbeddingService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /**
@@ -184,6 +189,8 @@ export class ReferralDecisionsService {
         at: stampedAt(now, dto.issues.length + 1),
         skipBmsUpdate: true,
       });
+      // Spec 0031: a moved due date, queued by setDueAt
+      await this.notifications.notify(tx, personActor(user));
       // Child 0003, AC-17: the new issues can change the reason BMS shows (their categories)
       await queueBmsRepairUpdate(
         tx,

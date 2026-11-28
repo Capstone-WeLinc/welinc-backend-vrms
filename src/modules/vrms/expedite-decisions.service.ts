@@ -27,6 +27,10 @@ import { expediteView, requestSelect } from './expedite-views';
 import { RepairsService, ticketInclude } from './repairs.service';
 import { STALE_TICKET } from './ticket-knowledge';
 import { stampEdit } from './ticket-edits';
+import {
+  NotificationsService,
+  personActor,
+} from '../notifications/notifications.service';
 
 // Spec 0029 (child 0003), AC-18 and AC-19: the waiting BMS expedite requests, and a person's
 // answer to one. Routes check integration.respond. Locks go ticket first, then the request, the
@@ -50,6 +54,7 @@ export class ExpediteDecisionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly repairs: RepairsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** AC-18: every waiting request, oldest first, for the Admin dashboard. */
@@ -170,6 +175,20 @@ export class ExpediteDecisionsService {
           decidedAt: now,
         },
       });
+      // Spec 0031, AC-31: a raised priority and a new date reach each mechanic as one item
+      await this.notifications.notify(
+        tx,
+        personActor(user),
+        ticket.priority !== dto.priority
+          ? [
+              {
+                type: 'ticket.priority_changed',
+                ticketId: ticket.id,
+                data: { priority: dto.priority, oldPriority: ticket.priority },
+              },
+            ]
+          : [],
+      );
       await queueExpediteAnswer(tx, {
         requestId: id,
         repairTicketId: ticket.id,
