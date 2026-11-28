@@ -15,6 +15,7 @@ import {
   RecipientRule,
   TITLE_MAX,
 } from './notification-catalog';
+import { enqueueNotificationEmails } from '../integrations/deliveries/enqueue-delivery';
 import { chunkNew, publish } from './notify-channel';
 import { channelsFor } from './preferences';
 import { takeQueued } from './notify-queue';
@@ -149,10 +150,10 @@ export class NotificationsService {
       settings: this.settings,
     };
     const rows: Prisma.NotificationCreateManyInput[] = [];
+    const emails: { recipientUserId: string; notificationId: string }[] = [];
     for (const { event, recipient } of chosen) {
       const entry = NOTIFICATION_CATALOG[event.type];
-      // AC-19: Bell off and Email on keeps a row for the email only; both off writes nothing.
-      // The EMAIL delivery itself is queued here by the email slice (spec 0031, slice 4).
+      // AC-19: Bell off and Email on keeps a row for the email only; both off writes nothing
       const { inApp, email } = channelsFor(
         event.type,
         prefOf(recipient.userId, event.type),
@@ -167,8 +168,11 @@ export class NotificationsService {
         : undefined;
       const data = snapshot(event, ticket, referral);
       const text = entry.text(data, actor.name);
+      const id = randomUUID();
+      if (email)
+        emails.push({ recipientUserId: recipient.userId, notificationId: id });
       rows.push({
-        id: randomUUID(),
+        id,
         recipientUserId: recipient.userId,
         type: event.type,
         category: entry.category,
@@ -189,6 +193,13 @@ export class NotificationsService {
     }
     if (!rows.length) return {};
     await tx.notification.createMany({ data: rows });
+    // AC-22: the emails commit with the rows, due after the delay
+    const delay = this.settings.get('notifications.email_delay_minutes');
+    await enqueueNotificationEmails(
+      tx,
+      emails,
+      new Date(Date.now() + delay * 60_000),
+    );
 
     const byUser: Record<string, string[]> = {};
     for (const row of rows) {

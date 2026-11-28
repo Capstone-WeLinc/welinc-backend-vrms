@@ -2,6 +2,10 @@ import type { ConfigService } from '@nestjs/config';
 import { HttpException } from '@nestjs/common';
 import type { Env } from '../../../config/env';
 import { FakeSettings } from '../../../settings/settings.fake';
+import type {
+  EmailOutcome,
+  NotificationEmailSender,
+} from '../../notifications/email/notification-email.sender';
 import type { ServiceTokens } from '../service-tokens';
 import type { ClaimedDelivery, DeliveryStore } from './delivery-store';
 import { DeliveryWorker } from './delivery-worker';
@@ -23,10 +27,20 @@ function claimed(over: Partial<ClaimedDelivery> = {}): ClaimedDelivery {
   };
 }
 
-function setup(rows: ClaimedDelivery[], answer: () => Promise<Response>) {
+function setup(
+  rows: ClaimedDelivery[],
+  answer: () => Promise<Response>,
+  emailAnswer: () => Promise<EmailOutcome> = () =>
+    Promise.resolve({ kind: 'answer', status: 250, error: null }),
+  peers: ClaimedDelivery[] = [],
+) {
   const settled: { id: string; update: RowUpdate; version?: unknown }[] = [];
   const store = {
     claim: jest.fn(() => Promise.resolve(rows)),
+    claimEmailPeers: jest.fn((user: string) =>
+      Promise.resolve(peers.filter((p) => p.payload.recipientUserId === user)),
+    ),
+    dismissClaimed: jest.fn(() => Promise.resolve()),
     eventVersion: jest.fn(() => Promise.resolve(4)),
     settle: jest.fn(
       (id: string, update: RowUpdate, _at: Date, version?: unknown) => {
@@ -40,6 +54,7 @@ function setup(rows: ClaimedDelivery[], answer: () => Promise<Response>) {
     drop: jest.fn(),
   };
   const tokens = { for: jest.fn(() => client) };
+  const email = { send: jest.fn(emailAnswer) };
   const fetchFn = jest.fn(answer);
   const config = {
     get: () => 'http://api-gateway:3000/',
@@ -48,10 +63,11 @@ function setup(rows: ClaimedDelivery[], answer: () => Promise<Response>) {
     store as unknown as DeliveryStore,
     tokens as unknown as ServiceTokens,
     new FakeSettings(),
+    email as unknown as NotificationEmailSender,
     config,
     fetchFn,
   );
-  return { worker, store, client, tokens, fetchFn, settled };
+  return { worker, store, client, tokens, fetchFn, settled, email };
 }
 
 const reply =
@@ -251,5 +267,88 @@ describe('DeliveryWorker.run', () => {
     const { worker, store } = setup([], reply(202));
     store.claim.mockRejectedValueOnce(new Error('database down'));
     await expect(worker.run()).resolves.toBeUndefined();
+  });
+});
+
+// covers: spec 0031 AC-22, AC-23 and AC-25 (the worker's email branch)
+describe('DeliveryWorker.tick, notification email', () => {
+  const mail = (id: string, user: string, ids: string[]) =>
+    claimed({
+      id,
+      kind: 'NOTIFICATION_EMAIL',
+      payload: { recipientUserId: user, notificationIds: ids },
+      repairTicketId: null,
+    });
+
+  it("sends one email per person, with every due row of theirs, the batch's and the peers' (AC-23)", async () => {
+    const { worker, email, store, settled, fetchFn } = setup(
+      [
+        mail('e1', 'ana', ['n1']),
+        mail('e2', 'ben', ['n2']),
+        mail('e3', 'ana', ['n3']),
+      ],
+      reply(202),
+      undefined,
+      [mail('e4', 'ana', ['n4'])],
+    );
+    const result = await worker.tick(() => now);
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(email.send).toHaveBeenCalledWith('ana', ['n1', 'n3', 'n4']);
+    expect(email.send).toHaveBeenCalledWith('ben', ['n2']);
+    expect(store.claimEmailPeers).toHaveBeenCalledWith('ana', now, [
+      'e1',
+      'e3',
+    ]);
+    expect(settled.map((s) => s.update.status)).toEqual(
+      expect.arrayContaining(['SENT', 'SENT', 'SENT']),
+    );
+    expect(result.sent).toBeGreaterThanOrEqual(3);
+  });
+
+  it('dismisses the rows with the reason when nothing is left to send (AC-22)', async () => {
+    const { worker, store, settled } = setup(
+      [mail('e1', 'ana', ['n1'])],
+      reply(202),
+      () => Promise.resolve({ kind: 'nothing' }),
+    );
+    await worker.tick(() => now);
+    expect(store.dismissClaimed).toHaveBeenCalledWith(
+      ['e1'],
+      'Read in VRMS or turned off',
+    );
+    expect(settled).toEqual([]);
+  });
+
+  it('retries an SMTP 4xx answer and fails a 5xx one at once (AC-25)', async () => {
+    const soft = setup([mail('e1', 'ana', ['n1'])], reply(202), () =>
+      Promise.resolve({ kind: 'answer', status: 421, error: 'ECONNECTION' }),
+    );
+    await soft.worker.tick(() => now);
+    expect(soft.settled[0].update).toMatchObject({
+      status: 'PENDING',
+      lastStatusCode: 421,
+    });
+
+    const hard = setup([mail('e1', 'ana', ['n1'])], reply(202), () =>
+      Promise.resolve({ kind: 'answer', status: 550, error: 'EENVELOPE' }),
+    );
+    await hard.worker.tick(() => now);
+    expect(hard.settled[0].update).toMatchObject({
+      status: 'FAILED',
+      lastStatusCode: 550,
+    });
+  });
+
+  it('retries a timeout or a refused connection (AC-25)', async () => {
+    const { worker, settled } = setup(
+      [mail('e1', 'ana', ['n1'])],
+      reply(202),
+      () => Promise.resolve({ kind: 'no_answer', error: 'ETIMEDOUT' }),
+    );
+    await worker.tick(() => now);
+    expect(settled[0].update).toMatchObject({
+      status: 'PENDING',
+      lastError: 'ETIMEDOUT',
+    });
   });
 });

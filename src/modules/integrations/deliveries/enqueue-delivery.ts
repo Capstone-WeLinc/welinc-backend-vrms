@@ -34,3 +34,32 @@ export async function enqueueDelivery(
   });
   return id;
 }
+
+/** One notification row that should also go out by email. */
+export type QueuedEmail = { recipientUserId: string; notificationId: string };
+
+/**
+ * Spec 0031, AC-22: one `EMAIL` delivery per notification, in the transaction that wrote it, due
+ * after the email delay. No ticket on the row, so a failed email never holds back another; the
+ * worker bundles a person's due rows into one email at send time (AC-23). Ids only in the
+ * payload, never an address or text (AC-25).
+ */
+export async function enqueueNotificationEmails(
+  tx: Prisma.TransactionClient,
+  emails: QueuedEmail[],
+  dueAt: Date,
+): Promise<void> {
+  if (!emails.length) return;
+  await tx.delivery.createMany({
+    data: emails.map((e) => ({
+      id: randomUUID(),
+      target: 'EMAIL' as const,
+      kind: 'NOTIFICATION_EMAIL' as const,
+      payload: {
+        recipientUserId: e.recipientUserId,
+        notificationIds: [e.notificationId],
+      },
+      nextAttemptAt: dueAt,
+    })),
+  });
+}
