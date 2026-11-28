@@ -1,4 +1,5 @@
 import type { PermissionKey } from '../../auth/permissions/catalog';
+import type { SettingKey } from '../../settings/catalog';
 
 // Spec 0031, Event catalog and Wording: the one definition of every notification type. A new
 // type (transfers, holds, stuck alerts) adds one entry here and nothing else in this module.
@@ -299,9 +300,15 @@ export function isNotificationType(value: string): value is NotificationType {
 }
 
 /** The settings key of a type's email default: `notifications.email.ticket_assigned`. */
-export function emailSettingKey(type: NotificationType): string {
-  return `notifications.email.${type.replace('.', '_')}`;
+export function emailSettingKey(type: NotificationType): EmailSettingKey {
+  return `notifications.email.${type.replace('.', '_')}` as EmailSettingKey;
 }
+
+/** The 12 email default keys (type only import: the settings catalog imports this file). */
+export type EmailSettingKey = Extract<
+  SettingKey,
+  `notifications.email.${string}`
+>;
 
 /** Title and message lengths the columns hold. */
 export const TITLE_MAX = 120;

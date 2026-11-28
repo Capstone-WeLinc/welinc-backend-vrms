@@ -4585,6 +4585,128 @@
         ]
       }
     },
+    "/vrms/notifications/preferences": {
+      "get": {
+        "operationId": "NotificationsController_getPreferences",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesReply"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      },
+      "put": {
+        "operationId": "NotificationsController_putPreferences",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "description": "Only the types you change. A left out field stays, `null` clears your choice (Reset to defaults sends null for every type), a boolean stores it.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PreferenceChangeDto"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesReply"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`UNKNOWN_TYPE` or `TYPE_LOCKED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "UNKNOWN_TYPE",
+                            "TYPE_LOCKED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/vrms/notifications/stream": {
       "get": {
         "operationId": "NotificationsController_stream",
@@ -8492,10 +8614,10 @@
           "suggestedPriority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "estimatedHours": {
@@ -8605,10 +8727,10 @@
           "priority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "issues": {
@@ -8831,10 +8953,10 @@
           "priority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "accountType": {
@@ -9451,6 +9573,103 @@
         "required": [
           "vmmsProviderId",
           "lastUpdatedAt"
+        ]
+      },
+      "PreferenceChangeDto": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "maxLength": 50,
+            "example": "ticket.verified"
+          },
+          "bell": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "email": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "required": [
+          "type"
+        ]
+      },
+      "PreferencesReply": {
+        "type": "object",
+        "properties": {
+          "emailAvailable": {
+            "type": "boolean",
+            "description": "False when the server has no notification sender (AC-26): the Email switches are disabled"
+          },
+          "types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PreferenceTypeReply"
+            }
+          }
+        },
+        "required": [
+          "emailAvailable",
+          "types"
+        ]
+      },
+      "PreferenceTypeReply": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "example": "ticket.verified"
+          },
+          "label": {
+            "type": "string",
+            "example": "Your ticket is verified and closed"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "Your work",
+              "Verification",
+              "Deadlines",
+              "Other systems"
+            ]
+          },
+          "bell": {
+            "type": "boolean",
+            "description": "What the Bell switch shows"
+          },
+          "bellLocked": {
+            "enum": [
+              "all",
+              "assigned",
+              "none"
+            ],
+            "type": "string",
+            "description": "`all`: always on for your own work. `assigned`: can be turned off only for alerts you get as a verifier (`ticket.overdue`)."
+          },
+          "email": {
+            "type": "boolean",
+            "description": "What the Email switch shows: your choice, else the Settings default. Email only goes out when `emailAvailable` is true."
+          },
+          "emailDefault": {
+            "type": "boolean",
+            "description": "The Settings default for this type (AC-20)"
+          },
+          "customized": {
+            "type": "boolean",
+            "description": "True when you have set either switch yourself"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "group",
+          "bell",
+          "bellLocked",
+          "email",
+          "emailDefault",
+          "customized"
         ]
       },
       "ReferralAcceptedView": {
@@ -11295,10 +11514,10 @@
           "suggestedPriority": {
             "type": "string",
             "enum": [
+              "CRITICAL",
               "LOW",
               "MEDIUM",
-              "HIGH",
-              "CRITICAL"
+              "HIGH"
             ]
           },
           "estimatedHours": {

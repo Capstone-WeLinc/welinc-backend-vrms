@@ -178,6 +178,8 @@ describe('Route decorators (AC-7)', () => {
       'PATCH /vrms/notifications/inbox/tickets/:ticketId/read',
       'PATCH /vrms/notifications/inbox/:id/read',
       'PATCH /vrms/notifications/inbox/:id/unread',
+      'GET /vrms/notifications/preferences',
+      'PUT /vrms/notifications/preferences',
       'GET /vrms/notifications/stream',
       'GET /vrms/nav/counts',
       'GET /vrms/repairs/:id/attachments',

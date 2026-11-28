@@ -7,10 +7,15 @@ import {
   type SettingEntry,
 } from './catalog';
 
+import {
+  emailSettingKey,
+  NOTIFICATION_TYPES,
+} from '../modules/notifications/notification-catalog';
+
 // Spec 0012, AC-1: the one definition of settings
 
 describe('SETTINGS_CATALOG', () => {
-  it('holds exactly the 26 entries of the specs, in order (0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11)', () => {
+  it('holds exactly the 41 entries of the specs, in order (0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
     expect(SETTINGS_CATALOG.map((entry) => entry.key)).toEqual([
       'module.ai',
       'module.analytics',
@@ -38,6 +43,47 @@ describe('SETTINGS_CATALOG', () => {
       'integration.retryWindowHours',
       'integration.deliveryRetentionDays',
       'fleet.reconcileMinutes',
+      'notifications.email.ticket_assigned',
+      'notifications.email.ticket_unassigned',
+      'notifications.email.ticket_sent_back',
+      'notifications.email.ticket_verify_requested',
+      'notifications.email.ticket_verified',
+      'notifications.email.ticket_cancelled',
+      'notifications.email.ticket_priority_changed',
+      'notifications.email.ticket_due_changed',
+      'notifications.email.ticket_due_soon',
+      'notifications.email.ticket_overdue',
+      'notifications.email.referral_received',
+      'notifications.email.expedite_received',
+      'notifications.email_delay_minutes',
+      'notifications.read_retention_days',
+      'notifications.unread_retention_days',
+    ]);
+  });
+
+  it('has one email default per notification type, on only for assigned and overdue (0031 AC-20)', () => {
+    for (const type of NOTIFICATION_TYPES) {
+      const entry = settingEntry(emailSettingKey(type));
+      expect(entry?.type).toBe('boolean');
+    }
+    const on = SETTINGS_CATALOG.filter(
+      (e) => e.key.startsWith('notifications.email.') && e.default === true,
+    ).map((e) => e.key);
+    expect(on).toEqual([
+      'notifications.email.ticket_assigned',
+      'notifications.email.ticket_overdue',
+    ]);
+  });
+
+  it('holds the email delay and retention limits of 0031 AC-20', () => {
+    const limits = (key: string) => {
+      const e = settingEntry(key);
+      return e?.type === 'int' ? [e.min, e.default, e.max] : null;
+    };
+    expect(limits('notifications.email_delay_minutes')).toEqual([0, 10, 60]);
+    expect(limits('notifications.read_retention_days')).toEqual([7, 90, 365]);
+    expect(limits('notifications.unread_retention_days')).toEqual([
+      30, 180, 365,
     ]);
   });
 

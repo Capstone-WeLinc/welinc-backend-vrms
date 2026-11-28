@@ -1,3 +1,8 @@
+import {
+  NOTIFICATION_CATALOG,
+  type NotificationType,
+} from '../modules/notifications/notification-catalog';
+
 // Spec 0012, AC-1: the one definition of settings. app_settings stores only the values an Admin
 // changed; a key with no row takes its default here (AC-2).
 //
@@ -50,6 +55,29 @@ export type ToggleEntry = BaseEntry & {
 };
 
 export type SettingEntry = ModuleEntry | ValueEntry | ToggleEntry;
+
+/** `ticket.assigned` → `ticket_assigned`: setting keys keep one dot per level. */
+type Underscored<T extends string> = T extends `${infer A}.${infer B}`
+  ? `${A}_${Underscored<B>}`
+  : T;
+
+/**
+ * VRMS spec 0031, AC-20: one "Email by default" switch per notification type. The label and the
+ * starting value come from the notification catalog, so the two lists can never drift.
+ */
+function emailDefault<const T extends NotificationType>(type: T) {
+  const entry = NOTIFICATION_CATALOG[type];
+  return {
+    key: `notifications.email.${type.replace('.', '_') as Underscored<T>}`,
+    kind: 'value',
+    group: 'Email by default',
+    label: entry.label,
+    description:
+      "Starts on for anyone who hasn't chosen in their bell's settings.",
+    type: 'boolean',
+    default: entry.emailDefault,
+  } as const;
+}
 export type SettingValue = number | boolean;
 
 export const SETTINGS_CATALOG = [
@@ -398,6 +426,60 @@ export const SETTINGS_CATALOG = [
     min: 15,
     max: 1440,
     unit: 'minutes',
+  },
+  // VRMS spec 0031, AC-20, in the notification catalog's order
+  emailDefault('ticket.assigned'),
+  emailDefault('ticket.unassigned'),
+  emailDefault('ticket.sent_back'),
+  emailDefault('ticket.verify_requested'),
+  emailDefault('ticket.verified'),
+  emailDefault('ticket.cancelled'),
+  emailDefault('ticket.priority_changed'),
+  emailDefault('ticket.due_changed'),
+  emailDefault('ticket.due_soon'),
+  emailDefault('ticket.overdue'),
+  emailDefault('referral.received'),
+  emailDefault('expedite.received'),
+  {
+    // VRMS spec 0031, AC-22
+    key: 'notifications.email_delay_minutes',
+    kind: 'value',
+    group: 'Delivery and history',
+    label: 'Wait before emailing',
+    description:
+      'An email goes out this long after its notification, and only if it is still unread in VRMS.',
+    type: 'int',
+    default: 10,
+    min: 0,
+    max: 60,
+    unit: 'minutes',
+  },
+  {
+    // VRMS spec 0031, AC-28
+    key: 'notifications.read_retention_days',
+    kind: 'value',
+    group: 'Delivery and history',
+    label: 'Keep read notifications for',
+    description: 'Read notifications older than this leave the bell for good.',
+    type: 'int',
+    default: 90,
+    min: 7,
+    max: 365,
+    unit: 'days',
+  },
+  {
+    // VRMS spec 0031, AC-28
+    key: 'notifications.unread_retention_days',
+    kind: 'value',
+    group: 'Delivery and history',
+    label: 'Keep unread notifications for',
+    description:
+      'Unread notifications older than this leave the bell for good.',
+    type: 'int',
+    default: 180,
+    min: 30,
+    max: 365,
+    unit: 'days',
   },
 ] as const satisfies readonly SettingEntry[];
 

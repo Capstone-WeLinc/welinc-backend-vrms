@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Header,
@@ -6,13 +7,16 @@ import {
   HttpStatus,
   MessageEvent,
   Param,
+  ParseArrayPipe,
   ParseUUIDPipe,
   Patch,
+  Put,
   Query,
   Req,
   Sse,
 } from '@nestjs/common';
 import {
+  ApiBody,
   ApiExtraModels,
   ApiOkResponse,
   ApiProduces,
@@ -36,6 +40,8 @@ import {
   GroupedInboxReply,
 } from './dto/inbox-responses';
 import { InboxQueryDto } from './dto/inbox-query.dto';
+import { PreferenceChangeDto, PreferencesReply } from './dto/preferences.dto';
+import { PreferencesService } from './preferences.service';
 import { InboxService } from './inbox.service';
 import { NotificationBus, STREAMS_PER_PERSON } from './notification-bus';
 import {
@@ -57,6 +63,7 @@ export class NotificationsController {
     private readonly inbox: InboxService,
     private readonly bus: NotificationBus,
     private readonly prisma: PrismaService,
+    private readonly preferences: PreferencesService,
   ) {}
 
   @ApiExtraModels(FlatInboxReply, GroupedInboxReply)
@@ -136,6 +143,38 @@ export class NotificationsController {
   @Header('Cache-Control', 'no-store')
   unread(@Req() req: Req, @Param('id', ParseUUIDPipe) id: string) {
     return this.inbox.markUnread(req.user.sub, id);
+  }
+
+  @ApiOkResponse({ type: PreferencesReply })
+  @Authenticated()
+  @Get('preferences')
+  @Header('Cache-Control', 'no-store')
+  getPreferences(@Req() req: Req) {
+    return this.preferences.view(req.user.sub);
+  }
+
+  @ApiBody({
+    type: [PreferenceChangeDto],
+    description:
+      'Only the types you change. A left out field stays, `null` clears your choice (Reset to defaults sends null for every type), a boolean stores it.',
+  })
+  @ApiOkResponse({ type: PreferencesReply })
+  @ApiErrors(422, ['UNKNOWN_TYPE', 'TYPE_LOCKED'])
+  @Authenticated()
+  @Put('preferences')
+  @Header('Cache-Control', 'no-store')
+  putPreferences(
+    @Req() req: Req,
+    @Body(
+      new ParseArrayPipe({
+        items: PreferenceChangeDto,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    )
+    changes: PreferenceChangeDto[],
+  ) {
+    return this.preferences.update(req.user.sub, changes);
   }
 
   @ApiProduces('text/event-stream')

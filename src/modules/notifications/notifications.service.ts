@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PermissionsService } from '../../auth/permissions/permissions.service';
+import type { Env } from '../../config/env';
+import { SettingsService } from '../../settings/settings.service';
 import {
   clip,
   MESSAGE_MAX,
@@ -13,6 +16,7 @@ import {
   TITLE_MAX,
 } from './notification-catalog';
 import { chunkNew, publish } from './notify-channel';
+import { channelsFor } from './preferences';
 import { takeQueued } from './notify-queue';
 import { isFinished } from '../vrms/ticket-statuses';
 import { whoName, type Actor } from '../vrms/audit-events';
@@ -81,7 +85,16 @@ type TicketSnapshot = {
  */
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly permissions: PermissionsService) {}
+  constructor(
+    private readonly permissions: PermissionsService,
+    private readonly settings: SettingsService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** AC-26: a blank NOTIFY_SMTP_HOST turns notification email off for the whole server. */
+  get emailAvailable(): boolean {
+    return !!this.config.get('NOTIFY_SMTP_HOST', { infer: true });
+  }
 
   /**
    * Takes every event of one action (its own, plus those applyStatusMove and setDueAt queued on
@@ -131,16 +144,21 @@ export class NotificationsService {
     const prefOf = (userId: string, type: string) =>
       prefs.find((p) => p.authUserId === userId && p.type === type);
 
+    const ctx = {
+      emailAvailable: this.emailAvailable,
+      settings: this.settings,
+    };
     const rows: Prisma.NotificationCreateManyInput[] = [];
     for (const { event, recipient } of chosen) {
       const entry = NOTIFICATION_CATALOG[event.type];
-      const locked =
-        entry.bellLocked === 'all' ||
-        (entry.bellLocked === 'assigned' && recipient.viaAssigned);
-      const pref = prefOf(recipient.userId, event.type);
-      const inApp = locked ? true : (pref?.inApp ?? true);
-      // AC-19: the email channel joins here with the email slice (spec 0031, slice 4)
-      const email = false;
+      // AC-19: Bell off and Email on keeps a row for the email only; both off writes nothing.
+      // The EMAIL delivery itself is queued here by the email slice (spec 0031, slice 4).
+      const { inApp, email } = channelsFor(
+        event.type,
+        prefOf(recipient.userId, event.type),
+        recipient.viaAssigned,
+        ctx,
+      );
       if (!inApp && !email) continue;
 
       const ticket = event.ticketId ? tickets.get(event.ticketId) : undefined;

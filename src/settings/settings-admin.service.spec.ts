@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Logger } from '@nestjs/common';
 import type { AuthUser } from '../auth/account-check';
 import type { PrismaService } from '../shared/prisma.service';
+import { SETTINGS_CATALOG } from './catalog';
 import { SettingsAdminService, STALE_SETTINGS } from './settings-admin.service';
 import type { UpdateSettingsDto } from './dto/update-settings.dto';
 
@@ -94,7 +95,7 @@ describe('SettingsAdminService.update', () => {
     const view = await service.update(dto(), actor);
 
     expect(view.version).toBe(9);
-    expect(view.settings).toHaveLength(26);
+    expect(view.settings).toHaveLength(SETTINGS_CATALOG.length);
   });
 
   it('deletes the row and logs a RESET when a value goes back to its default (AC-5)', async () => {
@@ -127,7 +128,7 @@ describe('SettingsAdminService.update', () => {
     expect(tx.appSetting.upsert).not.toHaveBeenCalled();
     expect(tx.settingChange.createMany).not.toHaveBeenCalled();
     expect(tx.settingsState.update).not.toHaveBeenCalled();
-    expect(view.settings).toHaveLength(26);
+    expect(view.settings).toHaveLength(SETTINGS_CATALOG.length);
   });
 
   it('refuses a stale version with 409 and the current version, before it reads any rows (AC-7)', async () => {
