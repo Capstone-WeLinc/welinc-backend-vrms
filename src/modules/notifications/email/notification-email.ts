@@ -1,5 +1,10 @@
-// Spec 0031, AC-23 and AC-24: what one notification email says. Pure, so the wording, the links
-// and the escaping are tested without a mail server.
+// Spec 0031, AC-23 and AC-24: what one notification email says. Pure, so the wording and the
+// escaping are tested without a mail server.
+//
+// No email holds a link (AC-24, amended 2026-11-30): Brevo rewrites every link through its click
+// tracking domain, which some Philippine networks can't reach, and our plan can't turn that off.
+// So the emails name the host and the ticket in plain words, the same trade welinc-auth made
+// (suite spec 0009 AC-34). The spec file checks both parts for `<a` and `://`.
 
 /** The fields of one notification an email shows. */
 export type EmailItem = {
@@ -7,12 +12,18 @@ export type EmailItem = {
   message: string;
   targetType: string | null;
   targetId: string | null;
+  /** The notification's frozen snapshot; only `repairNumber` is read here. */
+  data: unknown;
 };
 
 export type BuiltEmail = { subject: string; text: string; html: string };
 
 /** AC-23: one email lists at most this many items, then "and N more". */
 export const EMAIL_LIST_MAX = 20;
+
+/** The settings footer, in plain words (AC-24). */
+export const EMAIL_FOOTER =
+  'To choose which emails you get, open the bell in VRMS and click the gear.';
 
 /** Escapes every inserted value (Security model: emails escape every inserted value). */
 export function escapeHtml(value: string): string {
@@ -24,71 +35,80 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** The host people type to open VRMS, from `WEB_APP_URL` ("staging-vrms.welinc.app"). */
+export function webAppHost(webAppUrl: string): string {
+  return new URL(webAppUrl).host;
+}
+
+function repairNumber(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  const value = (data as Record<string, unknown>).repairNumber;
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
 /**
- * The web app path of an item, from the same allow list the bell uses (web-vrms
- * `notificationDisplay.ts`). An unknown type links to the app's home.
+ * Where to find an item once VRMS is open, in plain words, from its target type (Value sourcing):
+ * a ticket (expedites included) by its number, a referral by its list, anything else nothing.
  */
-export function emailTargetPath(
-  item: Pick<EmailItem, 'targetType' | 'targetId'>,
-): string {
-  if (!item.targetId) return '/';
-  const id = encodeURIComponent(item.targetId);
+export function whereToFind(
+  item: Pick<EmailItem, 'targetType' | 'targetId' | 'data'>,
+): string | null {
+  if (!item.targetId) return null;
   switch (item.targetType) {
-    case 'REPAIR_TICKET':
-      return `/repairs/${id}`;
+    case 'REPAIR_TICKET': {
+      const number = repairNumber(item.data);
+      return number ? `find ${number}` : null;
+    }
     case 'REFERRAL':
-      return `/repairs?view=referrals&referral=${id}`;
+      return 'go to Repair tickets, then Referrals';
     default:
-      return '/';
+      return null;
   }
 }
 
-/** The bell's settings view, where people choose which emails they get (AC-24). */
-export function settingsLink(webAppUrl: string): string {
-  return `${trimSlash(webAppUrl)}/?notifications=settings`;
+/** "Open VRMS at staging-vrms.welinc.app and find REP-20261116-XKIU." */
+export function placeLine(item: EmailItem, host: string): string {
+  const where = whereToFind(item);
+  return where ? `Open VRMS at ${host} and ${where}.` : `Open VRMS at ${host}.`;
 }
-
-function trimSlash(url: string): string {
-  return url.replace(/\/+$/, '');
-}
-
-const FOOTER = 'Choose which emails you get';
 
 /** Keeps a header line on one line, whatever the text held. */
 function oneLine(value: string): string {
   return value.replace(/[\r\n]+/g, ' ').trim();
 }
 
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 /**
- * One item reads as a normal email with a button; several become a list ("4 updates in VRMS"),
- * newest first as given, up to 20 and then "and N more" (AC-23). Every subject starts `[VRMS]`
- * (AC-24). `items` must not be empty.
+ * One item reads as a normal email; several become a list ("4 updates in VRMS"), newest first as
+ * given, up to 20 and then "and N more", each with where to find it (AC-23). Every subject starts
+ * `[VRMS]` (AC-24). `items` must not be empty.
  */
 export function buildNotificationEmail(
   items: EmailItem[],
   webAppUrl: string,
 ): BuiltEmail {
-  const base = trimSlash(webAppUrl);
-  const link = (item: EmailItem) => `${base}${emailTargetPath(item)}`;
-  const settings = settingsLink(webAppUrl);
+  const host = webAppHost(webAppUrl);
 
   if (items.length === 1) {
     const [item] = items;
+    const place = placeLine(item, host);
     const subject = `[VRMS] ${oneLine(item.title)}`;
     const text = [
       item.title,
       '',
       item.message,
       '',
-      `Open in VRMS: ${link(item)}`,
+      place,
       '',
-      `${FOOTER}: ${settings}`,
+      EMAIL_FOOTER,
     ].join('\n');
     const html = layout(
       `<h1 style="font-size:18px;margin:0 0 8px">${escapeHtml(item.title)}</h1>
-<p style="margin:0 0 20px">${escapeHtml(item.message)}</p>
-${button(link(item), 'Open in VRMS')}`,
-      settings,
+<p style="margin:0 0 16px">${escapeHtml(item.message)}</p>
+<p style="margin:0;font-weight:600">${escapeHtml(place)}</p>`,
     );
     return { subject, text, html };
   }
@@ -97,44 +117,53 @@ ${button(link(item), 'Open in VRMS')}`,
   const more = items.length - shown.length;
   const heading = `${items.length} updates in VRMS`;
   const subject = `[VRMS] ${heading}`;
+  const open = `Open VRMS at ${host} to see them.`;
+  const where = (item: EmailItem) => {
+    const line = whereToFind(item);
+    return line ? `${capitalize(line)}.` : null;
+  };
   const text = [
     heading,
     '',
-    ...shown.flatMap((item) => [item.title, item.message, link(item), '']),
+    ...shown.flatMap((item) => [
+      item.title,
+      item.message,
+      ...(where(item) ? [where(item)!] : []),
+      '',
+    ]),
     ...(more > 0 ? [`and ${more} more`, ''] : []),
-    `${FOOTER}: ${settings}`,
+    open,
+    '',
+    EMAIL_FOOTER,
   ].join('\n');
   const list = shown
-    .map(
-      (item) => `<li style="margin:0 0 16px">
-<a href="${escapeHtml(link(item))}" style="font-weight:600;color:#0b2545">${escapeHtml(item.title)}</a>
+    .map((item) => {
+      const line = where(item);
+      return `<li style="margin:0 0 16px">
+<div style="font-weight:600;color:#0b2545">${escapeHtml(item.title)}</div>
 <div>${escapeHtml(item.message)}</div>
-</li>`,
-    )
+${line ? `<div style="color:#5b6475">${escapeHtml(line)}</div>` : ''}
+</li>`;
+    })
     .join('\n');
   const html = layout(
     `<h1 style="font-size:18px;margin:0 0 16px">${escapeHtml(heading)}</h1>
 <ul style="padding-left:20px;margin:0 0 16px">
 ${list}
 </ul>
-${more > 0 ? `<p style="margin:0 0 20px">and ${more} more</p>` : ''}
-${button(base, 'Open VRMS')}`,
-    settings,
+${more > 0 ? `<p style="margin:0 0 16px">and ${more} more</p>` : ''}
+<p style="margin:0;font-weight:600">${escapeHtml(open)}</p>`,
   );
   return { subject, text, html };
 }
 
-function button(href: string, label: string): string {
-  return `<a href="${escapeHtml(href)}" style="display:inline-block;padding:10px 18px;background:#0b2545;color:#ffffff;text-decoration:none;border-radius:6px">${escapeHtml(label)}</a>`;
-}
-
-function layout(body: string, settings: string): string {
+function layout(body: string): string {
   return `<!doctype html>
 <html><body style="margin:0;padding:24px;background:#f5f6f8;font-family:Arial,Helvetica,sans-serif;color:#1a1f2b;font-size:14px;line-height:1.5">
 <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:8px;padding:24px">
 ${body}
 <hr style="border:none;border-top:1px solid #e2e5ea;margin:24px 0 12px">
-<p style="margin:0;font-size:12px;color:#5b6475"><a href="${escapeHtml(settings)}" style="color:#5b6475">${FOOTER}</a></p>
+<p style="margin:0;font-size:12px;color:#5b6475">${escapeHtml(EMAIL_FOOTER)}</p>
 </div>
 </body></html>`;
 }

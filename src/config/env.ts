@@ -145,9 +145,30 @@ export const envSchema = z.object({
   /** true for port 465 (TLS from the start); false for 587 (STARTTLS) and Mailpit's 1025. */
   NOTIFY_SMTP_SECURE: flag,
   NOTIFY_SMTP_FROM: optional(z.string().trim()),
+  /**
+   * Staging only (AC-24a): notification email to a seed address goes to this address, `{tag}`
+   * replaced by the seed address's name, the same template as welinc-auth's SEED_MAIL_REDIRECT.
+   * Refused with SENTRY_ENVIRONMENT=production.
+   */
+  NOTIFY_MAIL_REDIRECT: optional(
+    z.string().trim().refine(isSeedMailTemplate, {
+      error:
+        'must be an email address with one {tag} before the @, like team+{tag}@gmail.com',
+    }),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
+
+/**
+ * One `{tag}`, before the `@`, and a valid address once it is filled in (spec 0031, AC-24a). A copy
+ * of welinc-auth's `isSeedMailTemplate` in its `src/config/env.ts`; change them together.
+ */
+function isSeedMailTemplate(value: string): boolean {
+  const parts = value.split('{tag}');
+  if (parts.length !== 2 || !parts[1].includes('@')) return false;
+  return z.email().safeParse(parts.join('x')).success;
+}
 
 /** URL variables held to https and no localhost in production (AC-4). */
 const PRODUCTION_URLS = [
@@ -252,6 +273,12 @@ function notifyIssues(raw: Record<string, unknown>): string[] {
   }
   if (text(raw, 'NOTIFY_SMTP_HOST') && !text(raw, 'NOTIFY_SMTP_FROM')) {
     lines.push('NOTIFY_SMTP_FROM: is required when NOTIFY_SMTP_HOST is set');
+  }
+  if (
+    text(raw, 'NOTIFY_MAIL_REDIRECT') &&
+    text(raw, 'SENTRY_ENVIRONMENT') === 'production'
+  ) {
+    lines.push('NOTIFY_MAIL_REDIRECT: must not be set in production');
   }
   return lines;
 }
