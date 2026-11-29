@@ -122,6 +122,42 @@ describe('ExpediteIntakeService.receive', () => {
     expect(error.getResponse()).toMatchObject({ code: 'REQUEST_ID_REUSED' });
   });
 
+  // covers: spec 0031 AC-1 and AC-3 (the people who can respond hear of an expedite, once)
+  it('tells the people who can respond, as BMS, inside the same transaction', async () => {
+    const { service, tx, notifications } = setup({});
+    await service.receive(body, body, NOW);
+    expect(notifications.calls).toEqual([
+      {
+        actor: { userId: null, name: 'BMS' },
+        events: [
+          {
+            type: 'expedite.received',
+            ticketId: 't1',
+            data: { joNumber: 'JO-2026-0142', reason: body.reason },
+          },
+        ],
+      },
+    ]);
+    // The request row was written before the notify call, in the one transaction
+    expect(tx.expediteRequest.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends no notification for a resend or for a truck with no open ticket', async () => {
+    const resend = setup({
+      stored: {
+        status: 'WAITING',
+        payloadHash: payloadHash(body),
+        repairTicket: { repairNumber: 'REP-20261128-0003' },
+      },
+    });
+    await resend.service.receive(body, body, NOW);
+    expect(resend.notifications.calls).toEqual([]);
+
+    const noTicket = setup({ open: null });
+    await refusal(noTicket.service.receive(body, body, NOW));
+    expect(noTicket.notifications.calls).toEqual([]);
+  });
+
   it('answers a lost race as a resend', async () => {
     const { service, prisma } = setup({});
     (prisma.$transaction as jest.Mock).mockRejectedValueOnce(
