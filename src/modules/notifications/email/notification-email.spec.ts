@@ -1,10 +1,13 @@
+import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { Env } from '../../../config/env';
 import { FakeSettings } from '../../../settings/settings.fake';
 import type { PrismaService } from '../../../shared/prisma.service';
 import {
   buildNotificationEmail,
-  emailTargetPath,
+  EMAIL_FOOTER,
+  placeLine,
+  whereToFind,
   type EmailItem,
 } from './notification-email';
 import {
@@ -15,40 +18,50 @@ import {
   type MailTransport,
 } from './notification-email.sender';
 
-// covers: spec 0031 AC-22, AC-23, AC-24, AC-25 and AC-26 (the email and its send time checks)
+// covers: spec 0031 AC-22, AC-23, AC-24, AC-24a, AC-25 and AC-26 (the email and its send time checks)
 
-const WEB = 'http://localhost:8001/';
+const WEB = 'https://staging-vrms.welinc.app/';
+const HOST = 'staging-vrms.welinc.app';
+
+/** AC-24: no link the builder adds, in either part (the same check as welinc-auth's). */
+const LINK = /<a\b|:\/\//i;
 
 const item = (n: number, over: Partial<EmailItem> = {}): EmailItem => ({
   title: `RT-${n} closed`,
   message: `Ramon verified and closed ABC ${n}.`,
   targetType: 'REPAIR_TICKET',
   targetId: `t${n}`,
+  data: { repairNumber: `REP-2026111${n % 10}-XKIU` },
   ...over,
 });
 
+const expectNoLinks = (mail: { text: string; html: string }) => {
+  expect(mail.text).not.toMatch(LINK);
+  expect(mail.html).not.toMatch(LINK);
+};
+
 describe('buildNotificationEmail', () => {
-  it('reads one item as a normal email with a button and the settings footer (AC-24)', () => {
-    const mail = buildNotificationEmail([item(1)], WEB);
-    expect(mail.subject).toBe('[VRMS] RT-1 closed');
-    expect(mail.text).toContain(
-      'Open in VRMS: http://localhost:8001/repairs/t1',
-    );
-    expect(mail.html).toContain('href="http://localhost:8001/repairs/t1"');
-    expect(mail.html).toContain(
-      'href="http://localhost:8001/?notifications=settings"',
-    );
-    expect(mail.html).toContain('Choose which emails you get');
+  it('reads one item as a plain email naming the host and the ticket (AC-24)', () => {
+    const mail = buildNotificationEmail([item(6)], WEB);
+    expect(mail.subject).toBe('[VRMS] RT-6 closed');
+    const place = `Open VRMS at ${HOST} and find REP-20261116-XKIU.`;
+    expect(mail.text).toContain(place);
+    expect(mail.html).toContain(place);
+    expect(mail.text).toContain(EMAIL_FOOTER);
+    expect(mail.html).toContain(EMAIL_FOOTER);
+    expectNoLinks(mail);
   });
 
-  it('lists several items, up to 20, then "and N more" (AC-23)', () => {
+  it('lists several items, up to 20, then "and N more", each with its ticket (AC-23)', () => {
     const items = Array.from({ length: 23 }, (_, i) => item(i + 1));
     const mail = buildNotificationEmail(items, WEB);
     expect(mail.subject).toBe('[VRMS] 23 updates in VRMS');
     expect(mail.html.match(/<li /g)).toHaveLength(20);
     expect(mail.text).toContain('and 3 more');
-    expect(mail.text).toContain('http://localhost:8001/repairs/t20');
-    expect(mail.text).not.toContain('/repairs/t21');
+    expect(mail.text).toContain('Find REP-20261110-XKIU.');
+    expect(mail.text).not.toContain('RT-21 closed');
+    expect(mail.text).toContain(`Open VRMS at ${HOST} to see them.`);
+    expectNoLinks(mail);
   });
 
   it('escapes every inserted value and keeps the subject on one line', () => {
@@ -61,11 +74,58 @@ describe('buildNotificationEmail', () => {
     expect(mail.html).toContain('&quot;x&quot; &amp; &lt;script&gt;');
   });
 
-  it('links a referral to its list and anything unknown to the home page', () => {
-    expect(emailTargetPath({ targetType: 'REFERRAL', targetId: 'r 1' })).toBe(
-      '/repairs?view=referrals&referral=r%201',
+  it('never adds a link, whatever the target and with or without a trailing slash (AC-24)', () => {
+    for (const web of [
+      WEB,
+      'https://staging-vrms.welinc.app',
+      'http://localhost:8001/',
+    ]) {
+      for (const over of [
+        {},
+        { targetType: 'REFERRAL', targetId: 'r1', data: {} },
+        { targetType: 'OTHER', targetId: 'x' },
+        { targetId: null },
+        { data: {} },
+      ] satisfies Partial<EmailItem>[]) {
+        expectNoLinks(buildNotificationEmail([item(1, over)], web));
+        expectNoLinks(buildNotificationEmail([item(1, over), item(2)], web));
+      }
+    }
+  });
+});
+
+describe('where to find an item (AC-24, Value sourcing)', () => {
+  it('names a ticket, an expedite included, by its number', () => {
+    expect(whereToFind(item(6))).toBe('find REP-20261116-XKIU');
+    expect(placeLine(item(6), HOST)).toBe(
+      `Open VRMS at ${HOST} and find REP-20261116-XKIU.`,
     );
-    expect(emailTargetPath({ targetType: 'OTHER', targetId: 'x' })).toBe('/');
+  });
+
+  it('names a referral by its list', () => {
+    expect(
+      placeLine(
+        item(1, { targetType: 'REFERRAL', targetId: 'r1', data: {} }),
+        HOST,
+      ),
+    ).toBe(`Open VRMS at ${HOST} and go to Repair tickets, then Referrals.`);
+  });
+
+  it('gives only the host for another type, no target or a missing number', () => {
+    for (const over of [
+      { targetType: 'OTHER' },
+      { targetId: null },
+      { data: {} },
+      { data: { repairNumber: '  ' } },
+      { data: null },
+    ] satisfies Partial<EmailItem>[]) {
+      expect(placeLine(item(1, over), HOST)).toBe(`Open VRMS at ${HOST}.`);
+    }
+  });
+
+  it('takes the host from WEB_APP_URL with its port and without its slash', () => {
+    const mail = buildNotificationEmail([item(6)], 'http://localhost:8001/');
+    expect(mail.text).toContain('Open VRMS at localhost:8001 and find');
   });
 });
 
@@ -102,6 +162,7 @@ describe('NotificationEmailSender.send', () => {
     rows?: Row[];
     prefs?: { type: string; inApp: boolean | null; email: boolean | null }[];
     sendMail?: MailTransport['sendMail'];
+    redirect?: string;
   }) {
     const rows = opts.rows ?? [];
     const prisma = {
@@ -127,7 +188,8 @@ describe('NotificationEmailSender.send', () => {
     } as unknown as PrismaService;
     const values: Record<string, unknown> = {
       NOTIFY_SMTP_HOST: 'host' in opts ? opts.host : 'mailpit',
-      NOTIFY_SMTP_FROM: 'WeLinc VRMS <alerts@alerts.welinc.app>',
+      NOTIFY_SMTP_FROM: 'WeLinc VRMS <alerts@welinc.app>',
+      NOTIFY_MAIL_REDIRECT: opts.redirect,
       WEB_APP_URL: WEB,
     };
     const config = {
@@ -166,8 +228,49 @@ describe('NotificationEmailSender.send', () => {
     expect(sendMail).toHaveBeenCalledWith(
       expect.objectContaining({
         to: 'ana@welinc.com',
-        from: 'WeLinc VRMS <alerts@alerts.welinc.app>',
+        from: 'WeLinc VRMS <alerts@welinc.app>',
         subject: '[VRMS] RT-1 closed',
+      }),
+    );
+  });
+
+  it('sends a seed address to the team inbox with its tag, and logs no address (AC-24a)', async () => {
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const { sender, sendMail } = build({
+      person: { email: 'mech.juan@welinc.com', isActive: true, deleted: false },
+      rows: [row('n1', 'ticket.assigned')],
+      redirect: 'welinc.demo+{tag}@gmail.com',
+    });
+    await sender.send(ana, ['n1']);
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'welinc.demo+mech.juan@gmail.com' }),
+    );
+    expect(log).toHaveBeenCalledWith('notification email redirected');
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/@/);
+    log.mockRestore();
+  });
+
+  it('sends a real address as is, even with a redirect set (AC-24a)', async () => {
+    const { sender, sendMail } = build({
+      person: { email: 'ana.reyes@gmail.com', isActive: true, deleted: false },
+      rows: [row('n1', 'ticket.assigned')],
+      redirect: 'welinc.demo+{tag}@gmail.com',
+    });
+    await sender.send(ana, ['n1']);
+    expect(sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'ana.reyes@gmail.com' }),
+    );
+  });
+
+  it('asks for the snapshot, so the email can name the ticket (AC-24)', async () => {
+    const { sender } = build({ rows: [row('n1', 'ticket.assigned')] });
+    const prisma = (sender as unknown as { prisma: PrismaService }).prisma;
+    await sender.send(ana, ['n1']);
+    expect(prisma.notification.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({ data: true }) as unknown,
       }),
     );
   });

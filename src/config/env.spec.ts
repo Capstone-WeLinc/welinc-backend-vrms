@@ -288,6 +288,63 @@ describe('notification email settings (VRMS spec 0031)', () => {
   });
 });
 
+describe('NOTIFY_MAIL_REDIRECT (VRMS spec 0031, AC-24a)', () => {
+  const REDIRECT = 'welinc.demo+{tag}@gmail.com';
+
+  it('accepts a template on staging, and with SENTRY_ENVIRONMENT unset', () => {
+    expect(
+      validateEnv({
+        ...testEnv,
+        SENTRY_ENVIRONMENT: 'staging',
+        NOTIFY_MAIL_REDIRECT: REDIRECT,
+      }).NOTIFY_MAIL_REDIRECT,
+    ).toBe(REDIRECT);
+    expect(
+      validateEnv({ ...testEnv, NOTIFY_MAIL_REDIRECT: REDIRECT })
+        .NOTIFY_MAIL_REDIRECT,
+    ).toBe(REDIRECT);
+  });
+
+  it('accepts a redirect with a blank host (email stays off)', () => {
+    const env = validateEnv({
+      ...testEnv,
+      NOTIFY_SMTP_HOST: '',
+      NOTIFY_MAIL_REDIRECT: REDIRECT,
+    });
+    expect(env.NOTIFY_SMTP_HOST).toBeUndefined();
+  });
+
+  it('leaves it off when blank', () => {
+    expect(
+      validateEnv({ ...testEnv, NOTIFY_MAIL_REDIRECT: '' })
+        .NOTIFY_MAIL_REDIRECT,
+    ).toBeUndefined();
+  });
+
+  it('refuses a template without exactly one {tag} before the @', () => {
+    for (const value of [
+      'team@gmail.com',
+      'team+{tag}+{tag}@gmail.com',
+      'team@{tag}.com',
+      '{tag}',
+    ]) {
+      expect(errorOf({ ...testEnv, NOTIFY_MAIL_REDIRECT: value })).toContain(
+        'NOTIFY_MAIL_REDIRECT: must be an email address with one {tag}',
+      );
+    }
+  });
+
+  it('refuses any value in production', () => {
+    expect(
+      errorOf({
+        ...testEnv,
+        SENTRY_ENVIRONMENT: 'production',
+        NOTIFY_MAIL_REDIRECT: REDIRECT,
+      }),
+    ).toContain('NOTIFY_MAIL_REDIRECT: must not be set in production');
+  });
+});
+
 describe('.env.example and the schema stay in step (AC-10)', () => {
   /** Names only scripts, compose or the platform read. */
   const SKIP_NAMES = new Set(['SEED_ALLOW', 'TZ', 'NODE_OPTIONS']);

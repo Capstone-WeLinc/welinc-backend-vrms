@@ -1,4 +1,4 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createTransport } from 'nodemailer';
 import type { Env } from '../../../config/env';
@@ -12,6 +12,7 @@ import {
 import { isNotificationType } from '../notification-catalog';
 import { channelsFor } from '../preferences';
 import { buildNotificationEmail } from './notification-email';
+import { mailRecipient } from './seed-mail';
 
 /** The slice of a Nodemailer transport the sender uses, so tests pass their own. */
 export type MailTransport = {
@@ -67,10 +68,12 @@ export function smtpFailure(error: unknown): SendOutcome {
 /**
  * Spec 0031, AC-22 to AC-26: sends one person's due notification email. At send time it keeps
  * only the items still unread, of types the person still gets by email, to their current address,
- * and only while they are active; with nothing left it answers `nothing`.
+ * and only while they are active; with nothing left it answers `nothing`. On staging a seed address
+ * goes to the team inbox instead (AC-24a); neither address is ever logged.
  */
 @Injectable()
 export class NotificationEmailSender {
+  private readonly logger = new Logger(NotificationEmailSender.name);
   private transport?: MailTransport;
 
   constructor(
@@ -134,6 +137,7 @@ export class NotificationEmailSender {
         message: true,
         targetType: true,
         targetId: true,
+        data: true,
       },
     });
     const prefs = await this.prisma.notificationPreference.findMany({
@@ -161,10 +165,16 @@ export class NotificationEmailSender {
       items,
       this.config.get('WEB_APP_URL', { infer: true }),
     );
+    const recipient = mailRecipient(
+      person.email,
+      this.config.get('NOTIFY_MAIL_REDIRECT', { infer: true }),
+    );
+    // AC-24a: one line marks a redirect, with no address in it
+    if (recipient.redirected) this.logger.log('notification email redirected');
     try {
       const info = await this.mailer(host).sendMail({
         from: this.config.get('NOTIFY_SMTP_FROM', { infer: true }) ?? '',
-        to: person.email,
+        to: recipient.to,
         ...mail,
       });
       return {
