@@ -11,11 +11,11 @@ import {
 // its own rows to the shared fixed ids.
 
 describe('people.json copy', () => {
-  it('holds the 129 people (VRMS spec 0032, AC-19a: 24 drivers, 42 helpers, 10 bulk mechanics, 3 VRMS chiefs) with unique ids and emails', () => {
+  it('holds the 134 people (VRMS spec 0032, AC-19a: 24 drivers, 42 helpers, 10 bulk mechanics, 3 VRMS chiefs; AC-19: 3 parts clerks and 2 garage supervisors) with unique ids and emails', () => {
     // covers: AC-1, AC-14
-    expect(MANIFEST_PEOPLE).toHaveLength(129);
-    expect(new Set(MANIFEST_PEOPLE.map((p) => p.id)).size).toBe(129);
-    expect(new Set(MANIFEST_PEOPLE.map((p) => p.email)).size).toBe(129);
+    expect(MANIFEST_PEOPLE).toHaveLength(134);
+    expect(new Set(MANIFEST_PEOPLE.map((p) => p.id)).size).toBe(134);
+    expect(new Set(MANIFEST_PEOPLE.map((p) => p.email)).size).toBe(134);
   });
 
   it('no longer holds the old ops.user and cs.user logins', () => {
