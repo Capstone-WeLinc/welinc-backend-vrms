@@ -34,6 +34,12 @@ class GenericController {
     return 'ok';
   }
 
+  @Get('own401')
+  @ApiErrors(401, ['TOKEN_EXPIRED'])
+  own401() {
+    return 'ok';
+  }
+
   @Get('page')
   @ApiHtmlError(500, 'An error page')
   page() {
@@ -245,11 +251,16 @@ describe('ApiGenericErrors', () => {
     expect(statuses).toEqual(expect.arrayContaining(['400', '401', '403']));
   });
 
-  it('leaves a route that declares its own errors alone', () => {
+  it('adds only the guard replies (401 and 403) to a route that declares its own errors', () => {
     const statuses = Object.keys(op('/generic/own').responses);
-    expect(statuses).toContain('409');
-    expect(statuses).not.toContain('401');
-    expect(statuses).not.toContain('403');
+    expect(statuses).toEqual(expect.arrayContaining(['401', '403', '409']));
+    expect(statuses).not.toContain('400');
+  });
+
+  it('keeps a 401 the route declares itself', () => {
+    const route = op('/generic/own401');
+    expect(route.responses['401'].description).toBe('`TOKEN_EXPIRED`');
+    expect(Object.keys(route.responses)).toContain('403');
   });
 
   it('leaves a route marked as answering an HTML error page alone', () => {
