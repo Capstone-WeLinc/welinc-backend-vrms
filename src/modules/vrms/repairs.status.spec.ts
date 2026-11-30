@@ -146,7 +146,11 @@ function setup(
     vehicleChange: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
-    repairTicket: { findUnique: jest.fn().mockResolvedValue(loaded) },
+    repairTicket: {
+      findUnique: jest.fn().mockResolvedValue(loaded),
+      // Spec 0033, AC-12: the detail's vehicleOpenTicket on a finished ticket
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
     auditLog: {
       create: jest.fn(),

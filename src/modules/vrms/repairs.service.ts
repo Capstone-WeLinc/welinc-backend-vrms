@@ -31,7 +31,8 @@ import {
   statusMovesFrom,
   type TicketMove,
 } from './ticket-transitions';
-import { sameStatus, statusChanged } from './status-override';
+import { reopenGuard, sameStatus, statusChanged } from './status-override';
+import { findOpenTicket, openTicketExists } from './open-ticket';
 import { StatusOverrideDto } from './dto/status-override.dto';
 import { RoleCode } from '../../auth/roles';
 import {
@@ -310,6 +311,8 @@ export const ticketInclude = {
       model: true,
       status: true,
       isActive: true,
+      // Spec 0033, AC-12: truckInFleet
+      deletedAt: true,
       vmmsVehicleId: true,
     },
   },
@@ -562,21 +565,12 @@ export class RepairsService {
         `Vehicle with plate number "${dto.vehiclePlate}" not found`,
       );
     }
-    const open = await tx.repairTicket.findFirst({
-      where: {
-        vehicleId: input.vehicleId,
-        repairStatus: { in: OPEN_STATUSES },
-      },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, repairNumber: true },
-    });
+    const open = await findOpenTicket(tx, input.vehicleId);
     if (open) {
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'OPEN_TICKET_EXISTS',
-        message: `This truck already has an open repair, ${open.repairNumber}. Add the new issues there.`,
-        ticket: open,
-      });
+      throw openTicketExists(
+        open,
+        `This truck already has an open repair, ${open.repairNumber}. Add the new issues there.`,
+      );
     }
 
     // Spec 0029, AC-5: the fresh VMMS read is applied under the truck's lock, before the
@@ -1244,6 +1238,9 @@ export class RepairsService {
     const reason = dto.reason.trim();
     const now = new Date();
     const updated = await this.prisma.$transaction(async (tx) => {
+      // Spec 0033, AC-12: a reopen keeps the truck to one open ticket. It locks the truck before
+      // applyStatusMove locks the ticket, create's order, so the two can't both pass
+      await reopenGuard(tx, ticket, dto.status);
       await applyStatusMove(
         tx,
         ticket,
@@ -1845,27 +1842,38 @@ export class RepairsService {
         issues.flatMap((i) => (i.knowledgeEntryId ? [i.knowledgeEntryId] : [])),
       ),
     ];
-    const [stats, lastRejection, photoCounts, expediteRequests, override] =
-      await Promise.all([
-        loadStats(
-          this.prisma,
-          entryIds,
-          this.settings.get('knowledge.min_samples'),
-        ),
-        this.lastRejection(ticket),
-        livePhotoCounts(this.prisma, ticket.id),
-        // Spec 0029 (child 0003), AC-18: the banner's waiting BMS requests
-        waitingExpedites(this.prisma, ticket.id),
-        // Spec 0033, AC-5 and AC-9: the ticket's newest override
-        this.prisma.auditLog
-          .findMany({
-            where: { repairTicketId: ticket.id, action: 'STATUS_OVERRIDE' },
-            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-            select: overrideRowSelect,
-            take: 1,
-          })
-          .then((rows) => rows[0] ?? null),
-      ]);
+    const [
+      stats,
+      lastRejection,
+      photoCounts,
+      expediteRequests,
+      override,
+      vehicleOpenTicket,
+    ] = await Promise.all([
+      loadStats(
+        this.prisma,
+        entryIds,
+        this.settings.get('knowledge.min_samples'),
+      ),
+      this.lastRejection(ticket),
+      livePhotoCounts(this.prisma, ticket.id),
+      // Spec 0029 (child 0003), AC-18: the banner's waiting BMS requests
+      waitingExpedites(this.prisma, ticket.id),
+      // Spec 0033, AC-5 and AC-9: the ticket's newest override
+      this.prisma.auditLog
+        .findMany({
+          where: { repairTicketId: ticket.id, action: 'STATUS_OVERRIDE' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          select: overrideRowSelect,
+          take: 1,
+        })
+        .then((rows) => rows[0] ?? null),
+      // Spec 0033, AC-12: the dialog's advance warning, only where a reopen is possible
+      isFinished(ticket.repairStatus) &&
+      ability.can('overrideStatus', subject('RepairTicket', ticket))
+        ? findOpenTicket(this.prisma, ticket.vehicleId, ticket.id)
+        : null,
+    ]);
     const hours = new Map(
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
     );
@@ -1880,6 +1888,10 @@ export class RepairsService {
       // Spec 0033, AC-10: a reopen tells VMMS only when the truck is linked to it (AC-6)
       truckInVmms: ticket.vehicle.vmmsVehicleId !== null,
       ...overrideView(ticket, override),
+      // Spec 0033, AC-12: for every ticket, unlike truckRemoved (open tickets only)
+      truckInFleet:
+        ticket.vehicle.isActive && ticket.vehicle.deletedAt === null,
+      vehicleOpenTicket,
     };
   }
 

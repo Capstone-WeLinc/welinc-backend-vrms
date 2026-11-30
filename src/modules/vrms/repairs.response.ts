@@ -443,6 +443,15 @@ export class TicketOverrideView {
  * One ticket in full: `GET /vrms/repairs/:id`, and the reply of `POST /vrms/repairs` and
  * `PATCH /vrms/repairs/:id/status`.
  */
+/** Spec 0033, AC-12: the truck's other open ticket. */
+export class TicketOpenRefView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'REP-20261116-A1B2' })
+  repairNumber!: string;
+}
+
 export class TicketDetailResponse extends TicketView {
   @ApiProperty({ type: [TicketMoveView] })
   moves!: TicketMoveView[];
@@ -495,6 +504,20 @@ export class TicketDetailResponse extends TicketView {
     description: 'The Admin whose override closed it',
   })
   closedByOverrideName!: string | null;
+
+  @ApiProperty({
+    description:
+      'The truck is still in the active fleet, so a closed or cancelled ticket can reopen (spec 0033, AC-12)',
+  })
+  truckInFleet!: boolean;
+
+  @ApiProperty({
+    type: TicketOpenRefView,
+    nullable: true,
+    description:
+      "The truck's other open ticket, which blocks a reopen. Filled only on a closed or cancelled ticket read by someone who can override (spec 0033, AC-12)",
+  })
+  vehicleOpenTicket!: TicketOpenRefView | null;
 }
 
 /** `POST /vrms/repairs`: the ticket, plus whether the truck came from the copy (spec 0029, AC-5). */

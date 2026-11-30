@@ -125,6 +125,8 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
       findUnique: jest.fn().mockResolvedValue(row),
       findMany: jest.fn().mockResolvedValue([row]),
       count: jest.fn().mockResolvedValue(1),
+      // Spec 0033, AC-12: the detail's vehicleOpenTicket on a finished ticket
+      findFirst: jest.fn().mockResolvedValue(null),
     },
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },

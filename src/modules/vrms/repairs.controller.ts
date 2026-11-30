@@ -178,8 +178,10 @@ export class RepairsController {
       null,
       'HAS_MECHANICS',
       'NO_MECHANICS',
+      'OPEN_TICKET_EXISTS',
       'SAME_STATUS',
       'STATUS_CHANGED',
+      'TRUCK_INACTIVE',
     ],
   })
   @RequirePermission('ticket.status.override')

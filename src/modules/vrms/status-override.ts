@@ -1,5 +1,7 @@
 import { ConflictException } from '@nestjs/common';
-import { RepairStatus } from '@prisma/client';
+import { Prisma, RepairStatus } from '@prisma/client';
+import { findOpenTicket, openTicketExists } from './open-ticket';
+import { isFinished } from './ticket-statuses';
 
 // Spec 0033: the Admin status override's own rules. The move itself runs through applyStatusMove
 // with the `override` option.
@@ -43,4 +45,46 @@ export function overrideMechanicProblem(
     });
   }
   return null;
+}
+
+/** AC-12: the truck left the active fleet, so its ticket can't reopen. */
+export const truckInactive = () =>
+  new ConflictException({
+    statusCode: 409,
+    code: 'TRUCK_INACTIVE',
+    message:
+      "This truck is no longer in the active fleet, so this ticket can't reopen.",
+  });
+
+/** AC-12: a move from Closed or Cancelled back to an open status. */
+export function isReopen(from: RepairStatus, to: RepairStatus): boolean {
+  return isFinished(from) && !isFinished(to);
+}
+
+/**
+ * AC-12: a reopen keeps the truck to one open ticket. Locks the truck's vehicles row first (create's
+ * lock and order, truck then ticket), then refuses a truck that left the fleet, then a truck with
+ * another open ticket. Any other move takes no lock and passes.
+ */
+export async function reopenGuard(
+  tx: Prisma.TransactionClient,
+  ticket: { id: string; vehicleId: string; repairStatus: RepairStatus },
+  to: RepairStatus,
+): Promise<void> {
+  if (!isReopen(ticket.repairStatus, to)) return;
+  const [truck] = await tx.$queryRaw<
+    { is_active: boolean; deleted: boolean }[]
+  >(
+    Prisma.sql`SELECT is_active, deleted_at IS NOT NULL AS deleted FROM vehicles
+      WHERE id = ${ticket.vehicleId}::uuid
+      FOR UPDATE`,
+  );
+  if (!truck || !truck.is_active || truck.deleted) throw truckInactive();
+  const open = await findOpenTicket(tx, ticket.vehicleId, ticket.id);
+  if (open) {
+    throw openTicketExists(
+      open,
+      `This truck already has an open repair, ${open.repairNumber}. Close or cancel it first.`,
+    );
+  }
 }

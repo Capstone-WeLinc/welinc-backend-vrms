@@ -7475,7 +7475,7 @@
             }
           },
           "409": {
-            "description": "`HAS_MECHANICS`, `NO_MECHANICS`, `SAME_STATUS`, `STATUS_CHANGED` or no `code`",
+            "description": "`HAS_MECHANICS`, `NO_MECHANICS`, `OPEN_TICKET_EXISTS`, `SAME_STATUS`, `STATUS_CHANGED`, `TRUCK_INACTIVE` or no `code`",
             "content": {
               "application/json": {
                 "schema": {
@@ -7490,8 +7490,10 @@
                           "enum": [
                             "HAS_MECHANICS",
                             "NO_MECHANICS",
+                            "OPEN_TICKET_EXISTS",
                             "SAME_STATUS",
-                            "STATUS_CHANGED"
+                            "STATUS_CHANGED",
+                            "TRUCK_INACTIVE"
                           ]
                         }
                       }
@@ -11006,6 +11008,20 @@
             "nullable": true,
             "description": "The Admin whose override closed it"
           },
+          "truckInFleet": {
+            "type": "boolean",
+            "description": "The truck is still in the active fleet, so a closed or cancelled ticket can reopen (spec 0033, AC-12)"
+          },
+          "vehicleOpenTicket": {
+            "nullable": true,
+            "description": "The truck's other open ticket, which blocks a reopen. Filled only on a closed or cancelled ticket read by someone who can override (spec 0033, AC-12)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketOpenRefView"
+              }
+            ]
+          },
           "fleetStale": {
             "type": "boolean",
             "description": "True when VMMS couldn't be reached and the truck's facts came from VRMS's last copy"
@@ -11062,6 +11078,8 @@
           "override",
           "closedByOverride",
           "closedByOverrideName",
+          "truckInFleet",
+          "vehicleOpenTicket",
           "fleetStale"
         ]
       },
@@ -11346,6 +11364,20 @@
             "type": "string",
             "nullable": true,
             "description": "The Admin whose override closed it"
+          },
+          "truckInFleet": {
+            "type": "boolean",
+            "description": "The truck is still in the active fleet, so a closed or cancelled ticket can reopen (spec 0033, AC-12)"
+          },
+          "vehicleOpenTicket": {
+            "nullable": true,
+            "description": "The truck's other open ticket, which blocks a reopen. Filled only on a closed or cancelled ticket read by someone who can override (spec 0033, AC-12)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketOpenRefView"
+              }
+            ]
           }
         },
         "required": [
@@ -11398,7 +11430,9 @@
           "truckInVmms",
           "override",
           "closedByOverride",
-          "closedByOverrideName"
+          "closedByOverrideName",
+          "truckInFleet",
+          "vehicleOpenTicket"
         ]
       },
       "TicketEditDto": {
@@ -11625,6 +11659,23 @@
           "kind",
           "needs",
           "blockedBy"
+        ]
+      },
+      "TicketOpenRefView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repairNumber": {
+            "type": "string",
+            "example": "REP-20261116-A1B2"
+          }
+        },
+        "required": [
+          "id",
+          "repairNumber"
         ]
       },
       "TicketOverrideView": {
