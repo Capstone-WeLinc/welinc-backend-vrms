@@ -15,6 +15,7 @@ import { seedNotifications } from './seeds/notifications.seed';
 import { SEED, setStoryNow, storyNow } from './seeds/random';
 import { fleetFacts, linkedTrucks, NO_FLEET } from './seeds/fleet';
 import { syncDirectory } from './seeds/directory-sync';
+import { seedPhotos } from './seeds/photos.seed';
 import { embedIssues, seedAiHistory } from './seeds/ai.seed';
 import {
   referralPlans,
@@ -57,7 +58,8 @@ async function cleanDatabase(prisma: PrismaClient) {
     );
   }
   // Spec 0017: attachment rows block a ticket delete too. Their blobs become orphans, which the
-  // nightly sweep removes after 24 hours.
+  // nightly sweep removes after 24 hours; the seed's own photos are written again at the same keys
+  // (spec 0032, AC-18).
   await prisma.attachment.deleteMany({});
   await prisma.ticketAssignment.deleteMany({});
   await prisma.repairPart.deleteMany({});
@@ -182,6 +184,8 @@ async function main() {
   // AC-14: lookup edits and truck notes
   await seedLookupTrail(prisma, now);
   await seedTruckNotes(prisma, now);
+  // AC-18: last of the story's draws, so adding photos changed nothing before it
+  await seedPhotos(prisma, now);
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills
   await syncDirectory();
   await seedNotifications(prisma, now);
