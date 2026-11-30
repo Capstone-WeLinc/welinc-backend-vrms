@@ -136,34 +136,39 @@ export function ApiHtmlError(status: number, description: string) {
   );
 }
 
-const GENERIC_ERRORS = [
-  ApiBadRequestResponse({
+/** The generic replies by status: 400 is the route's own business, 401 and 403 come from the guards. */
+const GENERIC_ERRORS: Record<number, MethodDecorator> = {
+  400: ApiBadRequestResponse({
     description: 'The input failed validation',
     type: CodedError,
   }),
-  ApiUnauthorizedResponse({
+  401: ApiUnauthorizedResponse({
     description: 'No valid credentials',
     type: CodedError,
   }),
-  ApiForbiddenResponse({
+  403: ApiForbiddenResponse({
     description: 'Not allowed for this caller',
     type: CodedError,
   }),
-];
+};
 
-/** Does this route method already declare an error reply (status 400 or more)? */
-function declaresErrors(method: object): boolean {
+/** The error statuses (400 or more) a route method already declares. */
+function declaredErrors(method: object): number[] {
   const responses = (Reflect.getMetadata(API_RESPONSE, method) ?? {}) as Record<
     string,
     unknown
   >;
-  return Object.keys(responses).some((status) => Number(status) >= 400);
+  return Object.keys(responses)
+    .map(Number)
+    .filter((status) => status >= 400);
 }
 
 /**
- * The generic 400, 401 and 403 set (AC-4), on each route of the controller that declares no
- * errors of its own. A class level ApiResponse would merge into every route, adding statuses a
- * contract route never answers, so this applies the set route by route instead.
+ * The generic error set (AC-4), route by route. A route that declares no errors of its own gets
+ * 400, 401 and 403. A route that lists its own errors still sits behind the guards, so it gets
+ * whichever of 401 and 403 it left out, but never a 400 it doesn't answer. A class level
+ * ApiResponse would merge into every route, adding statuses a contract route never answers, so
+ * this applies the set route by route instead.
  */
 export const ApiGenericErrors = (): ClassDecorator => (target) => {
   const proto = target.prototype as Record<string, unknown>;
@@ -173,12 +178,16 @@ export const ApiGenericErrors = (): ClassDecorator => (target) => {
     const method = descriptor?.value as object | undefined;
     if (
       typeof method !== 'function' ||
-      !Reflect.hasMetadata(PATH_METADATA, method)
+      !Reflect.hasMetadata(PATH_METADATA, method) ||
+      Reflect.getMetadata(NO_ERRORS, method)
     )
       continue;
-    if (declaresErrors(method) || Reflect.getMetadata(NO_ERRORS, method))
-      continue;
-    for (const decorate of GENERIC_ERRORS) decorate(proto, key, descriptor!);
+    const declared = declaredErrors(method);
+    const missing = declared.length
+      ? [401, 403].filter((status) => !declared.includes(status))
+      : [400, 401, 403];
+    for (const status of missing)
+      GENERIC_ERRORS[status](proto, key, descriptor!);
   }
 };
 
