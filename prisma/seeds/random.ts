@@ -1,9 +1,11 @@
 // Seeded random helpers, so one SEED value always rebuilds the same data.
-// Run `SEED=1234 npm run seed` to repeat a run (dates stay relative to today); without it a fresh seed is picked and printed.
+// Spec 0032, AC-7: with no SEED every reseed tells the same story (dates stay relative to the run,
+// so a run on a later day shifts them). `SEED=1234 npm run seed` tells a different one.
 
-export const SEED = Number(
-  process.env['SEED'] ?? Math.floor(Math.random() * 1_000_000),
-);
+/** The demo story every reseed rebuilds when no SEED is set. */
+export const DEFAULT_SEED = 20261130;
+
+export const SEED = Number(process.env['SEED'] || DEFAULT_SEED);
 
 // mulberry32: small, fast and good enough for test data
 let state = SEED >>> 0;
@@ -122,3 +124,17 @@ export const peso = (value: number, step = 10) =>
 /** Hours rounded to quarter hours, the step the "Hours spent" field allows. */
 export const quarter = (value: number) =>
   Math.max(0.25, Math.round(value * 4) / 4);
+
+/**
+ * Spec 0032, AC-6: the start of the story, Manila midnight on the same Manila date one year
+ * before `now` (29 February rolls to 1 March).
+ */
+export function manilaYearAgo(now: number) {
+  const d = new Date(now + MANILA);
+  return (
+    Date.UTC(d.getUTCFullYear() - 1, d.getUTCMonth(), d.getUTCDate()) - MANILA
+  );
+}
+
+/** The Manila calendar month of an instant, 0 (January) to 11. */
+export const manilaMonth = (t: number) => new Date(t + MANILA).getUTCMonth();

@@ -13,6 +13,9 @@ import { seedPermissions } from './seeds/permissions.seed';
 import { seedSettings } from './seeds/settings.seed';
 import { seedNotifications } from './seeds/notifications.seed';
 import { SEED } from './seeds/random';
+import { fleetFacts, linkedTrucks, NO_FLEET } from './seeds/fleet';
+import { syncDirectory } from './seeds/directory-sync';
+import { FLEET_ACTOR } from '../src/modules/integrations/fleet/fleet-apply';
 import { referenceProblem, seedGuard } from './seeds/guard';
 
 const pool = new pg.Pool({
@@ -53,10 +56,30 @@ async function cleanDatabase(prisma: PrismaClient) {
   await prisma.knowledgeEntry.deleteMany({});
   await prisma.driver.deleteMany({});
   await prisma.mechanic.deleteMany({});
-  await prisma.vehicleChange.deleteMany({});
-  await prisma.vehicle.deleteMany({});
-  await prisma.garage.deleteMany({});
+  // Spec 0032, AC-5 and AC-14: trucks and garages belong to VMMS and stay. Only the change rows
+  // the seed or the app wrote go; the fleet sync's own rows (actor VMMS) stay with their truck
+  await prisma.vehicleChange.deleteMany({
+    where: { OR: [{ actorName: null }, { actorName: { not: FLEET_ACTOR } }] },
+  });
   console.log('Database cleaned successfully!\n');
+}
+
+/**
+ * AC-5: trucks from before the fleet link (no VMMS id) that have no tickets left go once the
+ * tickets are gone, with their change rows. Linked trucks are never touched.
+ */
+async function removeLegacyTrucks(prisma: PrismaClient) {
+  const legacy = await prisma.vehicle.findMany({
+    where: { vmmsVehicleId: null, repairTickets: { none: {} } },
+    select: { id: true },
+  });
+  if (!legacy.length) return;
+  const ids = legacy.map((v) => v.id);
+  await prisma.$transaction([
+    prisma.vehicleChange.deleteMany({ where: { vehicleId: { in: ids } } }),
+    prisma.vehicle.deleteMany({ where: { id: { in: ids } } }),
+  ]);
+  console.log(`Removed ${ids.length} trucks from before the fleet link\n`);
 }
 
 function fail(message: string): never {
@@ -109,20 +132,26 @@ async function main() {
   if (decision.mode === 'reference') return seedReference();
 
   console.log(
-    `Seeding database with SEED=${SEED} (the same SEED rebuilds the same data, dated from today)...\n`,
+    `Seeding database with SEED=${SEED} (the same SEED rebuilds the same story, dated from today)...\n`,
   );
   // One clock for every module, so "today" is the same instant everywhere
   const now = Date.now();
 
+  // AC-5: checked before the first write, so a database with no linked trucks is left as it was
+  const trucks = await linkedTrucks(prisma);
+  if (!trucks.length) fail(NO_FLEET);
+
   await cleanDatabase(prisma);
-  await seedGarages(prisma);
+  await removeLegacyTrucks(prisma);
   await seedMechanics(prisma);
-  const vehicles = await seedVehicles(prisma);
-  const drivers = await seedDrivers(prisma, now);
+  const vehicles = fleetFacts(trucks);
+  const drivers = await seedDrivers(prisma);
   const { entries, categoryId } = await seedKnowledge(prisma, now);
   await seedRepairs(prisma, { now, vehicles, drivers, entries, categoryId });
   await seedPermissions(prisma);
   await prisma.$transaction((tx) => seedSettings(tx));
+  // AC-12: the bell's recipients come from vrms_people, which the directory sync fills
+  await syncDirectory();
   await seedNotifications(prisma, now);
 
   console.log('Database seeded successfully!');
@@ -130,10 +159,18 @@ async function main() {
   console.log(
     'VRMS logins (accounts live in welinc-auth; run its seed too). Every seed account is in docs/integration/seed-accounts.md:',
   );
-  console.log('  Admin          → vrms.admin@welinc.com    password: admin1234');
-  console.log('  Chief Mechanic → vrms.chief@welinc.com    password: chief1234');
-  console.log('  Mechanic       → mech.juan@welinc.com     password: mechanic1234');
-  console.log('  Two systems    → multi.chief@welinc.com   password: chief1234');
+  console.log(
+    '  Admin          → vrms.admin@welinc.com    password: admin1234',
+  );
+  console.log(
+    '  Chief Mechanic → vrms.chief@welinc.com    password: chief1234',
+  );
+  console.log(
+    '  Mechanic       → mech.juan@welinc.com     password: mechanic1234',
+  );
+  console.log(
+    '  Two systems    → multi.chief@welinc.com   password: chief1234',
+  );
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
 }
 

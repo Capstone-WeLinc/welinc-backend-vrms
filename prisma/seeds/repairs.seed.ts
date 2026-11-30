@@ -4,13 +4,10 @@ import {
   PrismaClient,
   RepairPriority,
   RepairStatus,
-  Vehicle,
-  VehicleStatus,
 } from '@prisma/client';
 import {
   CANCEL_REASONS,
   CHANGE_SUGGESTIONS,
-  DRIVERS,
   DUE_EARLIER_REASONS,
   DUE_LATER_REASONS,
   NEW_ENTRY_SUGGESTIONS,
@@ -19,8 +16,15 @@ import {
   REMARKS,
   SEND_BACK_REMARKS,
   UNLOCK_REASONS,
-  VEHICLES,
 } from './catalog';
+import type { SeededDriver } from './drivers.seed';
+import {
+  busiestGarage,
+  daysUntilNextVisit,
+  FleetTruck,
+  pickInShop,
+  problemWeight,
+} from './fleet';
 import { SeededEntry } from './knowledge.seed';
 import {
   computeDueAt,
@@ -51,6 +55,7 @@ import {
   duringShopHours,
   int,
   manilaDateKey,
+  manilaYearAgo,
   peso,
   pick,
   quarter,
@@ -60,12 +65,12 @@ import {
   weighted,
 } from './random';
 
-// Plays out each truck's repair history in order, so tickets never overlap on one truck, odometers
-// only go up, and a ticket's status is wherever its own timeline has reached today. Every change
-// writes the audit row the API would write (spec 0010 shape), with the welinc-auth id, name and
-// role from shared-ids.ts. Due dates stay empty: feature 42 is their first writer.
-
-const HISTORY_MONTHS = 22;
+// Plays out each linked truck's repair history over the last 12 months (spec 0032), in order, so
+// tickets never overlap on one truck, odometers only go up and stay below today's VMMS reading,
+// and a ticket's status is wherever its own timeline has reached today. Every change writes the
+// audit row the API would write (spec 0010 shape), with the welinc-auth id, name and role from
+// shared-ids.ts, and due dates follow the spec 0030 rules. Trucks themselves are never written:
+// VMMS owns them, and the fleet sync would undo any change (AC-5a).
 const ADMIN = VRMS_ADMIN.email;
 const PRIORITY_RANK: Record<RepairPriority, number> = {
   LOW: 0,
@@ -143,17 +148,23 @@ export async function seedRepairs(
   prisma: PrismaClient,
   ctx: {
     now: number;
-    vehicles: Vehicle[];
-    drivers: Driver[];
+    vehicles: FleetTruck[];
+    drivers: SeededDriver[];
     entries: Map<string, SeededEntry>;
     categoryId: Map<string, string>;
   },
 ) {
   const { now, entries, categoryId } = ctx;
-  console.log(`Simulating ${HISTORY_MONTHS} months of repair history...`);
+  console.log(
+    `Simulating 12 months of repair history on ${ctx.vehicles.length} linked trucks...`,
+  );
 
   const garages = new Map(
-    (await prisma.garage.findMany()).map((g) => [g.name, g]),
+    (
+      await prisma.garage.findMany({
+        where: { isActive: true, deletedAt: null },
+      })
+    ).map((g) => [g.name, g]),
   );
   // Spec 0030: the hours each due date is worked out from (the migration's starting hours)
   const categoryHours = new Map(
@@ -232,14 +243,20 @@ export async function seedRepairs(
     };
   });
 
-  // Each truck has a regular driver from its garage
-  const driverByName = new Map(ctx.drivers.map((d) => [d.name, d]));
-  const driversAt = (garage: string, at: number) =>
-    DRIVERS.filter(
-      (d) =>
-        d.garage === garage &&
-        (!d.leftMonthsAgo || at < now - d.leftMonthsAgo * 30 * DAY),
-    ).map((d) => driverByName.get(d.name)!);
+  // Each truck has a regular driver from its garage. people.json has no garage, so the drivers are
+  // spread over the garages that hold trucks, in id order (the same on every reseed)
+  const truckGarages = [...new Set(ctx.vehicles.map((t) => t.garage))].sort();
+  const driverGarage = new Map(
+    ctx.drivers.map((d, i) => [
+      d.driver.id,
+      truckGarages[i % truckGarages.length],
+    ]),
+  );
+  const allDrivers = ctx.drivers.map((d) => d.driver);
+  const driversAt = (garage: string): Driver[] => {
+    const here = allDrivers.filter((d) => driverGarage.get(d.id) === garage);
+    return here.length ? here : allDrivers;
+  };
 
   const rows: Rows = {
     tickets: [],
@@ -251,12 +268,6 @@ export async function seedRepairs(
   };
   const issueMeta: IssueMeta[] = [];
   const repairNumbers = new Set<string>();
-  const vehicleUpdates: {
-    id: string;
-    odometer: number;
-    status: VehicleStatus;
-    retiredAt: number | null;
-  }[] = [];
   const counts = Object.fromEntries(
     Object.values(RepairStatus).map((s) => [s, 0]),
   ) as Record<RepairStatus, number>;
@@ -350,39 +361,58 @@ export async function seedRepairs(
     return { at, email: by };
   };
 
-  const historyStart = now - HISTORY_MONTHS * 30 * DAY;
+  const windowStart = manilaYearAgo(now);
+  const today = windowStart + Math.floor((now - windowStart) / DAY) * DAY;
+  const busiest = busiestGarage(ctx.vehicles);
+  // AC-8: about one truck in ten is in the shop today (at least one), picked up front
+  const inShop = pickInShop(ctx.vehicles, busiest);
 
-  for (const vehicle of ctx.vehicles) {
-    const spec = VEHICLES.find((v) => v.plateNumber === vehicle.plateNumber)!;
-    const retiredAt = spec.retiredMonthsAgo
-      ? now - spec.retiredMonthsAgo * 30 * DAY
-      : null;
-    const end = retiredAt ? retiredAt - 20 * DAY : now;
-    // Older, high mileage trucks come in more often
-    const wear = spec.startKm > 90_000 ? 0.75 : spec.startKm < 30_000 ? 1.3 : 1;
-    const regular = pick(driversAt(spec.garage, historyStart));
+  for (const truck of ctx.vehicles) {
+    const { vehicle } = truck;
+    const shopToday = inShop.has(vehicle.id);
+    // AC-5a: the history ends at today's VMMS odometer, so it starts that many working days back
+    const todayKm = vehicle.odometer;
+    // Counted from Manila midnight today, so two runs on one day give the same kilometres (AC-7)
+    const startKm = Math.max(
+      0,
+      todayKm -
+        Math.round(truck.kmPerDay * ((today - windowStart) / DAY) * (6 / 7)),
+    );
+    // Always below today's reading: the truck kept driving after each visit
+    const capAt = (at: number) =>
+      Math.max(
+        startKm,
+        todayKm -
+          1 -
+          Math.round(truck.kmPerDay * (Math.max(0, today - at) / DAY) * 0.5),
+      );
+    let km = startKm;
+    const drive = (to: number, days: number) => {
+      const next =
+        km + Math.round(truck.kmPerDay * days * (6 / 7) * between(0.85, 1.15));
+      km = Math.max(km, Math.min(next, capAt(to)));
+    };
+    const regular = pick(driversAt(truck.garage)) as Driver | undefined;
+    // A truck that is not in the shop today had its last visit at least two weeks ago
+    const end = shopToday ? now - between(6, 12) * DAY : now - 14 * DAY;
 
-    let t = historyStart + between(0, 25) * DAY;
-    let km = spec.startKm;
-    let lastClosedKm = spec.startKm;
+    // AC-6: the year starts partway through a truck's gap between visits, so its first visit lands
+    // in the window's first weeks; nothing is dated before the window
+    let t =
+      windowStart -
+      between(0.2, 0.9) * daysUntilNextVisit(truck, busiest, windowStart) * DAY;
     let open = false;
-    let freeSince = t; // when the truck last left the shop
+    let freeSince = windowStart; // when the truck last left the shop
 
     for (;;) {
-      const gapDays = around(8, 55) * wear;
+      const gapDays = daysUntilNextVisit(truck, busiest, t);
       t += gapDays * DAY;
       if (t >= end) break;
-      km += Math.round(spec.kmPerDay * gapDays * (6 / 7) * between(0.85, 1.15));
-
-      const result = buildTicket({
-        vehicle,
-        spec,
-        createdAt: duringShopHours(t),
-        km,
-        regular,
-      });
+      if (t < windowStart) continue;
+      const createdAt = duringShopHours(t);
+      drive(createdAt, gapDays);
+      const result = buildTicket({ truck, createdAt, km, regular });
       if (!result) continue;
-      if (result.status === RepairStatus.CLOSED) lastClosedKm = km;
       if (!result.closedAt) {
         open = true;
         break;
@@ -391,41 +421,29 @@ export async function seedRepairs(
       freeSince = t;
     }
 
-    // About half of the working fleet is in the shop today, so the open queue looks like a busy day
-    if (!open && !retiredAt && chance(0.55)) {
-      const createdAt = duringShopHours(
+    // In the shop today: one open ticket from the last two days (a quick cancel tries again)
+    for (let attempt = 0; shopToday && !open && attempt < 5; attempt++) {
+      let createdAt = duringShopHours(
         Math.max(freeSince + DAY, now - between(0.05, 2) * DAY),
       );
-      if (createdAt > freeSince && createdAt < now - HOUR) {
-        km += Math.max(
-          0,
-          Math.round(
-            spec.kmPerDay * ((createdAt - freeSince) / DAY) * (6 / 7) -
-              (km - lastClosedKm),
-          ),
-        );
-        const result = buildTicket({ vehicle, spec, createdAt, km, regular });
-        if (result?.status === RepairStatus.CLOSED) lastClosedKm = km;
-        open = !!result && !result.closedAt;
-      }
+      if (createdAt <= freeSince) createdAt = freeSince + 30 * 60_000;
+      if (createdAt >= now - HOUR) break;
+      drive(createdAt, (createdAt - freeSince) / DAY);
+      const result = buildTicket({ truck, createdAt, km, regular });
+      if (!result) continue;
+      if (result.closedAt) freeSince = result.closedAt;
+      else open = true;
     }
-
-    vehicleUpdates.push({
-      id: vehicle.id,
-      odometer: lastClosedKm,
-      status: open ? VehicleStatus.UNDER_REPAIR : VehicleStatus.AVAILABLE,
-      retiredAt,
-    });
   }
 
   function buildTicket(args: {
-    vehicle: Vehicle;
-    spec: (typeof VEHICLES)[number];
+    truck: FleetTruck;
     createdAt: number;
     km: number;
-    regular: Driver;
+    regular: Driver | undefined;
   }) {
-    const { vehicle, spec, createdAt, km } = args;
+    const { truck, createdAt, km } = args;
+    const { vehicle } = truck;
     const daysAgo = (now - createdAt) / DAY;
 
     // ── What is wrong ──
@@ -440,7 +458,9 @@ export async function seedRepairs(
     );
     const problems: Problem[] = [];
     while (problems.length < issueCount) {
-      const p = weighted(possible, (x) => x.weight);
+      const p = weighted(possible, (x) =>
+        problemWeight(x, truck.size, createdAt),
+      );
       if (!problems.includes(p)) problems.push(p);
     }
     const priority = problems.reduce<RepairPriority>(
@@ -450,13 +470,15 @@ export async function seedRepairs(
     );
 
     // ── Where and who ──
-    const garageName = chance(0.9)
-      ? spec.garage
-      : pick(garageNames.filter((g) => g !== spec.garage));
+    const others = garageNames.filter((g) => g !== truck.garage);
+    const garageName =
+      chance(0.9) || !others.length ? truck.garage : pick(others);
     const garage = garages.get(garageName)!;
-    const pool = driversAt(spec.garage, createdAt);
-    const driver =
-      pool.includes(args.regular) && chance(0.75) ? args.regular : pick(pool);
+    const pool = driversAt(truck.garage);
+    const driver: Driver | undefined =
+      args.regular && pool.includes(args.regular) && chance(0.75)
+        ? args.regular
+        : pick(pool);
 
     // ── Timeline (computed first, so the status is wherever it has reached today) ──
     const issueHours = problems.map((p) =>
@@ -587,7 +609,7 @@ export async function seedRepairs(
     let lastChange = createdAt;
 
     // Logged at the wrong garage now and then, moved within the hour
-    if (chance(0.02)) {
+    if (chance(0.02) && garageNames.length > 1) {
       const from = pick(garageNames.filter((g) => g !== garageName));
       const at = createdAt + between(10, 50) * 60_000;
       audit(ticketId, at, ADMIN, garageEvent(from, garageName));
@@ -959,7 +981,7 @@ export async function seedRepairs(
       repairStatus: status,
       priority: finalPriority,
       vehicleId: vehicle.id,
-      driverId: driver.id,
+      driverId: driver?.id ?? null,
       garageId: garage.id,
       odometer: km,
       dueAt,
@@ -1286,18 +1308,6 @@ export async function seedRepairs(
     prisma.auditLog.createMany({ data }),
   );
   await prisma.knowledgeSuggestion.createMany({ data: suggestions });
-
-  for (const v of vehicleUpdates) {
-    await prisma.vehicle.update({
-      where: { id: v.id },
-      data: {
-        odometer: v.odometer,
-        status: v.retiredAt ? VehicleStatus.AVAILABLE : v.status,
-        isActive: !v.retiredAt,
-        deletedAt: v.retiredAt ? new Date(v.retiredAt) : null,
-      },
-    });
-  }
 
   const linked = rows.issues.filter((i) => i.knowledgeEntryId).length;
   console.log(

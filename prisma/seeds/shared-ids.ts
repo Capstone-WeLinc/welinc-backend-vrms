@@ -67,6 +67,11 @@ export const NAMED_MECHANICS: SeedPerson[] = inGroup('mechanic');
 /** More mechanics so the user list has pages (`group: bulk`). */
 export const BULK_MECHANICS: SeedPerson[] = inGroup('bulk');
 
+/** Spec 0032, AC-10: the people who drive for WeLinc (a BMS Driver role), in id order. */
+export const DRIVER_PEOPLE: SeedPerson[] = MANIFEST_PEOPLE.filter((p) =>
+  p.roles.some((r) => r.system === 'BMS' && r.role === 'DRIVER'),
+).map((p) => seedPerson(p.id));
+
 /** The person's VRMS role code, or null when they hold none. */
 export function vrmsRole(p: Pick<ManifestPerson, 'roles'>): string | null {
   return p.roles.find((r) => r.system === 'VRMS')?.role ?? null;
