@@ -73,12 +73,36 @@ const MANILA = 8 * HOUR;
 export const manilaHour = (t: number) =>
   ((((t + MANILA) % DAY) + DAY) % DAY) / HOUR;
 
+const SHOP_OPEN = 7.5;
+const SHOP_CLOSE = 17;
+const isSunday = (t: number) => new Date(t + MANILA).getUTCDay() === 0;
+
+/**
+ * Spec 0032, AC-7: the run's "now", taken once. Inside shop hours (07:30 to 17:00 Manila, Monday
+ * to Saturday) it is the clock; outside them it moves back to the last shop close, so nothing lands
+ * outside shop hours and two runs in one evening tell the same story.
+ */
+export function storyNow(clock: number) {
+  const h = manilaHour(clock);
+  if (!isSunday(clock) && h >= SHOP_OPEN && h <= SHOP_CLOSE) return clock;
+  let close = clock - h * HOUR + SHOP_CLOSE * HOUR;
+  if (h < SHOP_OPEN || isSunday(clock) || close > clock) close -= DAY;
+  while (isSunday(close)) close -= DAY;
+  return close;
+}
+
+let story = storyNow(Date.now());
+/** Fixes the story clock every helper here reads (seed.ts sets it once, before any module). */
+export function setStoryNow(t: number) {
+  story = t;
+}
+
 /**
  * Moves an instant to a random minute of the shop day (07:30 to 17:00 Manila). A Sunday moves to
  * Monday, and anything that would land in the future moves back to the last shop day before now.
  */
 export function duringShopHours(t: number) {
-  const latest = Date.now() - HOUR;
+  const latest = story - HOUR;
   let startOfDay = t - manilaHour(t) * HOUR;
   if (new Date(startOfDay + MANILA).getUTCDay() === 0) startOfDay += DAY;
   let at = startOfDay + between(7.5, 17) * HOUR;
@@ -107,6 +131,28 @@ export function addWorkHours(t: number, hours: number) {
     }
     const step = Math.min(left, (17 - h) * HOUR);
     now += step;
+    left -= step;
+  }
+  return now;
+}
+
+/** Goes back by working hours, the mirror of addWorkHours (08:00 to 17:00, Monday to Saturday). */
+export function subtractWorkHours(t: number, hours: number) {
+  let left = hours * HOUR;
+  let now = t;
+  for (let guard = 0; left > 0 && guard < 400; guard++) {
+    const h = manilaHour(now);
+    if (isSunday(now) || h <= 8) {
+      // Back to 17:00 the day before (a Sunday is skipped on the next turn)
+      now -= (h + 7) * HOUR;
+      continue;
+    }
+    if (h > 17) {
+      now -= (h - 17) * HOUR;
+      continue;
+    }
+    const step = Math.min(left, (h - 8) * HOUR);
+    now -= step;
     left -= step;
   }
   return now;

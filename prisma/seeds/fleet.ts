@@ -1,6 +1,6 @@
 import { PrismaClient, Vehicle } from '@prisma/client';
 import type { Problem } from './catalog';
-import { around, between, manilaMonth, random } from './random';
+import { around, between, manilaMonth } from './random';
 
 // Spec 0032 (AC-5, AC-5a, AC-8, AC-8a): the seed builds history on the trucks VMMS owns. It reads
 // them as the fleet link and the fleet sync wrote them and never writes a truck's own fields.
@@ -64,11 +64,30 @@ export function fleetFacts(
 
 // ── Rates (AC-8): reasoned, not even ────────────────────────────────────────
 
-/** The share of the working fleet in the shop at the time of the run. */
+/**
+ * How many trucks are in the shop at the time of the run: about one in ten (`r` between 8 and
+ * 12%), raised toward one truck per open status (5) but never above 15% of the fleet, and at
+ * least 1. 6 trucks give 1, 20 give 3, 36 give 5.
+ */
 export function inShopCount(trucks: number) {
   if (trucks === 0) return 0;
-  return Math.max(1, Math.round(trucks * between(0.08, 0.12)));
+  const r = between(0.08, 0.12);
+  return Math.max(
+    1,
+    Math.round(trucks * r),
+    Math.min(OPEN_ORDER.length, Math.floor(trucks * 0.15)),
+  );
 }
+
+/** AC-9: the open statuses the in shop trucks show, in pick order (by how long shops sit in each). */
+export const OPEN_ORDER = [
+  'IN_PROGRESS',
+  'ON_HOLD',
+  'FOR_VERIFICATION',
+  'ASSIGNED',
+  'OPEN',
+] as const;
+export type OpenStatus = (typeof OPEN_ORDER)[number];
 
 /** June to October, the rainy season: brakes, lights and wiring fail more. */
 export const rainySeason = (t: number) => {
@@ -78,23 +97,25 @@ export const rainySeason = (t: number) => {
 
 /**
  * How much sooner a truck comes back, as a factor on the days between visits (below 1 is more
- * often): high kilometre trucks wear faster, and the busiest garage's trucks run the most trips.
+ * often): high kilometre (older) trucks wear faster, and the busiest garage's trucks run the most
+ * trips. Tuned so a truck gets about 8 to 11 tickets a year (AC-8).
  */
 export function visitFactor(truck: FleetTruck, busiestGarage: string) {
   const km = truck.vehicle.odometer;
-  const wear = km > 250_000 ? 0.7 : km > 150_000 ? 0.85 : km < 60_000 ? 1.2 : 1;
-  const garage = truck.garage === busiestGarage ? 0.9 : 1;
+  const wear =
+    km > 250_000 ? 0.85 : km > 150_000 ? 0.92 : km < 60_000 ? 1.1 : 1;
+  const garage = truck.garage === busiestGarage ? 0.95 : 1;
   return wear * garage;
 }
 
-/** Days until the next visit: about a month on average, shorter in the rains. */
+/** Days until the next visit: about 40 days on average, shorter in the rains. */
 export function daysUntilNextVisit(
   truck: FleetTruck,
   busiestGarage: string,
   t: number,
 ) {
-  const season = rainySeason(t) ? 0.8 : 1;
-  return around(8, 55) * visitFactor(truck, busiestGarage) * season;
+  const season = rainySeason(t) ? 0.85 : 1;
+  return around(14, 66) * visitFactor(truck, busiestGarage) * season;
 }
 
 /** Problem weights by size class and season (AC-8, AC-8a). */
@@ -115,21 +136,32 @@ export function problemWeight(p: Problem, size: SizeClass, at: number) {
   return w;
 }
 
-/** Picks the trucks that are in the shop today, high kilometre trucks first in line. */
-export function pickInShop(trucks: FleetTruck[], busiestGarage: string) {
+/**
+ * AC-8: the trucks in the shop today, in pick order (the order AC-9's statuses go to). From 3 in
+ * the shop, the most worn truck of each garage comes first (garages by name); the rest follow by
+ * the visit factor weights, most worn first, ties by plate.
+ */
+export function pickInShop(
+  trucks: FleetTruck[],
+  busiestGarage: string,
+): FleetTruck[] {
   const want = inShopCount(trucks.length);
-  const pool = [...trucks];
-  const picked = new Set<string>();
-  while (picked.size < want && pool.length) {
-    const weights = pool.map((t) => 1 / visitFactor(t, busiestGarage));
-    let roll = random() * weights.reduce((a, b) => a + b, 0);
-    let i = 0;
-    for (; i < pool.length - 1; i++) {
-      roll -= weights[i];
-      if (roll <= 0) break;
+  const ranked = [...trucks].sort(
+    (a, b) =>
+      visitFactor(a, busiestGarage) - visitFactor(b, busiestGarage) ||
+      a.vehicle.plateNumber.localeCompare(b.vehicle.plateNumber),
+  );
+  const picked: FleetTruck[] = [];
+  if (want >= 3) {
+    const garages = [...new Set(trucks.map((t) => t.garage))].sort();
+    for (const g of garages) {
+      const first = ranked.find((t) => t.garage === g);
+      if (first && picked.length < want) picked.push(first);
     }
-    picked.add(pool[i].vehicle.id);
-    pool.splice(i, 1);
+  }
+  for (const t of ranked) {
+    if (picked.length >= want) break;
+    if (!picked.includes(t)) picked.push(t);
   }
   return picked;
 }
@@ -143,4 +175,64 @@ export function busiestGarage(trucks: FleetTruck[]) {
       (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
     )[0]?.[0] ?? ''
   );
+}
+
+// ── Crews (AC-8b) ───────────────────────────────────────────────────────────
+
+/** A truck's share of the garage work: Light Duty (or no class) 1, Medium 1.5, Heavy 2. */
+export function workload(category: string | null) {
+  const name = category?.trim().toLowerCase() ?? '';
+  if (name.startsWith('heavy')) return 2;
+  if (name.startsWith('medium')) return 1.5;
+  return 1;
+}
+
+/**
+ * AC-8b: how many mechanics each garage with trucks gets, by its share of the workload, largest
+ * remainder first (ties by name), then raised to its floor (at least 2 while mechanics last, and
+ * never fewer than its demo logins), taking from the garage with the most places above its floor.
+ */
+export function crewSizes(
+  trucks: FleetTruck[],
+  mechanics: number,
+  demoAt: Map<string, number>,
+): Map<string, number> {
+  const load = new Map<string, number>();
+  for (const t of trucks)
+    load.set(
+      t.garage,
+      (load.get(t.garage) ?? 0) + workload(t.vehicle.truckSizeCategory),
+    );
+  const names = [...load.keys()].sort();
+  const total = names.reduce((s, g) => s + load.get(g)!, 0);
+  const size = new Map<string, number>();
+  const quota = names.map((g) => ({
+    g,
+    q: (mechanics * load.get(g)!) / total,
+  }));
+  for (const { g, q } of quota) size.set(g, Math.floor(q));
+  let left = mechanics - [...size.values()].reduce((a, b) => a + b, 0);
+  for (const { g } of [...quota].sort(
+    (a, b) =>
+      b.q - Math.floor(b.q) - (a.q - Math.floor(a.q)) || a.g.localeCompare(b.g),
+  )) {
+    if (left-- <= 0) break;
+    size.set(g, size.get(g)! + 1);
+  }
+  const floor = (g: string) => Math.max(2, demoAt.get(g) ?? 0);
+  for (const g of names) {
+    while (size.get(g)! < floor(g)) {
+      const donor = names
+        .filter((d) => d !== g && size.get(d)! > floor(d))
+        .sort(
+          (a, b) =>
+            size.get(b)! - floor(b) - (size.get(a)! - floor(a)) ||
+            a.localeCompare(b),
+        )[0];
+      if (!donor) break;
+      size.set(donor, size.get(donor)! - 1);
+      size.set(g, size.get(g)! + 1);
+    }
+  }
+  return size;
 }

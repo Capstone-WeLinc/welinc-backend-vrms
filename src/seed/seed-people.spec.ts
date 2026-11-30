@@ -11,11 +11,11 @@ import {
 // its own rows to the shared fixed ids.
 
 describe('people.json copy', () => {
-  it('holds the 147 people (145, the suite admin from suite spec 0013, vmms.mech@ from suite spec 0014) with unique ids and emails', () => {
+  it('holds the 129 people (VRMS spec 0032, AC-19a: 24 drivers, 42 helpers, 10 bulk mechanics, 3 VRMS chiefs) with unique ids and emails', () => {
     // covers: AC-1, AC-14
-    expect(MANIFEST_PEOPLE).toHaveLength(147);
-    expect(new Set(MANIFEST_PEOPLE.map((p) => p.id)).size).toBe(147);
-    expect(new Set(MANIFEST_PEOPLE.map((p) => p.email)).size).toBe(147);
+    expect(MANIFEST_PEOPLE).toHaveLength(129);
+    expect(new Set(MANIFEST_PEOPLE.map((p) => p.id)).size).toBe(129);
+    expect(new Set(MANIFEST_PEOPLE.map((p) => p.email)).size).toBe(129);
   });
 
   it('no longer holds the old ops.user and cs.user logins', () => {
@@ -89,12 +89,12 @@ describe('seedMechanics', () => {
     return createMany.mock.calls[0][0].data;
   }
 
-  it('makes 77 rows: 69 mechanics and 8 chiefs, only for VRMS mechanic roles', async () => {
+  it('makes 25 rows: 19 mechanics and 6 chiefs, only for VRMS mechanic roles', async () => {
     // covers: AC-15
     const rows = await run();
-    expect(rows).toHaveLength(77);
-    expect(rows.filter((r) => r.role === 'CHIEF_MECHANIC')).toHaveLength(8);
-    expect(rows.filter((r) => r.role === 'MECHANIC')).toHaveLength(69);
+    expect(rows).toHaveLength(25);
+    expect(rows.filter((r) => r.role === 'CHIEF_MECHANIC')).toHaveLength(6);
+    expect(rows.filter((r) => r.role === 'MECHANIC')).toHaveLength(19);
     expect(rows.every((r) => r.role !== null)).toBe(true);
     expect(
       rows.find((r) => r.email === 'vrms.admin@welinc.com'),

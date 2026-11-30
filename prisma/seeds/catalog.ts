@@ -1402,6 +1402,16 @@ export const SEND_BACK_REMARKS = [
   'Before and after photos show the same part, add a clear photo of the new one.',
 ];
 
+/** Spec 0032, AC-9: why a job goes On hold (move M7); the note lives in the hold's audit row. */
+export const HOLD_NOTES = [
+  'Waiting for parts: brake chamber ordered from the Banawe supplier, arrives in two days.',
+  'Waiting for parts: clutch kit out of stock at the usual supplier, ordered from Manila.',
+  'Waiting for the driver to bring the truck back after the client run.',
+  'Waiting for approval of cost: the Admin is checking the quote for the new injector.',
+  'Waiting for parts: the alternator was sent out for rewinding.',
+  'Waiting for approval of cost: the tyre set is over the usual budget.',
+];
+
 /** Spec 0030: why the Admin moved a due date by hand, earlier then later. */
 export const DUE_EARLIER_REASONS = [
   'Client moved the trip up, the truck is needed tomorrow morning.',
