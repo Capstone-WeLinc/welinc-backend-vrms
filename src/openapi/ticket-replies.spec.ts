@@ -179,6 +179,8 @@ const DETAIL = {
   },
   closedByOverride: false,
   closedByOverrideName: null,
+  truckInFleet: true,
+  vehicleOpenTicket: { id: ID, repairNumber: 'REP-20260102-ABCD' },
 };
 
 /** The same ticket for a mechanic: no cost record, no known fix, nothing sent back yet. */
@@ -195,6 +197,8 @@ const DETAIL_PLAIN = {
   override: null,
   closedByOverride: false,
   closedByOverrideName: null,
+  truckInFleet: true,
+  vehicleOpenTicket: null,
 };
 
 const CREATE_BODY = {
