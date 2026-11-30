@@ -8,7 +8,7 @@ import { PHOTO_DIR, type PhotoSource } from './seeds/photo-library';
 // prisma/seeds/photos/sources.json. Each original is downloaded, cropped where the list says
 // (a plate or a logo out of frame), shrunk to SOURCE_EDGE and run through processImage, so the
 // committed pair is exactly what an upload of that photo would store: a JPEG with no metadata
-// plus its WebP thumbnail. CREDITS.md is written from the same list.
+// plus its WebP thumbnail. Each entry keeps the source page, author and license (CC0 1.0).
 //
 //   npm run seed:photos                 every photo
 //   npm run seed:photos -- brakes-01    only the named ones
@@ -99,27 +99,6 @@ async function build(source: PhotoSource) {
   );
 }
 
-function credits(sources: PhotoSource[]): string {
-  const lines = [
-    '# Seed photo credits',
-    '',
-    'Spec 0032, AC-17. Every photo here is free to use under CC0 1.0 (public domain dedication),',
-    'so no credit is required; it is given anyway. Each file is the original shrunk, cropped where',
-    'noted and run through the upload pipeline (`processImage`), with all metadata removed.',
-    'Rebuild them with `npm run seed:photos` after changing `sources.json`.',
-    '',
-    '| File | Repair group | Source | Author | License | Crop |',
-    '|---|---|---|---|---|---|',
-  ];
-  for (const s of sources) {
-    const title = s.title.replace(/\|/g, '/');
-    lines.push(
-      `| \`${s.file}.jpg\` | ${s.group} | [${title}](${s.page}) (${s.via}) | ${s.author ?? 'Not given'} | ${s.license} | ${s.crop ? 'yes' : 'no'} |`,
-    );
-  }
-  return lines.join('\n') + '\n';
-}
-
 async function main() {
   const sources = JSON.parse(
     readFileSync(join(PHOTO_DIR, 'sources.json'), 'utf8'),
@@ -135,8 +114,7 @@ async function main() {
     await build(source);
     await sleep(PAUSE_MS);
   }
-  writeFileSync(join(PHOTO_DIR, 'CREDITS.md'), credits(sources));
-  console.log('Done. CREDITS.md written.');
+  console.log('Done.');
 }
 
 main().catch((error) => {
