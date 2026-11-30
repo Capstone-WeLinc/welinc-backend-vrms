@@ -1370,135 +1370,6 @@ function extraFleet(count: number): VehicleSpec[] {
 
 VEHICLES.push(...extraFleet(48));
 
-export type DriverSpec = {
-  name: string;
-  licenseNumber: string;
-  isVerified: boolean;
-  garage: string;
-  /** Left the company: months ago. */
-  leftMonthsAgo?: number;
-};
-
-export const DRIVERS: DriverSpec[] = [
-  {
-    name: 'Danilo Ramos',
-    licenseNumber: 'N01-12-894721',
-    isVerified: true,
-    garage: 'Sta. Rosa',
-  },
-  {
-    name: 'Edgardo Santos',
-    licenseNumber: 'D18-09-247913',
-    isVerified: false,
-    garage: 'Sta. Rosa',
-  },
-  {
-    name: 'Arnel Gonzales',
-    licenseNumber: 'D02-14-572948',
-    isVerified: true,
-    garage: 'Sta. Rosa',
-  },
-  {
-    name: 'Jonathan Macaraeg',
-    licenseNumber: 'N25-16-308114',
-    isVerified: true,
-    garage: 'Sta. Rosa',
-  },
-  {
-    name: 'Melchor Ilagan',
-    licenseNumber: 'D04-11-662039',
-    isVerified: true,
-    garage: 'Sta. Rosa',
-  },
-  {
-    name: 'Ronaldo Pineda',
-    licenseNumber: 'N04-19-115780',
-    isVerified: true,
-    garage: 'Sta. Rosa',
-    leftMonthsAgo: 9,
-  },
-  {
-    name: 'Mark Anthony Lim',
-    licenseNumber: 'N25-21-490366',
-    isVerified: false,
-    garage: 'Sta. Rosa',
-  },
-
-  {
-    name: 'Ramon dela Cruz',
-    licenseNumber: 'N22-15-683921',
-    isVerified: true,
-    garage: 'Marikina',
-  },
-  {
-    name: 'Bernardo Reyes',
-    licenseNumber: 'N15-18-934721',
-    isVerified: true,
-    garage: 'Marikina',
-  },
-  {
-    name: 'Jericho Navarro',
-    licenseNumber: 'N10-17-275503',
-    isVerified: true,
-    garage: 'Marikina',
-  },
-  {
-    name: 'Alvin Sarmiento',
-    licenseNumber: 'D13-13-804216',
-    isVerified: true,
-    garage: 'Marikina',
-  },
-  {
-    name: 'Rhea Manalastas',
-    licenseNumber: 'N12-20-157842',
-    isVerified: true,
-    garage: 'Marikina',
-  },
-  {
-    name: 'Joel Fajardo',
-    licenseNumber: 'N06-22-930475',
-    isVerified: false,
-    garage: 'Marikina',
-  },
-
-  {
-    name: 'Catalino Castro',
-    licenseNumber: 'D04-20-472198',
-    isVerified: false,
-    garage: 'Pulilan',
-  },
-  {
-    name: 'Dionisio Bulaon',
-    licenseNumber: 'N08-11-237498',
-    isVerified: true,
-    garage: 'Pulilan',
-  },
-  {
-    name: 'Noel Pangilinan',
-    licenseNumber: 'N03-14-561207',
-    isVerified: true,
-    garage: 'Pulilan',
-  },
-  {
-    name: 'Efren Dimaculangan',
-    licenseNumber: 'D03-10-728834',
-    isVerified: true,
-    garage: 'Pulilan',
-  },
-  {
-    name: 'Rogelio Manansala',
-    licenseNumber: 'N03-18-046629',
-    isVerified: true,
-    garage: 'Pulilan',
-  },
-  {
-    name: 'Kristine Soriano',
-    licenseNumber: 'N03-23-319958',
-    isVerified: true,
-    garage: 'Pulilan',
-  },
-];
-
 // ── Ticket notes ─────────────────────────────────────────────────────────────
 
 export const CANCEL_REASONS = [
@@ -1529,6 +1400,16 @@ export const SEND_BACK_REMARKS = [
   'Steps say the belt was replaced but the old one is still on the truck.',
   'Horn works but the wiring is loose under the dash, secure it before I sign.',
   'Before and after photos show the same part, add a clear photo of the new one.',
+];
+
+/** Spec 0032, AC-9: why a job goes On hold (move M7); the note lives in the hold's audit row. */
+export const HOLD_NOTES = [
+  'Waiting for parts: brake chamber ordered from the Banawe supplier, arrives in two days.',
+  'Waiting for parts: clutch kit out of stock at the usual supplier, ordered from Manila.',
+  'Waiting for the driver to bring the truck back after the client run.',
+  'Waiting for approval of cost: the Admin is checking the quote for the new injector.',
+  'Waiting for parts: the alternator was sent out for rewinding.',
+  'Waiting for approval of cost: the tyre set is over the usual budget.',
 ];
 
 /** Spec 0030: why the Admin moved a due date by hand, earlier then later. */

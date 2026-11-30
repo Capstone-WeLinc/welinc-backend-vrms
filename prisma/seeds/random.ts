@@ -1,9 +1,11 @@
 // Seeded random helpers, so one SEED value always rebuilds the same data.
-// Run `SEED=1234 npm run seed` to repeat a run (dates stay relative to today); without it a fresh seed is picked and printed.
+// Spec 0032, AC-7: with no SEED every reseed tells the same story (dates stay relative to the run,
+// so a run on a later day shifts them). `SEED=1234 npm run seed` tells a different one.
 
-export const SEED = Number(
-  process.env['SEED'] ?? Math.floor(Math.random() * 1_000_000),
-);
+/** The demo story every reseed rebuilds when no SEED is set. */
+export const DEFAULT_SEED = 20261130;
+
+export const SEED = Number(process.env['SEED'] || DEFAULT_SEED);
 
 // mulberry32: small, fast and good enough for test data
 let state = SEED >>> 0;
@@ -71,12 +73,36 @@ const MANILA = 8 * HOUR;
 export const manilaHour = (t: number) =>
   ((((t + MANILA) % DAY) + DAY) % DAY) / HOUR;
 
+const SHOP_OPEN = 7.5;
+const SHOP_CLOSE = 17;
+const isSunday = (t: number) => new Date(t + MANILA).getUTCDay() === 0;
+
+/**
+ * Spec 0032, AC-7: the run's "now", taken once. Inside shop hours (07:30 to 17:00 Manila, Monday
+ * to Saturday) it is the clock; outside them it moves back to the last shop close, so nothing lands
+ * outside shop hours and two runs in one evening tell the same story.
+ */
+export function storyNow(clock: number) {
+  const h = manilaHour(clock);
+  if (!isSunday(clock) && h >= SHOP_OPEN && h <= SHOP_CLOSE) return clock;
+  let close = clock - h * HOUR + SHOP_CLOSE * HOUR;
+  if (h < SHOP_OPEN || isSunday(clock) || close > clock) close -= DAY;
+  while (isSunday(close)) close -= DAY;
+  return close;
+}
+
+let story = storyNow(Date.now());
+/** Fixes the story clock every helper here reads (seed.ts sets it once, before any module). */
+export function setStoryNow(t: number) {
+  story = t;
+}
+
 /**
  * Moves an instant to a random minute of the shop day (07:30 to 17:00 Manila). A Sunday moves to
  * Monday, and anything that would land in the future moves back to the last shop day before now.
  */
 export function duringShopHours(t: number) {
-  const latest = Date.now() - HOUR;
+  const latest = story - HOUR;
   let startOfDay = t - manilaHour(t) * HOUR;
   if (new Date(startOfDay + MANILA).getUTCDay() === 0) startOfDay += DAY;
   let at = startOfDay + between(7.5, 17) * HOUR;
@@ -110,6 +136,28 @@ export function addWorkHours(t: number, hours: number) {
   return now;
 }
 
+/** Goes back by working hours, the mirror of addWorkHours (08:00 to 17:00, Monday to Saturday). */
+export function subtractWorkHours(t: number, hours: number) {
+  let left = hours * HOUR;
+  let now = t;
+  for (let guard = 0; left > 0 && guard < 400; guard++) {
+    const h = manilaHour(now);
+    if (isSunday(now) || h <= 8) {
+      // Back to 17:00 the day before (a Sunday is skipped on the next turn)
+      now -= (h + 7) * HOUR;
+      continue;
+    }
+    if (h > 17) {
+      now -= (h - 17) * HOUR;
+      continue;
+    }
+    const step = Math.min(left, (h - 8) * HOUR);
+    now -= step;
+    left -= step;
+  }
+  return now;
+}
+
 /** "YYYYMMDD" of the Manila date. */
 export function manilaDateKey(t: number) {
   return new Date(t + MANILA).toISOString().slice(0, 10).replace(/-/g, '');
@@ -122,3 +170,17 @@ export const peso = (value: number, step = 10) =>
 /** Hours rounded to quarter hours, the step the "Hours spent" field allows. */
 export const quarter = (value: number) =>
   Math.max(0.25, Math.round(value * 4) / 4);
+
+/**
+ * Spec 0032, AC-6: the start of the story, Manila midnight on the same Manila date one year
+ * before `now` (29 February rolls to 1 March).
+ */
+export function manilaYearAgo(now: number) {
+  const d = new Date(now + MANILA);
+  return (
+    Date.UTC(d.getUTCFullYear() - 1, d.getUTCMonth(), d.getUTCDate()) - MANILA
+  );
+}
+
+/** The Manila calendar month of an instant, 0 (January) to 11. */
+export const manilaMonth = (t: number) => new Date(t + MANILA).getUTCMonth();

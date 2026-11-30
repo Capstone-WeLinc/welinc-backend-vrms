@@ -1,0 +1,621 @@
+import {
+  DeliveryKind,
+  DeliveryTarget,
+  Prisma,
+  PrismaClient,
+  RepairPriority,
+  RepairStatus,
+} from '@prisma/client';
+import { payloadHash } from '../../src/modules/integrations/referrals/referral-intake';
+import {
+  type AuditEventData,
+  auditData,
+  dueDateEvent,
+  expediteDecidedEvent,
+  expediteRequestedEvent,
+  referralRejectedEvent,
+  systemActor,
+} from '../../src/modules/vrms/audit-events';
+import type { FleetTruck } from './fleet';
+import { seedActor, VRMS_ADMIN } from './shared-ids';
+import {
+  addWorkHours,
+  between,
+  DAY,
+  duringShopHours,
+  HOUR,
+  manilaDateKey,
+  uuid,
+} from './random';
+
+// Spec 0032, AC-16: VMMS referrals and BMS expedite requests on VRMS's side, with the fixed ids of
+// docs/integration/demo-data.md (section B), whether or not VMMS and BMS seed the same rows.
+// Decided rows carry one delivery already sent, so the worker sends nothing for them; waiting
+// rows carry none until someone decides.
+
+const seedId = (n: number) =>
+  `5eed0032-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const findingId = (referral: number, n: number) =>
+  seedId(40000 + (referral % 100) * 100 + n);
+
+type Finding = { label: string; note: string };
+
+export type ReferralSpec = {
+  n: number;
+  woSuffix: string;
+  plate: string;
+  daysAgo: number;
+  outcome: 'OPENED_TICKET' | 'REJECTED' | 'WAITING';
+  findings: Finding[];
+  remarks: string | null;
+  /** The catalog problems the opened ticket's issues come from (AC-16, matching the findings). */
+  problems: string[];
+  rejectionReason?: string;
+};
+
+export const REFERRALS: ReferralSpec[] = [
+  {
+    n: 101,
+    woSuffix: '9001',
+    plate: 'NRE 471',
+    daysAgo: 300,
+    outcome: 'OPENED_TICKET',
+    findings: [
+      {
+        label: 'Air brake chamber',
+        note: 'Leaking at the left rear chamber, audible hiss with the engine off',
+      },
+      { label: 'Brake lining', note: 'Rear lining at 3 mm' },
+    ],
+    remarks: 'Refer to repair before the next long haul.',
+    problems: ['brake-leak', 'brake-pads'],
+  },
+  {
+    n: 102,
+    woSuffix: '9002',
+    plate: 'CAK 9043',
+    daysAgo: 190,
+    outcome: 'OPENED_TICKET',
+    findings: [
+      {
+        label: 'Clutch',
+        note: 'Slips in 4th gear under load going up the SLEX ramp',
+      },
+    ],
+    remarks: 'Driver reports it got worse this week.',
+    problems: ['clutch-disc'],
+  },
+  {
+    n: 103,
+    woSuffix: '9003',
+    plate: 'TGD 908',
+    daysAgo: 95,
+    outcome: 'OPENED_TICKET',
+    findings: [
+      {
+        label: 'Front leaf spring',
+        note: 'Second leaf cracked near the center bolt',
+      },
+    ],
+    remarks: null,
+    problems: ['leaf-spring'],
+  },
+  {
+    n: 104,
+    woSuffix: '9004',
+    plate: 'NDG 5821',
+    daysAgo: 40,
+    outcome: 'REJECTED',
+    findings: [{ label: 'Aircon', note: 'Blowing warm at idle' }],
+    remarks: 'Check if it needs more than a refill.',
+    problems: [],
+    rejectionReason:
+      'Refrigerant was topped up during the PMS; no repair needed',
+  },
+  {
+    n: 105,
+    woSuffix: '9005',
+    plate: 'WOB 2947',
+    daysAgo: 1,
+    outcome: 'WAITING',
+    findings: [
+      { label: 'Headlights', note: 'Left low beam out' },
+      { label: 'Wiper blades', note: 'Torn, streaking the windshield' },
+    ],
+    remarks: null,
+    problems: [],
+  },
+];
+
+/** A referral the repair seed opens a ticket for: the truck, and from when. */
+export type ReferralPlan = {
+  spec: ReferralSpec;
+  vehicleId: string;
+  at: number;
+};
+
+/** Where a referral's ticket landed, filled by the repair seed. */
+export type OpenedReferral = {
+  ticketId: string;
+  repairNumber: string;
+  receivedAt: number;
+  createdAt: number;
+  odometer: number;
+  workOrderNumber: string;
+};
+
+/**
+ * Each referral's truck: its plate when linked, else the next linked truck in plate order not
+ * used yet, so the referrals stay on five different trucks while there are five.
+ */
+export function referralTrucks(trucks: FleetTruck[]) {
+  const byPlate = new Map(trucks.map((t) => [t.vehicle.plateNumber, t]));
+  const used = new Set<string>();
+  const out = new Map<number, FleetTruck>();
+  for (const spec of REFERRALS) {
+    const own = byPlate.get(spec.plate);
+    if (own && !used.has(own.vehicle.id)) {
+      out.set(spec.n, own);
+      used.add(own.vehicle.id);
+    }
+  }
+  for (const spec of REFERRALS) {
+    if (out.has(spec.n)) continue;
+    const other =
+      trucks.find((t) => !used.has(t.vehicle.id)) ??
+      trucks[spec.n % trucks.length];
+    if (!other) continue;
+    out.set(spec.n, other);
+    used.add(other.vehicle.id);
+  }
+  return out;
+}
+
+export function referralPlans(trucks: FleetTruck[], now: number) {
+  const where = referralTrucks(trucks);
+  return REFERRALS.filter(
+    (r) => r.outcome === 'OPENED_TICKET' && where.has(r.n),
+  ).map((spec): ReferralPlan => ({
+    spec,
+    vehicleId: where.get(spec.n)!.vehicle.id,
+    at: now - spec.daysAgo * DAY,
+  }));
+}
+
+/** The work order number: VMMS's format, the Manila date received, the 9000 range. */
+export const workOrderNumber = (spec: ReferralSpec, receivedAt: number) =>
+  `WO-${manilaDateKey(receivedAt)}-${spec.woSuffix}`;
+
+/** A delivery the other system already took: one attempt, answered 200. */
+function sentDelivery(
+  target: DeliveryTarget,
+  kind: DeliveryKind,
+  payload: Record<string, unknown>,
+  at: number,
+  links: {
+    repairTicketId?: string;
+    referralId?: string;
+    expediteRequestId?: string;
+  },
+): Prisma.DeliveryCreateManyInput {
+  const id = uuid();
+  const sentAt = new Date(at + between(2, 20) * 1000);
+  return {
+    id,
+    target,
+    kind,
+    payload: { ...payload, eventId: id, eventVersion: 1 },
+    status: 'SENT',
+    attempts: 1,
+    firstAttemptAt: sentAt,
+    lastAttemptAt: sentAt,
+    lastStatusCode: 200,
+    sentAt,
+    nextAttemptAt: new Date(at),
+    createdAt: new Date(at),
+    ...links,
+  };
+}
+
+/** An audit row by a seed person, as the API writes it (spec 0010 shape). */
+const byPerson = (
+  repairTicketId: string | null,
+  email: string,
+  event: AuditEventData,
+  at: number,
+): Prisma.AuditLogCreateManyInput => ({
+  id: uuid(),
+  repairTicketId,
+  ...seedActor(email),
+  action: event.action,
+  changes: event.changes,
+  note: event.note,
+  createdAt: new Date(at),
+});
+
+export async function seedReferrals(
+  prisma: PrismaClient,
+  now: number,
+  trucks: FleetTruck[],
+  opened: Map<number, OpenedReferral>,
+) {
+  const where = referralTrucks(trucks);
+  const admin = VRMS_ADMIN;
+  const rows: Prisma.ReferralCreateManyInput[] = [];
+  const deliveries: Prisma.DeliveryCreateManyInput[] = [];
+  const audits: Prisma.AuditLogCreateManyInput[] = [];
+  for (const spec of REFERRALS) {
+    const truck = where.get(spec.n);
+    if (!truck) continue;
+    const done = opened.get(spec.n);
+    if (spec.outcome === 'OPENED_TICKET' && !done) {
+      console.log(
+        `  Referral ${spec.n} skipped: no ticket on ${truck.vehicle.plateNumber} in the window`,
+      );
+      continue;
+    }
+    const receivedAt =
+      done?.receivedAt ?? duringShopHours(now - spec.daysAgo * DAY);
+    const wo = done?.workOrderNumber ?? workOrderNumber(spec, receivedAt);
+    // Below today's reading: the history's odometer on that day, else a little under today's
+    const odometer =
+      done?.odometer ??
+      Math.max(
+        0,
+        truck.vehicle.odometer -
+          Math.round(truck.kmPerDay * spec.daysAgo * 0.8) -
+          1,
+      );
+    const id = seedId(spec.n);
+    const body = {
+      referralId: id,
+      vmmsVehicleId: truck.vehicle.vmmsVehicleId,
+      vehiclePlate: truck.vehicle.plateNumber,
+      maintenanceScheduleId: seedId(spec.n + 100),
+      workOrderNumber: wo,
+      odometerReading: odometer,
+      findings: spec.findings.map((f, i) => ({
+        checklistItemId: findingId(spec.n, i + 1),
+        label: f.label,
+        note: f.note,
+      })),
+      chiefMechanicRemarks: spec.remarks,
+    };
+    const decidedAt =
+      spec.outcome === 'OPENED_TICKET'
+        ? done!.createdAt
+        : spec.outcome === 'REJECTED'
+          ? receivedAt + between(1, 6) * HOUR
+          : null;
+    rows.push({
+      id,
+      vehicleId: truck.vehicle.id,
+      vmmsVehicleId: truck.vehicle.vmmsVehicleId!,
+      vehiclePlate: body.vehiclePlate,
+      maintenanceScheduleId: body.maintenanceScheduleId,
+      workOrderNumber: wo,
+      odometerReading: odometer,
+      findings: body.findings,
+      chiefMechanicRemarks: spec.remarks,
+      status: spec.outcome,
+      rejectionReason: spec.rejectionReason ?? null,
+      decidedByUserId: decidedAt ? admin.id : null,
+      decidedByName: decidedAt ? admin.name : null,
+      decidedAt: decidedAt ? new Date(decidedAt) : null,
+      repairTicketId: done?.ticketId ?? null,
+      receivedAt: new Date(receivedAt),
+      payloadHash: payloadHash(body),
+    });
+    if (spec.outcome === 'OPENED_TICKET') {
+      // The ticket's OPENED event to VMMS, carrying this referral's schedule and id
+      deliveries.push(
+        sentDelivery(
+          'VMMS',
+          'REPAIR_EVENT',
+          {
+            repairTicketId: done!.ticketId,
+            repairTicketNumber: done!.repairNumber,
+            eventType: 'OPENED',
+            repairStatus: 'OPEN',
+            vmmsVehicleId: truck.vehicle.vmmsVehicleId,
+            maintenanceScheduleIds: [body.maintenanceScheduleId],
+            acceptedReferralIds: [id],
+            occurredAt: new Date(decidedAt!).toISOString(),
+          },
+          decidedAt!,
+          { repairTicketId: done!.ticketId },
+        ),
+      );
+    } else if (spec.outcome === 'REJECTED') {
+      audits.push(
+        byPerson(
+          null,
+          admin.email,
+          referralRejectedEvent(wo, spec.rejectionReason!),
+          decidedAt!,
+        ),
+      );
+      deliveries.push(
+        sentDelivery(
+          'VMMS',
+          'REFERRAL_REJECTED',
+          {
+            referralId: id,
+            eventType: 'REJECTED',
+            reason: spec.rejectionReason,
+            occurredAt: new Date(decidedAt!).toISOString(),
+          },
+          decidedAt!,
+          { referralId: id },
+        ),
+      );
+    }
+  }
+  await prisma.referral.createMany({ data: rows });
+  await prisma.auditLog.createMany({ data: audits });
+  await prisma.delivery.createMany({ data: deliveries });
+  console.log(
+    `  Referrals: ${rows.length} (${rows.filter((r) => r.status === 'WAITING').length} waiting), ${deliveries.length} sent deliveries`,
+  );
+}
+
+// ── Expedite requests (BMS to VRMS) ─────────────────────────────────────────
+
+type ExpediteSpec = {
+  n: number;
+  joSuffix: string;
+  reason: string;
+  outcome: 'ACCEPTED' | 'DECLINED' | 'WAITING';
+  responseReason?: string;
+};
+
+const EXPEDITES: ExpediteSpec[] = [
+  {
+    n: 303,
+    joSuffix: '0903',
+    reason: 'Booked for a Monday morning move in Sta. Rosa',
+    outcome: 'WAITING',
+  },
+  {
+    n: 301,
+    joSuffix: '0901',
+    reason: 'Customer moved the delivery to Friday; the truck is booked for it',
+    outcome: 'ACCEPTED',
+  },
+  {
+    n: 302,
+    joSuffix: '0902',
+    reason: 'Two bookings this weekend need this truck',
+    outcome: 'DECLINED',
+    responseReason: "Parts arrive Thursday; it can't be finished sooner",
+  },
+];
+
+const OPEN_ORDER: RepairStatus[] = [
+  'IN_PROGRESS',
+  'ON_HOLD',
+  'FOR_VERIFICATION',
+  'ASSIGNED',
+  'OPEN',
+];
+const RANK: Record<RepairPriority, number> = {
+  LOW: 0,
+  MEDIUM: 1,
+  HIGH: 2,
+  CRITICAL: 3,
+};
+
+/**
+ * AC-16: the waiting request goes on an open ticket; the decided ones on the newest other
+ * tickets (open first, then the most recently closed), each received while its ticket was open.
+ */
+export async function seedExpedites(prisma: PrismaClient, now: number) {
+  const tickets = await prisma.repairTicket.findMany({
+    where: { repairStatus: { not: 'CANCELLED' } },
+    select: {
+      id: true,
+      repairNumber: true,
+      repairStatus: true,
+      priority: true,
+      dueAt: true,
+      editedAt: true,
+      createdAt: true,
+      closedAt: true,
+      workStartedAt: true,
+      lastActivityAt: true,
+      updatedAt: true,
+      vehicle: { select: { vmmsVehicleId: true } },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+  });
+  const open = tickets
+    .filter((t) => OPEN_ORDER.includes(t.repairStatus))
+    .sort(
+      (a, b) =>
+        OPEN_ORDER.indexOf(a.repairStatus) - OPEN_ORDER.indexOf(b.repairStatus),
+    );
+  const closed = tickets
+    .filter((t) => t.repairStatus === 'CLOSED' && t.closedAt)
+    .sort((a, b) => +b.closedAt! - +a.closedAt!);
+  const queue = [...open, ...closed].filter((t) => t.vehicle.vmmsVehicleId);
+  const admin = VRMS_ADMIN;
+  const bms = systemActor('BMS');
+
+  const requests: Prisma.ExpediteRequestCreateManyInput[] = [];
+  const audits: Prisma.AuditLogCreateManyInput[] = [];
+  const deliveries: Prisma.DeliveryCreateManyInput[] = [];
+  for (const spec of EXPEDITES) {
+    const pool = spec.outcome === 'WAITING' ? open : queue;
+    const t = pool.find(
+      (x) => !requests.some((r) => r.repairTicketId === x.id),
+    );
+    if (!t) continue;
+    // While the ticket was open, after it was logged, leaving room for the decision
+    const from = +t.createdAt + 0.5 * HOUR;
+    const to = Math.min(+(t.closedAt ?? now), now) - HOUR;
+    if (to <= from) continue;
+    // In shop hours: the Admin answers during the day
+    const candidate = from + between(0.2, 0.6) * (to - from);
+    const inHours = addWorkHours(candidate, 0.05);
+    const receivedAt = inHours < to ? inHours : candidate;
+    const answer = addWorkHours(receivedAt, between(0.3, 2));
+    const decidedAt =
+      spec.outcome === 'WAITING'
+        ? null
+        : answer < to
+          ? answer
+          : receivedAt + (to - receivedAt) / 2;
+    const id = seedId(spec.n);
+    const jo = `JO-${manilaDateKey(receivedAt).slice(0, 4)}-${spec.joSuffix}`;
+    const neededBy = new Date(
+      Date.parse(
+        `${manilaDateKey(receivedAt + between(2, 4) * DAY).replace(/(\d{4})(\d{2})(\d{2})/, '$1-$2-$3')}T00:00:00Z`,
+      ),
+    );
+    const body = {
+      requestId: id,
+      vmmsVehicleId: t.vehicle.vmmsVehicleId,
+      jobOrderNumber: jo,
+      reason: spec.reason,
+      neededBy: neededBy.toISOString().slice(0, 10),
+    };
+    audits.push({
+      id: uuid(),
+      repairTicketId: t.id,
+      ...auditData(
+        bms,
+        expediteRequestedEvent(jo, spec.reason),
+        new Date(receivedAt),
+      ),
+    });
+
+    let newPriority: RepairPriority | null = null;
+    let newDueAt: Date | null = null;
+    if (spec.outcome === 'ACCEPTED') {
+      // Raised to High (Critical when it was High already), the date moved earlier by hand
+      newPriority = RANK[t.priority] < RANK.HIGH ? 'HIGH' : 'CRITICAL';
+      const note = `Expedite ${jo}`;
+      const at = decidedAt!;
+      audits.push(
+        byPerson(
+          t.id,
+          admin.email,
+          expediteDecidedEvent('ACCEPTED', jo, null),
+          at,
+        ),
+      );
+      if (newPriority !== t.priority) {
+        audits.push(
+          byPerson(
+            t.id,
+            admin.email,
+            {
+              action: 'TICKET_EDITED',
+              changes: [
+                { field: 'priority', before: t.priority, after: newPriority },
+              ],
+              note,
+            },
+            at + 1,
+          ),
+        );
+      }
+      if (t.dueAt) {
+        newDueAt = new Date(
+          Math.round(
+            Math.max(+t.dueAt - between(4, 24) * HOUR, at + 2 * HOUR) / 60_000,
+          ) * 60_000,
+        );
+        audits.push(
+          byPerson(
+            t.id,
+            admin.email,
+            dueDateEvent(t.dueAt, newDueAt, note),
+            at + 2,
+          ),
+        );
+      }
+      const editedAt = new Date(at + 2);
+      await prisma.repairTicket.update({
+        where: { id: t.id },
+        data: {
+          priority: newPriority,
+          ...(newDueAt && { dueAt: newDueAt, dueAtSource: 'MANUAL' }),
+          ...((!t.editedAt || +t.editedAt < +editedAt) && {
+            editedAt,
+            editedByUserId: admin.id,
+            editedByName: admin.name,
+          }),
+          lastActivityAt: new Date(Math.max(+t.lastActivityAt, +editedAt)),
+          updatedAt: new Date(Math.max(+t.updatedAt, +editedAt)),
+        },
+      });
+    } else if (spec.outcome === 'DECLINED') {
+      audits.push(
+        byPerson(
+          t.id,
+          admin.email,
+          expediteDecidedEvent('DECLINED', jo, spec.responseReason!),
+          decidedAt!,
+        ),
+      );
+    }
+    if (spec.outcome === 'WAITING') {
+      // The intake row is the newest thing on the ticket only when nothing came after it
+      await prisma.repairTicket.update({
+        where: { id: t.id },
+        data: {
+          lastActivityAt: new Date(Math.max(+t.lastActivityAt, receivedAt)),
+        },
+      });
+    } else {
+      deliveries.push(
+        sentDelivery(
+          'BMS',
+          'EXPEDITE_ANSWER',
+          {
+            requestId: id,
+            repairTicketNumber: t.repairNumber,
+            decision: spec.outcome,
+            reason: spec.responseReason ?? null,
+            priority: newPriority,
+            expectedReturnAt: newDueAt?.toISOString() ?? null,
+            occurredAt: new Date(decidedAt!).toISOString(),
+          },
+          decidedAt!,
+          { repairTicketId: t.id, expediteRequestId: id },
+        ),
+      );
+      if (spec.outcome === 'DECLINED') {
+        await prisma.repairTicket.update({
+          where: { id: t.id },
+          data: {
+            lastActivityAt: new Date(Math.max(+t.lastActivityAt, decidedAt!)),
+          },
+        });
+      }
+    }
+    requests.push({
+      id,
+      repairTicketId: t.id,
+      jobOrderNumber: jo,
+      reason: spec.reason,
+      neededBy,
+      status: spec.outcome,
+      responseReason: spec.responseReason ?? null,
+      newPriority,
+      newDueAt,
+      decidedByUserId: decidedAt ? admin.id : null,
+      decidedByName: decidedAt ? admin.name : null,
+      decidedAt: decidedAt ? new Date(decidedAt) : null,
+      receivedAt: new Date(receivedAt),
+      payloadHash: payloadHash(body),
+    });
+  }
+  await prisma.expediteRequest.createMany({ data: requests });
+  await prisma.auditLog.createMany({ data: audits });
+  await prisma.delivery.createMany({ data: deliveries });
+  console.log(
+    `  Expedite requests: ${requests.length} (${requests.filter((r) => r.status === 'WAITING').length} waiting), ${deliveries.length} sent deliveries\n`,
+  );
+}

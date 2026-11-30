@@ -4,14 +4,12 @@ import {
   PrismaClient,
   RepairPriority,
   RepairStatus,
-  Vehicle,
-  VehicleStatus,
 } from '@prisma/client';
 import {
   CANCEL_REASONS,
   CHANGE_SUGGESTIONS,
-  DRIVERS,
   DUE_EARLIER_REASONS,
+  HOLD_NOTES,
   DUE_LATER_REASONS,
   NEW_ENTRY_SUGGESTIONS,
   PROBLEMS,
@@ -19,9 +17,24 @@ import {
   REMARKS,
   SEND_BACK_REMARKS,
   UNLOCK_REASONS,
-  VEHICLES,
 } from './catalog';
+import type { SeededDriver } from './drivers.seed';
+import {
+  busiestGarage,
+  crewSizes,
+  daysUntilNextVisit,
+  FleetTruck,
+  OPEN_ORDER,
+  OpenStatus,
+  pickInShop,
+  problemWeight,
+} from './fleet';
 import { SeededEntry } from './knowledge.seed';
+import {
+  type OpenedReferral,
+  type ReferralPlan,
+  workOrderNumber,
+} from './integrations.seed';
 import {
   computeDueAt,
   decimalHours,
@@ -29,7 +42,13 @@ import {
   type DueSettings,
 } from '../../src/modules/vrms/due-dates';
 import { SETTINGS_CATALOG } from '../../src/settings/catalog';
-import { CHIEF, seedActor, VRMS_ADMIN } from './shared-ids';
+import {
+  CHIEF,
+  MANIFEST_PEOPLE,
+  seedActor,
+  vrmsRole,
+  VRMS_ADMIN,
+} from './shared-ids';
 import {
   AuditEventData,
   costEvent,
@@ -38,6 +57,7 @@ import {
   garageEvent,
   knowledgeLinkEvent,
   mechanicsChangedEvent,
+  referralOpenedEvent,
   statusEvent,
   unlockEvent,
 } from '../../src/modules/vrms/audit-events';
@@ -51,21 +71,25 @@ import {
   duringShopHours,
   int,
   manilaDateKey,
+  manilaHour,
+  manilaYearAgo,
   peso,
   pick,
   quarter,
   random,
   shuffle,
+  subtractWorkHours,
   uuid,
   weighted,
 } from './random';
 
-// Plays out each truck's repair history in order, so tickets never overlap on one truck, odometers
-// only go up, and a ticket's status is wherever its own timeline has reached today. Every change
-// writes the audit row the API would write (spec 0010 shape), with the welinc-auth id, name and
-// role from shared-ids.ts. Due dates stay empty: feature 42 is their first writer.
-
-const HISTORY_MONTHS = 22;
+// Plays out each linked truck's repair history over the last 12 months (spec 0032), in order, so
+// tickets never overlap on one truck and odometers only go up and stay below today's VMMS
+// reading. Past tickets are all finished; the trucks in the shop today (AC-8) each have one open
+// ticket in AC-9's fixed status order, built back from that status. Every change writes the
+// audit row the API would write (spec 0010 shape), with the welinc-auth id, name and role from
+// shared-ids.ts, and due dates follow the spec 0030 rules. Trucks themselves are never written:
+// VMMS owns them, and the fleet sync would undo any change (AC-5a).
 const ADMIN = VRMS_ADMIN.email;
 const PRIORITY_RANK: Record<RepairPriority, number> = {
   LOW: 0,
@@ -74,15 +98,24 @@ const PRIORITY_RANK: Record<RepairPriority, number> = {
   CRITICAL: 3,
 };
 
-// Home garage of the mechanics who have a demo login; the rest are spread round robin
+// Spec 0032, AC-8b: home garage of the mechanics who have a demo login. They count in that
+// garage's crew; the other mechanics fill the remaining places in people.json id order
 const HOME_GARAGE: Record<string, string> = {
   'mech.juan@welinc.com': 'Sta. Rosa',
   'mech.pedro@welinc.com': 'Sta. Rosa',
-  'vrms.chief@welinc.com': 'Sta. Rosa',
   'mech.rommel@welinc.com': 'Marikina',
   'mech.isabel@welinc.com': 'Pulilan',
   'mech.carl@welinc.com': 'Pulilan',
 };
+
+// AC-8b and AC-19a: each garage's chief assigns, sends back and verifies its tickets, and sits
+// on no crew. A garage missing here falls back to vrms.chief
+const CHIEF_AT: Record<string, string> = {
+  'Sta. Rosa': 'vrms.chief@welinc.com',
+  Marikina: 'vrms.chief2@welinc.com',
+  Pulilan: 'vrms.chief3@welinc.com',
+};
+const chiefOf = (garage: string) => CHIEF_AT[garage] ?? CHIEF.email;
 
 type Crew = {
   id: string;
@@ -91,15 +124,40 @@ type Crew = {
   garage: string;
   demo: boolean;
   busyUntil: number;
-  /** Open tickets held today; a mechanic juggles a few, at most MAX_OPEN. */
-  openCount: number;
   /** Already working a truck: one In progress job at a time. */
   inProgress: boolean;
-  /** How much work this person draws, fixed per person, so some are busier than others. */
+  /** How much work this person draws: close to even, a couple carry a bit more. */
   activity: number;
 };
 
-const MAX_OPEN = 4;
+/**
+ * A ticket's timeline. History tickets play it forward from their open time and always finish;
+ * a ticket open today is built back from its status (AC-9), so the same day gives the same
+ * statuses whatever the minute.
+ */
+type Plan = {
+  status: RepairStatus;
+  createdAt: number;
+  /** The chief's assignment (move M1), null while Open. */
+  assignAt: number | null;
+  startAt: number | null;
+  /** Holds (M7), each ended by M8 at `until`; null while still On hold. */
+  holds: { at: number; until: number | null; note: string }[];
+  /** The first send for verification, when the chief sent it back (M6) at `returnAt`. */
+  firstFvAt: number | null;
+  returnAt: number | null;
+  fvAt: number | null;
+  costAt: number | null;
+  completeAt: number | null;
+  cancelAt: number | null;
+  cancelFrom: RepairStatus | null;
+};
+
+/** History examples the year must hold at least once (AC-9) and the bell needs (spec 0031). */
+type Example = 'hold' | 'sentBack' | 'cancel' | 'raise' | 'dueMove' | 'removal';
+/** The bell keeps 45 days, so these are made in the last 40. */
+const RECENT_DAYS = 40;
+const ANY_TIME: readonly Example[] = ['hold', 'cancel'];
 
 /** Spec 0030: the catalog defaults, so seeded dates follow the same rules as real ones. */
 const DUE_SETTINGS: DueSettings = {
@@ -143,29 +201,39 @@ export async function seedRepairs(
   prisma: PrismaClient,
   ctx: {
     now: number;
-    vehicles: Vehicle[];
-    drivers: Driver[];
+    vehicles: FleetTruck[];
+    drivers: SeededDriver[];
     entries: Map<string, SeededEntry>;
     categoryId: Map<string, string>;
+    /** AC-16: accepted referrals, each opening the truck's first ticket from its date. */
+    referrals: ReferralPlan[];
   },
-) {
+): Promise<Map<number, OpenedReferral>> {
+  const opened = new Map<number, OpenedReferral>();
   const { now, entries, categoryId } = ctx;
-  console.log(`Simulating ${HISTORY_MONTHS} months of repair history...`);
+  console.log(
+    `Simulating 12 months of repair history on ${ctx.vehicles.length} linked trucks...`,
+  );
 
   const garages = new Map(
-    (await prisma.garage.findMany()).map((g) => [g.name, g]),
+    (
+      await prisma.garage.findMany({
+        where: { isActive: true, deletedAt: null },
+        orderBy: { name: 'asc' },
+      })
+    ).map((g) => [g.name, g]),
   );
   // Spec 0030: the hours each due date is worked out from (the migration's starting hours)
   const categoryHours = new Map(
-    (await prisma.issueCategory.findMany()).map((c) => [
-      c.id,
-      { name: c.name, hours: decimalHours(c.fixHours) },
-    ]),
+    (await prisma.issueCategory.findMany({ orderBy: { name: 'asc' } })).map(
+      (c) => [c.id, { name: c.name, hours: decimalHours(c.fixHours) }],
+    ),
   );
   const entryHours = new Map(
     (
       await prisma.knowledgeEntry.findMany({
         select: { id: true, estimatedHours: true },
+        orderBy: { id: 'asc' },
       })
     ).map((e) => [e.id, decimalHours(e.estimatedHours)]),
   );
@@ -204,42 +272,90 @@ export async function seedRepairs(
     );
   };
 
-  // ── Crews ────────────────────────────────────────────────────────────────
-  const inHouse = await prisma.mechanic.findMany({
-    where: { isActive: true },
-    orderBy: { name: 'asc' },
-  });
+  // ── Crews (AC-8b) ────────────────────────────────────────────────────────
+  // The active people.json people with the VRMS Mechanic role, in people.json id order (the
+  // state accounts get no work, chiefs sit on no crew)
+  const mechanicRows = new Map(
+    (
+      await prisma.mechanic.findMany({
+        where: { isActive: true },
+        orderBy: { authUserId: 'asc' },
+      })
+    ).map((m) => [m.authUserId, m]),
+  );
+  const mechanics = MANIFEST_PEOPLE.filter(
+    (p) =>
+      vrmsRole(p) === 'MECHANIC' && p.state === 'active' && p.group !== 'state',
+  )
+    .map((p) => mechanicRows.get(p.id))
+    .filter((m): m is NonNullable<typeof m> => !!m);
   const garageNames = [...garages.keys()];
-  let roundRobin = 0;
-  const crews: Crew[] = inHouse.map((m) => {
-    const email = m.email;
+  const truckGarages = [...new Set(ctx.vehicles.map((t) => t.garage))].sort();
+  const homeOf = (email: string | null) => {
     const home = email ? HOME_GARAGE[email] : undefined;
-    return {
+    return home && truckGarages.includes(home) ? home : undefined;
+  };
+  for (const [email, home] of Object.entries(HOME_GARAGE)) {
+    if (!truckGarages.includes(home)) {
+      console.log(
+        `  Warning: ${email}'s home garage ${home} has no linked trucks, so they fill places like the others`,
+      );
+    }
+  }
+  const demoAt = new Map<string, number>();
+  for (const m of mechanics) {
+    const home = homeOf(m.email);
+    if (home) demoAt.set(home, (demoAt.get(home) ?? 0) + 1);
+  }
+  const places = crewSizes(ctx.vehicles, mechanics.length, demoAt);
+  const crews: Crew[] = [];
+  const member = (
+    m: (typeof mechanics)[number],
+    garage: string,
+    demo: boolean,
+  ) =>
+    crews.push({
       id: m.id,
       name: m.name,
-      email,
-      garage: home ?? garageNames[roundRobin++ % garageNames.length],
-      demo: !!home,
+      email: m.email,
+      garage,
+      demo,
       busyUntil: 0,
-      openCount: 0,
       inProgress: false,
-      // A few regulars carry most of the floor; the demo logins always have live work
-      activity: home
-        ? 3
-        : weighted([0.15, 1, 2.5], (w) =>
-            w === 0.15 ? 45 : w === 1 ? 40 : 15,
-          ),
-    };
-  });
+      activity: chance(0.2) ? between(1.3, 1.6) : between(0.85, 1.15),
+    });
+  for (const m of mechanics) {
+    const home = homeOf(m.email);
+    if (home) member(m, home, true);
+  }
+  const rest = mechanics.filter((m) => !homeOf(m.email));
+  for (const g of truckGarages) {
+    while (
+      rest.length &&
+      crews.filter((c) => c.garage === g).length < (places.get(g) ?? 0)
+    )
+      member(rest.shift()!, g, false);
+  }
+  const crewGarages = truckGarages.filter((g) =>
+    crews.some((c) => c.garage === g),
+  );
+  console.log(
+    `  Crews: ${crewGarages.map((g) => `${g} ${crews.filter((c) => c.garage === g).length}`).join(', ')}`,
+  );
 
-  // Each truck has a regular driver from its garage
-  const driverByName = new Map(ctx.drivers.map((d) => [d.name, d]));
-  const driversAt = (garage: string, at: number) =>
-    DRIVERS.filter(
-      (d) =>
-        d.garage === garage &&
-        (!d.leftMonthsAgo || at < now - d.leftMonthsAgo * 30 * DAY),
-    ).map((d) => driverByName.get(d.name)!);
+  // Each truck has a regular driver from its garage. people.json has no garage, so the drivers are
+  // spread over the garages that hold trucks, in id order (the same on every reseed)
+  const driverGarage = new Map(
+    ctx.drivers.map((d, i) => [
+      d.driver.id,
+      truckGarages[i % truckGarages.length],
+    ]),
+  );
+  const allDrivers = ctx.drivers.map((d) => d.driver);
+  const driversAt = (garage: string): Driver[] => {
+    const here = allDrivers.filter((d) => driverGarage.get(d.id) === garage);
+    return here.length ? here : allDrivers;
+  };
 
   const rows: Rows = {
     tickets: [],
@@ -251,12 +367,6 @@ export async function seedRepairs(
   };
   const issueMeta: IssueMeta[] = [];
   const repairNumbers = new Set<string>();
-  const vehicleUpdates: {
-    id: string;
-    odometer: number;
-    status: VehicleStatus;
-    retiredAt: number | null;
-  }[] = [];
   const counts = Object.fromEntries(
     Object.values(RepairStatus).map((s) => [s, 0]),
   ) as Record<RepairStatus, number>;
@@ -339,94 +449,293 @@ export async function seedRepairs(
     };
   };
 
-  /** Spec 0019: the Chief takes one mechanic off the job (the Admin, when it is the Chief). */
+  /** Spec 0019: the garage's Chief takes one mechanic off the job. */
   const removeMechanic = (
     ticketId: string,
-    off: { name: string; email: string | null },
+    off: { name: string },
     at: number,
+    garage: string,
   ): Edit => {
-    const by = off.email === CHIEF.email ? ADMIN : CHIEF.email;
+    const by = chiefOf(garage);
     audit(ticketId, at, by, mechanicsChangedEvent('removed', [off.name]));
     return { at, email: by };
   };
 
-  const historyStart = now - HISTORY_MONTHS * 30 * DAY;
+  const windowStart = manilaYearAgo(now);
+  const today = windowStart + Math.floor((now - windowStart) / DAY) * DAY;
+  const midnight = (t: number) => t - manilaHour(t) * HOUR;
+  const busiest = busiestGarage(ctx.vehicles);
+  const workDays = ((today - windowStart) / DAY) * (6 / 7);
 
-  for (const vehicle of ctx.vehicles) {
-    const spec = VEHICLES.find((v) => v.plateNumber === vehicle.plateNumber)!;
-    const retiredAt = spec.retiredMonthsAgo
-      ? now - spec.retiredMonthsAgo * 30 * DAY
-      : null;
-    const end = retiredAt ? retiredAt - 20 * DAY : now;
-    // Older, high mileage trucks come in more often
-    const wear = spec.startKm > 90_000 ? 0.75 : spec.startKm < 30_000 ? 1.3 : 1;
-    const regular = pick(driversAt(spec.garage, historyStart));
+  // Waits in working hours for a free bay and mechanic, by priority
+  const QUEUE: Record<RepairPriority, [number, number]> = {
+    CRITICAL: [0.25, 2],
+    HIGH: [1, 10],
+    MEDIUM: [3, 20],
+    LOW: [6, 36],
+  };
+  const blankPlan = (createdAt: number): Plan => ({
+    status: RepairStatus.OPEN,
+    createdAt,
+    assignAt: null,
+    startAt: null,
+    holds: [],
+    firstFvAt: null,
+    returnAt: null,
+    fvAt: null,
+    costAt: null,
+    completeAt: null,
+    cancelAt: null,
+    cancelFrom: null,
+  });
+  /** The chief assigns within the hour, never after `before`. */
+  const assignAfter = (createdAt: number, before = Infinity) =>
+    Math.min(
+      addWorkHours(createdAt, between(0.1, 1)),
+      createdAt + (before - createdAt) / 2,
+    );
+  /** A moment between two times, kept a little away from both ends. */
+  const inside = (from: number, to: number, share: number) =>
+    from + Math.max(0, to - from) * share;
 
-    let t = historyStart + between(0, 25) * DAY;
-    let km = spec.startKm;
-    let lastClosedKm = spec.startKm;
-    let open = false;
-    let freeSince = t; // when the truck last left the shop
+  /**
+   * AC-9: an open ticket built back from its status, in working shop hours before now (9 working
+   * hours make a working day): its open time and every move the table names.
+   */
+  const openPlan = (status: OpenStatus): Plan => {
+    const ago = (hours: number) => subtractWorkHours(now, hours);
+    if (status === 'OPEN') {
+      return blankPlan(ago(between(0.25, 4)));
+    }
+    if (status === 'ASSIGNED') {
+      const createdAt = ago(between(0.5, 9));
+      return {
+        ...blankPlan(createdAt),
+        status: RepairStatus.ASSIGNED,
+        assignAt: assignAfter(createdAt, now),
+      };
+    }
+    if (status === 'IN_PROGRESS') {
+      const createdAt = ago(between(9, 27));
+      const assignAt = assignAfter(createdAt, now);
+      return {
+        ...blankPlan(createdAt),
+        status: RepairStatus.IN_PROGRESS,
+        assignAt,
+        startAt: Math.min(
+          addWorkHours(assignAt, between(0.25, 3)),
+          inside(assignAt, now, 0.4),
+        ),
+      };
+    }
+    if (status === 'ON_HOLD') {
+      const back = between(27, 72);
+      const createdAt = ago(back);
+      const holdAt = ago(between(9, Math.min(36, back - 4)));
+      const assignAt = assignAfter(createdAt, holdAt);
+      return {
+        ...blankPlan(createdAt),
+        status: RepairStatus.ON_HOLD,
+        assignAt,
+        startAt: Math.min(
+          addWorkHours(assignAt, between(0.25, 4)),
+          inside(assignAt, holdAt, 0.4),
+        ),
+        holds: [{ at: holdAt, until: null, note: pick(HOLD_NOTES) }],
+      };
+    }
+    // FOR_VERIFICATION: worked, then sent within the last working day
+    const createdAt = ago(between(18, 45));
+    const fvAt = ago(between(0.25, 9));
+    const assignAt = assignAfter(createdAt, fvAt);
+    return {
+      ...blankPlan(createdAt),
+      status: RepairStatus.FOR_VERIFICATION,
+      assignAt,
+      startAt: Math.min(
+        addWorkHours(assignAt, between(0.25, 4)),
+        inside(assignAt, fvAt, 0.3),
+      ),
+      fvAt,
+    };
+  };
+
+  /** A past ticket played forward from its open time: it always ends Closed or Cancelled. */
+  const forwardPlan = (
+    createdAt: number,
+    priority: RepairPriority,
+    workHours: number,
+    want: (e: Example) => boolean,
+  ): Plan => {
+    const assignAt = assignAfter(createdAt);
+    const startAt = addWorkHours(assignAt, between(...QUEUE[priority]));
+    const cancels = want('cancel') || chance(0.05);
+    if (cancels) {
+      const fromProgress = chance(0.3);
+      return {
+        ...blankPlan(createdAt),
+        status: RepairStatus.CANCELLED,
+        assignAt,
+        startAt: fromProgress ? startAt : null,
+        cancelAt: addWorkHours(
+          fromProgress ? startAt : assignAt,
+          between(0.5, 12),
+        ),
+        cancelFrom: fromProgress
+          ? RepairStatus.IN_PROGRESS
+          : RepairStatus.ASSIGNED,
+      };
+    }
+    // Waiting for parts: often filed as a hold (M7, then M8), rarely two
+    const partsWait = chance(0.3) ? between(1, 5) * DAY : 0;
+    const held =
+      want('hold') || (partsWait > 0 && chance(0.35)) || chance(0.03);
+    const holds: Plan['holds'] = [];
+    let t = startAt;
+    if (held) {
+      const count = chance(0.12) ? 2 : 1;
+      const wait = partsWait || between(1, 3) * DAY;
+      for (let i = 0; i < count; i++) {
+        const at = addWorkHours(t, between(0.5, Math.max(0.75, workHours / 2)));
+        const until = addWorkHours(at + wait / count, 0.25);
+        holds.push({ at, until, note: pick(HOLD_NOTES) });
+        t = until;
+      }
+    }
+    const firstFvAt = addWorkHours(
+      t + (held ? 0 : partsWait),
+      held ? workHours * 0.6 : workHours,
+    );
+    // Now and then the Chief's check sends the job back (move M6) and the crew sends it again
+    const sentBack = want('sentBack') || chance(0.07);
+    const returnAt = sentBack ? addWorkHours(firstFvAt, between(0.5, 6)) : null;
+    const fvAt = returnAt ? addWorkHours(returnAt, between(1, 6)) : firstFvAt;
+    const costAt = addWorkHours(fvAt, between(0.5, 8));
+    return {
+      ...blankPlan(createdAt),
+      status: RepairStatus.CLOSED,
+      assignAt,
+      startAt,
+      holds,
+      firstFvAt: returnAt ? firstFvAt : null,
+      returnAt,
+      fvAt,
+      costAt,
+      completeAt: addWorkHours(costAt, between(0.5, 12)),
+    };
+  };
+
+  // AC-8: the trucks in the shop today, in pick order, each with its open status (AC-9)
+  const inShop = pickInShop(ctx.vehicles, busiest);
+  const openPlans = new Map(
+    inShop.map((t, i) => [
+      t.vehicle.id,
+      openPlan(OPEN_ORDER[i % OPEN_ORDER.length]),
+    ]),
+  );
+  const owed = new Set<Example>([
+    'hold',
+    'sentBack',
+    'cancel',
+    'raise',
+    'dueMove',
+    'removal',
+  ]);
+
+  for (const truck of ctx.vehicles) {
+    const { vehicle } = truck;
+    const open = openPlans.get(vehicle.id);
+    // AC-5a and AC-8a: the history ends at today's VMMS odometer, so it starts that many working
+    // days back; a low kilometre truck drives less a day, so it never starts below 0
+    const todayKm = vehicle.odometer;
+    const kmPerDay = Math.min(
+      truck.kmPerDay,
+      Math.floor(todayKm / Math.max(1, workDays)),
+    );
+    // Counted from Manila midnight today, so two runs on one day give the same kilometres (AC-7)
+    const startKm = Math.max(0, todayKm - Math.round(kmPerDay * workDays));
+    // Always below today's reading: the truck kept driving after each visit
+    const capAt = (at: number) =>
+      Math.max(
+        startKm,
+        todayKm -
+          1 -
+          Math.round(kmPerDay * (Math.max(0, today - at) / DAY) * 0.5),
+      );
+    let km = startKm;
+    const drive = (to: number, days: number) => {
+      const next =
+        km + Math.round(kmPerDay * days * (6 / 7) * between(0.85, 1.15));
+      km = Math.max(km, Math.min(next, capAt(to)));
+    };
+    const regular = pick(driversAt(truck.garage)) as Driver | undefined;
+    // Every past ticket finishes before this: today, or the day its open ticket opened
+    const limit = open ? midnight(open.createdAt) : today;
+
+    // AC-6: the year starts partway through a truck's gap between visits, so its first visit lands
+    // in the window's first weeks; nothing is dated before the window
+    let t =
+      windowStart -
+      between(0.2, 0.9) * daysUntilNextVisit(truck, busiest, windowStart) * DAY;
+    let freeSince = windowStart; // when the truck last left the shop
 
     for (;;) {
-      const gapDays = around(8, 55) * wear;
+      const gapDays = daysUntilNextVisit(truck, busiest, t);
       t += gapDays * DAY;
-      if (t >= end) break;
-      km += Math.round(spec.kmPerDay * gapDays * (6 / 7) * between(0.85, 1.15));
-
-      const result = buildTicket({
-        vehicle,
-        spec,
-        createdAt: duringShopHours(t),
+      if (t >= limit) break;
+      if (t < windowStart) continue;
+      const createdAt = duringShopHours(t);
+      if (createdAt >= limit) break;
+      drive(createdAt, gapDays);
+      const referral = ctx.referrals.find(
+        (r) =>
+          r.vehicleId === vehicle.id &&
+          !opened.has(r.spec.n) &&
+          r.at <= createdAt,
+      );
+      const closedAt = buildTicket({
+        truck,
+        createdAt,
         km,
         regular,
+        limit,
+        referral,
       });
-      if (!result) continue;
-      if (result.status === RepairStatus.CLOSED) lastClosedKm = km;
-      if (!result.closedAt) {
-        open = true;
-        break;
-      }
-      t = result.closedAt;
-      freeSince = t;
+      if (closedAt == null) break;
+      t = closedAt;
+      freeSince = closedAt;
     }
 
-    // About half of the working fleet is in the shop today, so the open queue looks like a busy day
-    if (!open && !retiredAt && chance(0.55)) {
-      const createdAt = duringShopHours(
-        Math.max(freeSince + DAY, now - between(0.05, 2) * DAY),
-      );
-      if (createdAt > freeSince && createdAt < now - HOUR) {
-        km += Math.max(
-          0,
-          Math.round(
-            spec.kmPerDay * ((createdAt - freeSince) / DAY) * (6 / 7) -
-              (km - lastClosedKm),
-          ),
-        );
-        const result = buildTicket({ vehicle, spec, createdAt, km, regular });
-        if (result?.status === RepairStatus.CLOSED) lastClosedKm = km;
-        open = !!result && !result.closedAt;
-      }
+    if (open) {
+      drive(open.createdAt, (open.createdAt - freeSince) / DAY);
+      buildTicket({ truck, createdAt: open.createdAt, km, regular, open });
     }
-
-    vehicleUpdates.push({
-      id: vehicle.id,
-      odometer: lastClosedKm,
-      status: open ? VehicleStatus.UNDER_REPAIR : VehicleStatus.AVAILABLE,
-      retiredAt,
-    });
   }
 
+  /**
+   * Builds one ticket and its rows. A past ticket that would not finish before `limit` is not
+   * built (null); an open one follows `open`, its plan built back from its status.
+   */
   function buildTicket(args: {
-    vehicle: Vehicle;
-    spec: (typeof VEHICLES)[number];
+    truck: FleetTruck;
     createdAt: number;
     km: number;
-    regular: Driver;
-  }) {
-    const { vehicle, spec, createdAt, km } = args;
-    const daysAgo = (now - createdAt) / DAY;
+    regular: Driver | undefined;
+    limit?: number;
+    open?: Plan;
+    referral?: ReferralPlan;
+  }): number | null {
+    const { truck, createdAt, km } = args;
+    const { vehicle } = truck;
+    // Counted from Manila midnight today, so the same day gives the same problems (AC-7)
+    const daysAgo = (today - createdAt) / DAY;
+    const recent = !args.open && createdAt >= today - RECENT_DAYS * DAY;
+    const want = (e: Example) =>
+      owed.has(e) &&
+      (recent || (ANY_TIME.includes(e) && daysAgo < 120)) &&
+      // A forced cancel waits until nothing else is owed, since a cancelled job has no hold,
+      // send back or edits to show
+      (e !== 'cancel' || owed.size === 1);
 
     // ── What is wrong ──
     const possible = PROBLEMS.filter(
@@ -438,9 +747,16 @@ export async function seedRepairs(
     const issueCount = weighted([1, 2, 3], (n) =>
       n === 1 ? 78 : n === 2 ? 18 : 4,
     );
-    const problems: Problem[] = [];
-    while (problems.length < issueCount) {
-      const p = weighted(possible, (x) => x.weight);
+    // A referral's ticket carries the problems VMMS found (AC-16)
+    const problems: Problem[] = args.referral
+      ? args.referral.spec.problems.map((key) =>
+          PROBLEMS.find((p) => p.key === key)!,
+        )
+      : [];
+    while (!args.referral && problems.length < issueCount) {
+      const p = weighted(possible, (x) =>
+        problemWeight(x, truck.size, createdAt),
+      );
       if (!problems.includes(p)) problems.push(p);
     }
     const priority = problems.reduce<RepairPriority>(
@@ -450,119 +766,79 @@ export async function seedRepairs(
     );
 
     // ── Where and who ──
-    const garageName = chance(0.9)
-      ? spec.garage
-      : pick(garageNames.filter((g) => g !== spec.garage));
+    // A truck in the shop today is at its own garage; a past one now and then at another
+    const others = crewGarages.filter((g) => g !== truck.garage);
+    const garageName =
+      args.open || chance(0.92) || !others.length ? truck.garage : pick(others);
     const garage = garages.get(garageName)!;
-    const pool = driversAt(spec.garage, createdAt);
-    const driver =
-      pool.includes(args.regular) && chance(0.75) ? args.regular : pick(pool);
+    const chief = chiefOf(garageName);
+    const pool = driversAt(truck.garage);
+    // A ticket from a referral has no driver: VMMS sent the truck, no driver brought it in
+    const driver: Driver | undefined = args.referral
+      ? undefined
+      : args.regular && pool.includes(args.regular) && chance(0.75)
+        ? args.regular
+        : pick(pool);
 
-    // ── Timeline (computed first, so the status is wherever it has reached today) ──
+    // ── Timeline ──
     const issueHours = problems.map((p) =>
       quarter(around(p.laborHours[0], p.laborHours[1])),
     );
+    const totalHours = issueHours.reduce((a, b) => a + b, 0);
+    const atGarage = crews.filter((c) => c.garage === garageName);
     const crewSize =
-      issueHours.reduce((a, b) => a + b, 0) > 4 && chance(0.45) ? 2 : 1;
-    const workHours =
-      issueHours.reduce((a, b) => a + b, 0) / (crewSize === 2 ? 1.6 : 1);
-    // Waits in working hours: for a free bay and mechanic, for parts, for the admin to encode and verify
-    const QUEUE: Record<RepairPriority, [number, number]> = {
-      CRITICAL: [0.25, 2],
-      HIGH: [1, 10],
-      MEDIUM: [3, 20],
-      LOW: [6, 36],
-    };
-    const startAt = addWorkHours(createdAt, between(...QUEUE[priority]));
-    const partsWait = chance(0.3) ? between(1, 5) * DAY : 0;
-    const firstFvAt = addWorkHours(startAt + partsWait, workHours);
-    // Now and then the Chief's check sends the job back (move M6) and the crew sends it again
-    const sentBack = chance(0.07);
-    const returnAt = sentBack
-      ? addWorkHours(firstFvAt, between(0.5, 6))
-      : firstFvAt;
-    const fvAt = sentBack ? addWorkHours(returnAt, between(1, 6)) : firstFvAt;
-    const costAt = addWorkHours(fvAt, between(0.5, 8));
-    const completeAt = addWorkHours(costAt, between(0.5, 12));
-
-    const cancels = !sentBack && chance(0.05);
-    const cancelFromProgress = cancels && chance(0.3);
-    const cancelAt = cancels
-      ? addWorkHours(cancelFromProgress ? startAt : createdAt, between(0.5, 12))
-      : Infinity;
-
-    let status: RepairStatus;
-    if (cancels && cancelAt <= now) status = RepairStatus.CANCELLED;
-    else if (cancels)
-      status =
-        cancelFromProgress && now >= startAt
-          ? RepairStatus.IN_PROGRESS
-          : RepairStatus.ASSIGNED;
-    else if (now < startAt) status = RepairStatus.ASSIGNED;
-    else if (now < firstFvAt) status = RepairStatus.IN_PROGRESS;
-    else if (now < returnAt) status = RepairStatus.FOR_VERIFICATION;
-    // Sent back and being worked on again
-    else if (now < fvAt) status = RepairStatus.IN_PROGRESS;
-    else if (now < completeAt) status = RepairStatus.FOR_VERIFICATION;
-    else status = RepairStatus.CLOSED;
-
+      atGarage.length >= 2 &&
+      ((want('removal') && !args.open) || (totalHours > 4 && chance(0.45)))
+        ? 2
+        : 1;
+    const workHours = totalHours / (crewSize === 2 ? 1.6 : 1);
+    const plan = args.open ?? forwardPlan(createdAt, priority, workHours, want);
+    const { status } = plan;
     const isOpen =
       status !== RepairStatus.CLOSED && status !== RepairStatus.CANCELLED;
-    const closedAt =
-      status === RepairStatus.CLOSED
-        ? completeAt
-        : status === RepairStatus.CANCELLED
-          ? cancelAt
-          : null;
-    const reachedProgress =
-      status === RepairStatus.CANCELLED
-        ? cancelFromProgress
-        : status !== RepairStatus.ASSIGNED;
-    const reachedVerification =
-      status === RepairStatus.FOR_VERIFICATION ||
-      status === RepairStatus.CLOSED;
-    // The latest move to For verification that has happened: the first one while it still waits
-    const fvDoneAt = sentBack && now < fvAt ? firstFvAt : fvAt;
-    const returned = sentBack && now >= returnAt;
-    const costsIn =
-      status === RepairStatus.CLOSED ||
-      (status === RepairStatus.FOR_VERIFICATION && costAt <= now);
+    const closedAt = plan.completeAt ?? plan.cancelAt;
+    if (!args.open && (closedAt == null || closedAt >= args.limit!)) {
+      return null;
+    }
+    const startAt = plan.startAt;
+    const reachedProgress = startAt != null;
+    const reachedVerification = plan.fvAt != null;
+    const fvDoneAt = plan.fvAt ?? Infinity;
+    const returned = plan.returnAt != null;
+    const costsIn = plan.costAt != null;
+    // While still working, the checklist has got this far (On hold: up to the hold)
+    const workedUntil = plan.holds.find((h) => h.until == null)?.at ?? now;
 
     // ── Crew ──
-    // Today's open work: a mechanic juggles up to MAX_OPEN jobs but works one truck at a time,
-    // and busier people draw more of it. Past work: whoever was free at the garage.
+    // Today's open work goes to the garage's demo logins first, by email, so they have live
+    // work (AC-8b); one In progress truck at a time. Past work: whoever was free, close to even
     const working = status === RepairStatus.IN_PROGRESS;
-    const atGarage = crews.filter((c) => c.garage === garageName);
-    const canTake = (c: Crew) =>
-      c.openCount < MAX_OPEN && !(working && c.inProgress);
-    const free = isOpen
-      ? atGarage.filter(canTake)
-      : atGarage.filter((c) => c.busyUntil <= createdAt);
-    const candidates = free.length >= crewSize ? free : atGarage;
-    // Every demo login (the Chief included) gets at least two live jobs
-    const demoWanting = isOpen
-      ? candidates.filter((c) => c.demo && c.openCount < 2 && canTake(c))
-      : [];
-    const lead = demoWanting.length
-      ? pick(demoWanting)
-      : weighted(candidates, (c) => (isOpen ? c.activity : c.demo ? 5 : 1));
-    const crew: Crew[] = [lead];
-    if (crewSize === 2) {
-      const second = candidates.filter((c) => c !== lead);
-      if (second.length)
-        crew.push(
-          weighted(second, (c) => (isOpen ? c.activity : c.demo ? 3 : 1)),
-        );
-    }
-    for (const c of crew) {
-      if (isOpen) {
-        c.openCount += 1;
-        if (working) c.inProgress = true;
-      } else {
-        c.busyUntil = closedAt!;
+    const crew: Crew[] = [];
+    if (plan.assignAt != null && atGarage.length) {
+      const canTake = (c: Crew) => !(working && c.inProgress);
+      const candidates = isOpen
+        ? atGarage.filter(canTake)
+        : atGarage.filter((c) => c.busyUntil <= createdAt);
+      const from = candidates.length >= crewSize ? candidates : atGarage;
+      const demos = isOpen
+        ? from
+            .filter((c) => c.demo)
+            .sort((a, b) => (a.email ?? '').localeCompare(b.email ?? ''))
+        : [];
+      while (crew.length < Math.min(crewSize, from.length)) {
+        const left = from.filter((c) => !crew.includes(c));
+        const demo = demos.find((c) => !crew.includes(c));
+        crew.push(demo ?? weighted(left, (c) => c.activity));
+      }
+      for (const c of crew) {
+        if (isOpen) {
+          if (working) c.inProgress = true;
+        } else {
+          c.busyUntil = closedAt!;
+        }
       }
     }
-    const worker = crew[0].email ?? ADMIN;
+    const worker = crew[0]?.email ?? chief;
 
     // ── Ticket ──
     const ticketId = uuid();
@@ -581,17 +857,49 @@ export async function seedRepairs(
     const cancellationReason =
       status === RepairStatus.CANCELLED ? pick(CANCEL_REASONS) : null;
     const remarks = reachedVerification && chance(0.3) ? pick(REMARKS) : null;
-    const sendBackRemark = sentBack ? pick(SEND_BACK_REMARKS) : null;
+    const sendBackRemark = returned ? pick(SEND_BACK_REMARKS) : null;
 
     audit(ticketId, createdAt, ADMIN, createdEvent());
     let lastChange = createdAt;
+    if (args.referral) {
+      // Received from VMMS a little before; the Admin opened this ticket from it (spec 0029, AC-8)
+      const receivedAt = subtractWorkHours(createdAt, between(0.5, 5));
+      const wo = workOrderNumber(args.referral.spec, receivedAt);
+      audit(ticketId, createdAt + 1, ADMIN, referralOpenedEvent(wo));
+      lastChange = createdAt + 1;
+      opened.set(args.referral.spec.n, {
+        ticketId,
+        repairNumber,
+        receivedAt,
+        createdAt,
+        odometer: km,
+        workOrderNumber: wo,
+      });
+    }
 
     // Logged at the wrong garage now and then, moved within the hour
-    if (chance(0.02)) {
+    if (!args.open && chance(0.02) && garageNames.length > 1) {
       const from = pick(garageNames.filter((g) => g !== garageName));
       const at = createdAt + between(10, 50) * 60_000;
-      audit(ticketId, at, ADMIN, garageEvent(from, garageName));
-      lastChange = at;
+      if (plan.assignAt == null || at < plan.assignAt) {
+        audit(ticketId, at, ADMIN, garageEvent(from, garageName));
+        lastChange = at;
+      }
+    }
+
+    // The garage's chief assigns the crew (move M1, one row as the API writes it)
+    if (plan.assignAt != null && crew.length) {
+      audit(
+        ticketId,
+        plan.assignAt,
+        chief,
+        mechanicsChangedEvent(
+          'added',
+          crew.map((c) => c.name),
+          { from: RepairStatus.OPEN, to: RepairStatus.ASSIGNED },
+        ),
+      );
+      lastChange = plan.assignAt;
     }
 
     if (reachedProgress) {
@@ -602,6 +910,26 @@ export async function seedRepairs(
         statusEvent(RepairStatus.ASSIGNED, RepairStatus.IN_PROGRESS),
       );
       lastChange = startAt;
+    }
+
+    // Holds (M7) with their note, each ended by M8 unless it is still on
+    for (const hold of plan.holds) {
+      audit(
+        ticketId,
+        hold.at,
+        worker,
+        statusEvent(RepairStatus.IN_PROGRESS, RepairStatus.ON_HOLD, hold.note),
+      );
+      lastChange = hold.at;
+      if (hold.until != null) {
+        audit(
+          ticketId,
+          hold.until,
+          worker,
+          statusEvent(RepairStatus.ON_HOLD, RepairStatus.IN_PROGRESS),
+        );
+        lastChange = hold.until;
+      }
     }
 
     // ── Issues ──
@@ -647,7 +975,7 @@ export async function seedRepairs(
       const linkedWhileOpen =
         linked &&
         (closedAt == null || linkAt! < closedAt) &&
-        linkAt! < (reachedVerification ? fvDoneAt : Infinity);
+        linkAt! < fvDoneAt;
       const linkedBeforeVerification = linked && linkAt! < fvDoneAt;
 
       const rootCause = pick(problem.rootCauses);
@@ -661,20 +989,11 @@ export async function seedRepairs(
           ? followed
             ? total
             : Math.max(0, total - int(1, 2))
-          : status === RepairStatus.IN_PROGRESS
-            ? Math.floor(
-                total *
-                  Math.min(
-                    1,
-                    Math.max(
-                      0,
-                      (now - startAt) / Math.max(HOUR, fvAt - startAt),
-                    ),
-                  ),
-              )
+          : reachedProgress && status !== RepairStatus.CANCELLED
+            ? Math.floor(total * between(0.2, 0.8))
             : 0;
-        const from = Math.max(startAt, linkAt!);
-        const to = reachedVerification ? fvDoneAt : Math.min(now, fvAt);
+        const from = Math.max(startAt ?? createdAt, linkAt!);
+        const to = reachedVerification ? fvDoneAt : workedUntil;
         entry!.steps.forEach((text, i) => {
           const checked = i < doneCount;
           rows.steps.push({
@@ -748,21 +1067,21 @@ export async function seedRepairs(
     if (returned) {
       audit(
         ticketId,
-        firstFvAt,
+        plan.firstFvAt!,
         worker,
         statusEvent(RepairStatus.IN_PROGRESS, RepairStatus.FOR_VERIFICATION),
       );
       audit(
         ticketId,
-        returnAt,
-        CHIEF.email,
+        plan.returnAt!,
+        chief,
         statusEvent(
           RepairStatus.FOR_VERIFICATION,
           RepairStatus.IN_PROGRESS,
           sendBackRemark,
         ),
       );
-      lastChange = returnAt;
+      lastChange = plan.returnAt!;
     }
 
     if (reachedVerification) {
@@ -785,6 +1104,7 @@ export async function seedRepairs(
     let isLumpSum = false;
     let ticketParts: Prisma.RepairPartCreateManyInput[] = [];
     if (costsIn) {
+      const costAt = plan.costAt!;
       const lines = problems.flatMap((p) =>
         p.parts
           .filter((part) => chance(part.p ?? 1))
@@ -809,7 +1129,6 @@ export async function seedRepairs(
           subtotal: unitCost,
         });
       }
-      const labourHours = issueHours.reduce((a, b) => a + b, 0);
       isLumpSum = chance(0.05);
       partsCost = isLumpSum
         ? peso(
@@ -817,7 +1136,7 @@ export async function seedRepairs(
             50,
           )
         : lines.reduce((s, l) => s + l.subtotal, 0);
-      laborCost = peso(labourHours * between(380, 460), 50);
+      laborCost = peso(totalHours * between(380, 460), 50);
       ticketParts = isLumpSum
         ? []
         : lines.map((l, i) => ({
@@ -843,37 +1162,38 @@ export async function seedRepairs(
       lastChange = costAt;
     }
 
+    // The garage's chief verifies and closes (M5)
     if (status === RepairStatus.CLOSED) {
       audit(
         ticketId,
-        completeAt,
-        ADMIN,
+        plan.completeAt!,
+        chief,
         statusEvent(RepairStatus.FOR_VERIFICATION, RepairStatus.CLOSED),
       );
-      lastChange = completeAt;
+      lastChange = plan.completeAt!;
     }
     if (status === RepairStatus.CANCELLED) {
       audit(
         ticketId,
-        cancelAt,
+        plan.cancelAt!,
         ADMIN,
         statusEvent(
-          cancelFromProgress ? RepairStatus.IN_PROGRESS : RepairStatus.ASSIGNED,
+          plan.cancelFrom!,
           RepairStatus.CANCELLED,
           cancellationReason,
         ),
       );
-      lastChange = cancelAt;
+      lastChange = plan.cancelAt!;
     }
 
     // A late invoice: unlocked, costs corrected, locked again by the save
     let unlockReason: string | null = null;
-    const unlockAt = completeAt + between(1, 5) * DAY;
+    const unlockAt = (plan.completeAt ?? Infinity) + between(1, 5) * DAY;
     if (
       status === RepairStatus.CLOSED &&
       partsCost != null &&
       laborCost != null &&
-      unlockAt < now &&
+      unlockAt < today &&
       chance(0.03)
     ) {
       unlockReason = pick(UNLOCK_REASONS);
@@ -910,20 +1230,26 @@ export async function seedRepairs(
     }
     rows.parts.push(...ticketParts);
 
-    // ── Edits before work starts: a raised priority, a date moved by hand, or one of two
-    // mechanics taken off the job ──
+    // ── Edits after the assignment and before work starts: a raised priority, a date moved by
+    // hand, or one of two mechanics taken off the job ──
     let finalPriority = priority;
     const due = dueResult(ticketId, priority, createdAt);
     let dueAt = due.dueAt;
     let dueAtSource: DueSource = due.source;
     let edited: Edit | null = null;
-    const editUntil = Math.min(startAt, closedAt ?? Infinity, now);
+    const editFrom = plan.assignAt ?? createdAt;
+    const editUntil = Math.min(startAt ?? Infinity, closedAt ?? Infinity, now);
     const editAt =
-      editUntil - createdAt > HOUR
-        ? createdAt + between(0.2, 0.8) * (editUntil - createdAt)
+      editUntil - editFrom > HOUR
+        ? editFrom + between(0.2, 0.8) * (editUntil - editFrom)
         : null;
     const editKind = editAt == null ? 1 : random();
-    if (editAt != null && editKind < 0.05 && priority !== 'CRITICAL') {
+    const made = new Set<Example>();
+    const raise =
+      editAt != null &&
+      priority !== 'CRITICAL' &&
+      (want('raise') || editKind < 0.05);
+    if (raise) {
       const raised = raisePriority(
         ticketId,
         priority,
@@ -935,48 +1261,62 @@ export async function seedRepairs(
       dueAt = raised.dueAt;
       dueAtSource = raised.dueAtSource;
       edited = raised.edit;
-    } else if (editAt != null && editKind < 0.09) {
+      made.add('raise');
+    } else if (
+      editAt != null &&
+      ((want('dueMove') && !want('raise')) ||
+        (editKind >= 0.05 && editKind < 0.09))
+    ) {
       const moved = moveDueByHand(ticketId, due.dueAt, editAt);
       dueAt = moved.dueAt;
       dueAtSource = moved.dueAtSource;
       edited = moved.edit;
+      made.add('dueMove');
     }
     let assigned = crew;
-    if (editAt != null && crew.length === 2 && chance(0.25)) {
+    if (
+      editAt != null &&
+      crew.length === 2 &&
+      (want('removal') || chance(0.25))
+    ) {
       const at = editAt + between(5, 30) * 60_000;
       if (at < editUntil) {
-        const removal = removeMechanic(ticketId, crew[1], at);
+        const removal = removeMechanic(ticketId, crew[1], at, garageName);
         assigned = [crew[0]];
-        if (isOpen) crew[1].openCount -= 1;
+        if (working) crew[1].inProgress = false;
         if (!edited || at > edited.at) edited = removal;
+        made.add('removal');
       }
     }
     if (edited) lastChange = Math.max(lastChange, edited.at);
+    if (plan.holds.length) made.add('hold');
+    if (returned) made.add('sentBack');
+    if (status === RepairStatus.CANCELLED) made.add('cancel');
+    // Only finished history settles an example (AC-9: a closed ticket had a hold)
+    for (const e of made) {
+      if (!args.open && (recent || ANY_TIME.includes(e))) owed.delete(e);
+    }
 
+    const chiefActor = seedActor(chief);
     rows.tickets.push({
       id: ticketId,
       repairNumber,
       repairStatus: status,
       priority: finalPriority,
       vehicleId: vehicle.id,
-      driverId: driver.id,
+      driverId: driver?.id ?? null,
       garageId: garage.id,
       odometer: km,
       dueAt,
       dueAtSource,
       ...(edited && editStamp(edited)),
-      // Returned by the Chief and not sent again yet: the "Sent back to me" list (spec 0027)
-      sentBackAt:
-        returned && status === RepairStatus.IN_PROGRESS
-          ? new Date(returnAt)
-          : null,
       reportedByUserId: VRMS_ADMIN.id,
       reportedByName: VRMS_ADMIN.name,
-      // Whoever closes a ticket verified it (Admin today)
+      // The garage's chief verified it when closing
       ...(status === RepairStatus.CLOSED && {
-        verifiedByUserId: VRMS_ADMIN.id,
-        verifiedByName: VRMS_ADMIN.name,
-        verifiedAt: new Date(completeAt),
+        verifiedByUserId: chiefActor.actorUserId,
+        verifiedByName: chiefActor.actorName,
+        verifiedAt: new Date(plan.completeAt!),
       }),
       partsCost,
       laborCost,
@@ -997,21 +1337,22 @@ export async function seedRepairs(
         id: uuid(),
         repairTicketId: ticketId,
         mechanicId: c.id,
-        assignedAt: new Date(createdAt),
-        assignedByUserId: VRMS_ADMIN.id,
-        assignedByName: VRMS_ADMIN.name,
+        assignedAt: new Date(plan.assignAt!),
+        assignedByUserId: chiefActor.actorUserId,
+        assignedByName: chiefActor.actorName,
       });
     }
     counts[status]++;
 
-    return { status, closedAt };
+    return closedAt;
   }
 
   // One closed ticket from the last few days is unlocked right now, waiting for its fix
   const recent = shuffle(
     rows.tickets.filter(
       (t) =>
-        t.repairStatus === RepairStatus.CLOSED && now - +t.closedAt! < 4 * DAY,
+        t.repairStatus === RepairStatus.CLOSED &&
+        today - +t.closedAt! < 5 * DAY,
     ),
   )[0];
   if (recent) {
@@ -1020,149 +1361,6 @@ export async function seedRepairs(
     recent.unlockReason = UNLOCK_REASONS[0];
     recent.updatedAt = new Date(at);
     audit(recent.id!, at, ADMIN, unlockEvent(UNLOCK_REASONS[0]));
-  }
-
-  // ── Live examples (spec 0031, AC-29) ──
-  // The history makes send backs and edits now and then; these make sure today's queue shows
-  // each one fresh on open tickets, so the bell has them read and unread and "Sent back to me"
-  // has work in it
-  type TicketRow = (typeof rows.tickets)[number];
-  const crewOf = (t: TicketRow) =>
-    rows.assignments
-      .filter((a) => a.repairTicketId === t.id)
-      .map((a) => crews.find((c) => c.id === a.mechanicId)!);
-  const lastAuditAt = (t: TicketRow) =>
-    Math.max(
-      ...rows.audits
-        .filter((a) => a.repairTicketId === t.id)
-        .map((a) => +(a.createdAt as Date)),
-    );
-  /** A moment in the last day and a half, after everything already on the ticket. */
-  const recentAfter = (t: TicketRow) =>
-    Math.min(
-      now - 5 * 60_000,
-      Math.max(lastAuditAt(t) + 10 * 60_000, now - between(1, 36) * HOUR),
-    );
-  const touch = (t: TicketRow, at: number) => {
-    t.updatedAt = new Date(Math.max(+(t.updatedAt as Date), at));
-  };
-  const used = new Set<string>();
-  const take = (filter: (t: TicketRow) => boolean, n: number) => {
-    const picked = shuffle(
-      rows.tickets.filter((t) => !used.has(t.id!) && filter(t)),
-    ).slice(0, n);
-    for (const t of picked) used.add(t.id!);
-    return picked;
-  };
-  const inProgressCount = (crewId: string) =>
-    rows.assignments.filter(
-      (a) =>
-        a.mechanicId === crewId &&
-        rows.tickets.find((t) => t.id === a.repairTicketId)?.repairStatus ===
-          RepairStatus.IN_PROGRESS,
-    ).length;
-
-  // Sent back to a demo mechanic who has no other truck in progress (one at a time)
-  for (const t of take(
-    (t) =>
-      t.repairStatus === RepairStatus.FOR_VERIFICATION &&
-      crewOf(t).some((c) => c.demo) &&
-      crewOf(t).every((c) => inProgressCount(c.id) === 0),
-    2,
-  )) {
-    const at = recentAfter(t);
-    audit(
-      t.id!,
-      at,
-      CHIEF.email,
-      statusEvent(
-        RepairStatus.FOR_VERIFICATION,
-        RepairStatus.IN_PROGRESS,
-        pick(SEND_BACK_REMARKS),
-      ),
-    );
-    t.repairStatus = RepairStatus.IN_PROGRESS;
-    t.sentBackAt = new Date(at);
-    touch(t, at);
-    counts.FOR_VERIFICATION--;
-    counts.IN_PROGRESS++;
-  }
-  const waiting = (t: TicketRow) =>
-    t.repairStatus === RepairStatus.ASSIGNED && !t.editedAt;
-  // A priority raised on a ticket logged in the last few days
-  for (const t of take(
-    (t) =>
-      waiting(t) &&
-      t.priority !== 'CRITICAL' &&
-      t.dueAtSource !== 'MANUAL' &&
-      now - +(t.createdAt as Date) < 3 * DAY,
-    2,
-  )) {
-    const at = recentAfter(t);
-    const raised = raisePriority(
-      t.id!,
-      t.priority as RepairPriority,
-      +(t.createdAt as Date),
-      t.dueAt as Date,
-      at,
-    );
-    t.priority = raised.priority;
-    t.dueAt = raised.dueAt;
-    t.dueAtSource = raised.dueAtSource;
-    Object.assign(t, editStamp(raised.edit));
-    touch(t, raised.edit.at);
-  }
-  // A date moved by hand
-  for (const t of take((t) => waiting(t) && t.dueAt != null, 2)) {
-    const moved = moveDueByHand(t.id!, t.dueAt as Date, recentAfter(t));
-    t.dueAt = moved.dueAt;
-    t.dueAtSource = moved.dueAtSource;
-    Object.assign(t, editStamp(moved.edit));
-    touch(t, moved.edit.at);
-  }
-  // One of two mechanics taken off (any open ticket), a demo mechanic when one is on it
-  let removals = 0;
-  for (const t of take(
-    (t) =>
-      !t.editedAt &&
-      (t.repairStatus === RepairStatus.ASSIGNED ||
-        t.repairStatus === RepairStatus.IN_PROGRESS) &&
-      crewOf(t).length === 2,
-    2,
-  )) {
-    const crewHere = crewOf(t);
-    const off =
-      crewHere.find((c) => c.demo && c.email !== CHIEF.email) ?? crewHere[1];
-    const edit = removeMechanic(t.id!, off, recentAfter(t));
-    rows.assignments = rows.assignments.filter(
-      (a) => !(a.repairTicketId === t.id && a.mechanicId === off.id),
-    );
-    off.openCount -= 1;
-    Object.assign(t, editStamp(edit));
-    touch(t, edit.at);
-    removals++;
-  }
-  // Not enough two mechanic tickets today: a ticket logged with a second mechanic from the same
-  // garage, whom the Chief then took off (the create assigned them, so no assignment row stays).
-  // Every seed has open Assigned tickets, so the bell always has this type (AC-29)
-  for (const t of take(
-    (t) =>
-      !t.editedAt &&
-      t.repairStatus === RepairStatus.ASSIGNED &&
-      crewOf(t).length === 1,
-    Math.max(0, 2 - removals),
-  )) {
-    const [kept] = crewOf(t);
-    const sameGarage = crews.filter(
-      (c) => c.garage === kept.garage && c.id !== kept.id,
-    );
-    if (!sameGarage.length) continue;
-    const off =
-      sameGarage.find((c) => c.demo && c.email !== CHIEF.email) ??
-      pick(sameGarage);
-    const edit = removeMechanic(t.id!, off, recentAfter(t));
-    Object.assign(t, editStamp(edit));
-    touch(t, edit.at);
   }
 
   // lastActivityAt is the newest audit row's time, as the API keeps it (spec 0010, AC-10)
@@ -1287,25 +1485,15 @@ export async function seedRepairs(
   );
   await prisma.knowledgeSuggestion.createMany({ data: suggestions });
 
-  for (const v of vehicleUpdates) {
-    await prisma.vehicle.update({
-      where: { id: v.id },
-      data: {
-        odometer: v.odometer,
-        status: v.retiredAt ? VehicleStatus.AVAILABLE : v.status,
-        isActive: !v.retiredAt,
-        deletedAt: v.retiredAt ? new Date(v.retiredAt) : null,
-      },
-    });
-  }
-
   const linked = rows.issues.filter((i) => i.knowledgeEntryId).length;
   console.log(
     `  ${rows.tickets.length} tickets: ${counts.CLOSED} closed, ${counts.CANCELLED} cancelled, ` +
-      `${counts.ASSIGNED} assigned, ${counts.IN_PROGRESS} in progress, ${counts.FOR_VERIFICATION} for verification`,
+      `${counts.OPEN} open, ${counts.ASSIGNED} assigned, ${counts.IN_PROGRESS} in progress, ` +
+      `${counts.ON_HOLD} on hold, ${counts.FOR_VERIFICATION} for verification`,
   );
   console.log(
     `  ${rows.issues.length} issues (${linked} linked to a known fix), ${rows.steps.length} checklist steps, ` +
       `${rows.parts.length} parts lines, ${rows.audits.length} audit rows, ${suggestions.length} open suggestions\n`,
   );
+  return opened;
 }
