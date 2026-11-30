@@ -17,6 +17,7 @@ export type TicketAction =
   | 'verify'
   | 'editCosts'
   | 'unlock'
+  | 'overrideStatus'
   | 'assign'
   | 'edit'
   | 'editChecklist'
@@ -99,6 +100,10 @@ export function buildAbility(
         break;
       case 'ticket.unlock':
         can('unlock', 'RepairTicket');
+        break;
+      case 'ticket.status.override':
+        // Spec 0033, AC-1: a global right like unlock; the service also checks read on the ticket
+        can('overrideStatus', 'RepairTicket');
         break;
       case 'ticket.checklist.edit':
         // Spec 0023, AC-1: on any ticket with ticket.view_all, else only on assigned ones

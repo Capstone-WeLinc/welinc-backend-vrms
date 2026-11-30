@@ -47,8 +47,9 @@ export const AUDIT_ACTIONS = [
   'EXPEDITE_REQUESTED',
   'EXPEDITE_ACCEPTED',
   'EXPEDITE_DECLINED',
-  // Reserved: in the catalog so filters accept them, written by features 33 and 30
+  // Spec 0033: written by the Admin status override (statusOverrideEvent)
   'STATUS_OVERRIDE',
+  // Reserved: in the catalog so filters accept them, written by feature 30
   'TRANSFER_REQUESTED',
   'TRANSFER_APPROVED',
   'TRANSFER_DECLINED',
@@ -336,6 +337,19 @@ export function statusEvent(
     action: 'STATUS_CHANGE',
     changes: [{ field: 'repairStatus', before: from, after: to }],
     note: note?.trim() || null,
+  };
+}
+
+/** Spec 0033, AC-4: an Admin override, the reason as its note. Never a STATUS_CHANGE row. */
+export function statusOverrideEvent(
+  from: string,
+  to: string,
+  reason: string,
+): AuditEventData {
+  return {
+    action: 'STATUS_OVERRIDE',
+    changes: [{ field: 'repairStatus', before: from, after: to }],
+    note: reason.trim(),
   };
 }
 
@@ -856,8 +870,10 @@ export function readChanges(value: Prisma.JsonValue): AuditChange[] {
   });
 }
 
-/** One STATUS_CHANGE row, as lastRejectionFrom reads it. */
+/** One STATUS_CHANGE or STATUS_OVERRIDE row, as lastRejectionFrom reads it. */
 export type StatusRow = {
+  /** Spec 0033, AC-8: absent reads as STATUS_CHANGE. */
+  action?: string;
   changes: Prisma.JsonValue;
   note: string | null;
   actorName: string | null;
@@ -870,10 +886,12 @@ export type LastRejection = { remarks: string; byName: string; at: string };
 /**
  * Spec 0014, AC-14: the Send back still in force. Rows come newest first (createdAt desc, id
  * desc). A move into For verification ends the scan with null (the work was resent); the first
- * For verification to In progress move is the rejection.
+ * For verification to In progress move is the rejection. Spec 0033, AC-8: an override is never a
+ * send back and ends one, so any override row ends the scan with null too.
  */
 export function lastRejectionFrom(rows: StatusRow[]): LastRejection | null {
   for (const row of rows) {
+    if (row.action === 'STATUS_OVERRIDE') return null;
     const move = readChanges(row.changes).find(
       (c) => c.field === 'repairStatus',
     );

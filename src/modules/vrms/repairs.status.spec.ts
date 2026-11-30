@@ -830,7 +830,11 @@ describe('lastRejection on the detail read (AC-14)', () => {
     });
     expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { repairTicketId: TICKET, action: 'STATUS_CHANGE' },
+        // Spec 0033, AC-8: an override row ends the scan, so both actions are read
+        where: {
+          repairTicketId: TICKET,
+          action: { in: ['STATUS_CHANGE', 'STATUS_OVERRIDE'] },
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }),
     );
@@ -841,7 +845,13 @@ describe('lastRejection on the detail read (AC-14)', () => {
     prisma.auditLog.findMany.mockResolvedValue([rejected]);
     const res = await service.findOne(TICKET, defaultAbility(admin));
     expect(res.lastRejection).toBeNull();
-    expect(prisma.auditLog.findMany).not.toHaveBeenCalled();
+    // Only the override line's read (spec 0033), never the send back scan
+    expect(prisma.auditLog.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { repairTicketId: TICKET, action: 'STATUS_OVERRIDE' },
+      }),
+    );
   });
 });
 

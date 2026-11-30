@@ -27,9 +27,12 @@ import {
 import {
   findMove,
   invalidMoveMessage,
+  overrideMove,
   statusMovesFrom,
   type TicketMove,
 } from './ticket-transitions';
+import { sameStatus, statusChanged } from './status-override';
+import { StatusOverrideDto } from './dto/status-override.dto';
 import { RoleCode } from '../../auth/roles';
 import {
   type AppAbility,
@@ -55,6 +58,7 @@ import {
   lockedEvent,
   mechanicsChangedEvent,
   olderThan,
+  readChanges,
   referralOpenedEvent,
   REJECTION_SCAN_ROWS,
   stampedAt,
@@ -299,9 +303,15 @@ function generateRepairNumber(): string {
 
 /** The relations a ticket is loaded with, for formatTicket. */
 export const ticketInclude = {
-  // isActive: spec 0029, AC-35's "Truck removed in VMMS"
+  // isActive: spec 0029, AC-35's "Truck removed in VMMS"; vmmsVehicleId: spec 0033, AC-10
   vehicle: {
-    select: { plateNumber: true, model: true, status: true, isActive: true },
+    select: {
+      plateNumber: true,
+      model: true,
+      status: true,
+      isActive: true,
+      vmmsVehicleId: true,
+    },
   },
   driver: { select: { name: true, licenseNumber: true, isVerified: true } },
   garage: { select: { name: true } },
@@ -939,6 +949,7 @@ export class RepairsService {
           cancellationReason: true,
           isUnlocked: true,
           totalCost: true,
+          verifiedByUserId: true,
           verifiedByName: true,
           verifiedAt: true,
           vehicle: { select: { plateNumber: true, model: true } },
@@ -971,6 +982,15 @@ export class RepairsService {
       }),
     ]);
 
+    // Spec 0033, AC-5: who closed a verifierless row by override, in one read for the page
+    const closers = await this.overrideClosers(
+      tickets
+        .filter(
+          (t) => t.repairStatus === RepairStatus.CLOSED && !t.verifiedByUserId,
+        )
+        .map((t) => t.id),
+    );
+
     const closedGroup = groups.find(
       (g) => g.repairStatus === RepairStatus.CLOSED,
     );
@@ -996,6 +1016,9 @@ export class RepairsService {
         isUnlocked: t.isUnlocked,
         verifiedByName: t.verifiedByName,
         verifiedAt: t.verifiedAt?.toISOString() ?? null,
+        // Spec 0033, AC-5: an override closed it, and the Admin's name (null otherwise)
+        closedByOverride: closers.has(t.id),
+        closedByOverrideName: closers.get(t.id) ?? null,
       };
       return {
         ...row,
@@ -1016,6 +1039,29 @@ export class RepairsService {
       },
       verifiers: verifierOptions(verifierGroups),
     };
+  }
+
+  /**
+   * Spec 0033, AC-5: per closed ticket with no verifier, the name of the Admin whose override
+   * closed it: the ticket's newest STATUS_OVERRIDE row, when that row moved it into Closed.
+   */
+  private async overrideClosers(ids: string[]): Promise<Map<string, string>> {
+    if (!ids.length) return new Map();
+    const rows = await this.prisma.auditLog.findMany({
+      where: { repairTicketId: { in: ids }, action: 'STATUS_OVERRIDE' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { repairTicketId: true, ...overrideRowSelect },
+    });
+    const out = new Map<string, string>();
+    const seen = new Set<string>();
+    for (const row of rows) {
+      if (!row.repairTicketId || seen.has(row.repairTicketId)) continue;
+      seen.add(row.repairTicketId);
+      if (overrideAfter(row) === RepairStatus.CLOSED) {
+        out.set(row.repairTicketId, row.actorName ?? row.actorEmail ?? '');
+      }
+    }
+    return out;
   }
 
   // ── Single repair ticket ─────────────────────────────────────────────────
@@ -1161,6 +1207,62 @@ export class RepairsService {
 
     this.logger.log(
       `Repair ticket ${ticket.repairNumber} status updated to ${move.to} by ${user.email} (${move.id})`,
+    );
+
+    return this.present(updated, ability);
+  }
+
+  // ── Admin status override (spec 0033) ───────────────────────────────────
+
+  /**
+   * AC-3 and AC-11: moves the ticket to any of the six core statuses with a reason, outside the
+   * transition table, through applyStatusMove's override option. The mechanic rule is checked
+   * there, under the row lock; a failure rolls everything back.
+   */
+  async overrideStatus(
+    id: string,
+    dto: StatusOverrideDto,
+    user: JwtUser,
+    ability: AppAbility,
+  ) {
+    const ticket = await this.prisma.repairTicket.findUnique({
+      where: { id },
+      include: { assignments: ownerInclude },
+    });
+    if (!ticket) throw new NotFoundException('Repair ticket not found');
+    // View scoped like every ticket write: the caller must be able to read it
+    if (!ability.can('read', subject('RepairTicket', ticket))) {
+      throw new ForbiddenException(
+        'You are not assigned to this repair ticket',
+      );
+    }
+
+    const from = ticket.repairStatus;
+    if (dto.expectedStatus !== from) throw statusChanged();
+    if (dto.status === from) throw sameStatus();
+
+    const reason = dto.reason.trim();
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await applyStatusMove(
+        tx,
+        ticket,
+        overrideMove(from, dto.status),
+        user,
+        reason,
+        now,
+        { override: { reason } },
+      );
+      // Spec 0033, AC-7: the override's notices, queued by applyStatusMove
+      await this.notifications.notify(tx, personActor(user));
+      return tx.repairTicket.findUniqueOrThrow({
+        where: { id },
+        include: ticketInclude,
+      });
+    });
+
+    this.logger.log(
+      `Repair ticket ${ticket.repairNumber} status overridden from ${from} to ${dto.status} by ${user.email}`,
     );
 
     return this.present(updated, ability);
@@ -1743,7 +1845,7 @@ export class RepairsService {
         issues.flatMap((i) => (i.knowledgeEntryId ? [i.knowledgeEntryId] : [])),
       ),
     ];
-    const [stats, lastRejection, photoCounts, expediteRequests] =
+    const [stats, lastRejection, photoCounts, expediteRequests, override] =
       await Promise.all([
         loadStats(
           this.prisma,
@@ -1754,6 +1856,15 @@ export class RepairsService {
         livePhotoCounts(this.prisma, ticket.id),
         // Spec 0029 (child 0003), AC-18: the banner's waiting BMS requests
         waitingExpedites(this.prisma, ticket.id),
+        // Spec 0033, AC-5 and AC-9: the ticket's newest override
+        this.prisma.auditLog
+          .findMany({
+            where: { repairTicketId: ticket.id, action: 'STATUS_OVERRIDE' },
+            orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+            select: overrideRowSelect,
+            take: 1,
+          })
+          .then((rows) => rows[0] ?? null),
       ]);
     const hours = new Map(
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
@@ -1766,6 +1877,9 @@ export class RepairsService {
       // Spec 0018: whether work has started decides the photo strip's group order (AC-16)
       workStartedAt: ticket.workStartedAt?.toISOString() ?? null,
       expediteRequests,
+      // Spec 0033, AC-10: a reopen tells VMMS only when the truck is linked to it (AC-6)
+      truckInVmms: ticket.vehicle.vmmsVehicleId !== null,
+      ...overrideView(ticket, override),
     };
   }
 
@@ -1778,9 +1892,14 @@ export class RepairsService {
       return null;
     }
     const rows = await this.prisma.auditLog.findMany({
-      where: { repairTicketId: ticket.id, action: 'STATUS_CHANGE' },
+      // Spec 0033, AC-8: an override ends a send back, so the scan reads both actions
+      where: {
+        repairTicketId: ticket.id,
+        action: { in: ['STATUS_CHANGE', 'STATUS_OVERRIDE'] },
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
+        action: true,
         changes: true,
         note: true,
         actorName: true,
@@ -1963,6 +2082,65 @@ export class RepairsService {
 
     return base;
   }
+}
+
+/** Spec 0033: the audit row fields the override line and "Closed by override" read. */
+const overrideRowSelect = {
+  changes: true,
+  note: true,
+  actorName: true,
+  actorEmail: true,
+  createdAt: true,
+} satisfies Prisma.AuditLogSelect;
+
+type OverrideRow = Prisma.AuditLogGetPayload<{
+  select: typeof overrideRowSelect;
+}>;
+
+/** The status an override row moved the ticket into. */
+function overrideAfter(row: Pick<OverrideRow, 'changes'>): string | null {
+  return (
+    readChanges(row.changes).find((c) => c.field === 'repairStatus')?.after ??
+    null
+  );
+}
+
+/**
+ * Spec 0033, AC-5 and AC-9, Value sourcing: the override line shows only while the newest override
+ * is the ticket's latest status move (its row time equals statusChangedAt, since the override
+ * stamps both with one clock reading). "Closed by override" needs a closed ticket with no verifier
+ * whose newest override moved it into Closed.
+ */
+export function overrideView(
+  ticket: Pick<
+    RepairTicket,
+    'repairStatus' | 'statusChangedAt' | 'verifiedByUserId'
+  >,
+  row: OverrideRow | null,
+) {
+  const byName = row ? (row.actorName ?? row.actorEmail ?? '') : '';
+  const latest =
+    row && row.createdAt.getTime() === ticket.statusChangedAt.getTime();
+  const closedByOverride =
+    !!row &&
+    ticket.repairStatus === RepairStatus.CLOSED &&
+    !ticket.verifiedByUserId &&
+    overrideAfter(row) === RepairStatus.CLOSED;
+  return {
+    override:
+      row && latest
+        ? {
+            byName,
+            at: row.createdAt.toISOString(),
+            reason: row.note ?? '',
+            from:
+              readChanges(row.changes).find((c) => c.field === 'repairStatus')
+                ?.before ?? null,
+          }
+        : null,
+    closedByOverride,
+    closedByOverrideName: closedByOverride ? byName : null,
+  };
 }
 
 /** Spec 0029, AC-36: the statuses where the truck is at an outside shop. */

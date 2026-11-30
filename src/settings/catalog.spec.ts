@@ -49,6 +49,8 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.ticket_verify_requested',
       'notifications.email.ticket_verified',
       'notifications.email.ticket_cancelled',
+      'notifications.email.ticket_status_overridden',
+      'notifications.email.ticket_override_verification',
       'notifications.email.ticket_priority_changed',
       'notifications.email.ticket_due_changed',
       'notifications.email.ticket_due_soon',

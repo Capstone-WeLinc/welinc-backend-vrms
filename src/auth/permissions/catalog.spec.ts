@@ -19,6 +19,7 @@ const KEYS = [
   'ticket.edit',
   'ticket.due_date.edit',
   'ticket.unlock',
+  'ticket.status.override',
   'ticket.checklist.edit',
   'ticket.files.add',
   'ticket.documents.add',
@@ -108,7 +109,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'knowledge.view',
       'knowledge.suggest',
     ]);
-    expect(defaultKeys(['ADMIN']).size).toBe(28);
+    expect(defaultKeys(['ADMIN']).size).toBe(29);
     expect(defaultKeys(['ADMIN']).has('ticket.work')).toBe(false);
   });
 

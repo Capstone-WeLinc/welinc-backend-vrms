@@ -169,6 +169,16 @@ const DETAIL = {
       ticketPriority: 'HIGH',
     },
   ],
+  // Spec 0033: a ticket an Admin just reopened by override
+  truckInVmms: true,
+  override: {
+    byName: 'Admin',
+    at: ISO,
+    reason: 'Closed by mistake',
+    from: 'CLOSED',
+  },
+  closedByOverride: false,
+  closedByOverrideName: null,
 };
 
 /** The same ticket for a mechanic: no cost record, no known fix, nothing sent back yet. */
@@ -181,6 +191,10 @@ const DETAIL_PLAIN = {
   lastRejection: null,
   workStartedAt: null,
   expediteRequests: [],
+  truckInVmms: false,
+  override: null,
+  closedByOverride: false,
+  closedByOverrideName: null,
 };
 
 const CREATE_BODY = {
@@ -238,6 +252,25 @@ async function start(
 }
 
 describe('the ticket replies match docs/openapi.json', () => {
+  it('POST /vrms/repairs/:id/status-override (spec 0033)', async () => {
+    const http = await start({
+      overrideStatus: jest.fn().mockResolvedValue(DETAIL),
+    });
+    const res = await http
+      .post(`/vrms/repairs/${ID}/status-override`)
+      .send({
+        status: 'IN_PROGRESS',
+        reason: 'Closed by mistake',
+        expectedStatus: 'CLOSED',
+      })
+      .expect(200);
+    expectReplyMatches(
+      res.body,
+      'POST /vrms/repairs/{id}/status-override',
+      200,
+    );
+  });
+
   it('POST /vrms/repairs', async () => {
     const http = await start({
       create: jest.fn().mockResolvedValue({ ...DETAIL, fleetStale: false }),

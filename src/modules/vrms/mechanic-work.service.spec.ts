@@ -56,6 +56,8 @@ function setup(
         Promise.resolve({ id: 'm1', name: 'Leaver' }),
       ),
     },
+    // Spec 0033: a move back to Open clears the issues' resolvedAt
+    repairIssue: { updateMany: jest.fn(() => Promise.resolve({ count: 0 })) },
     repairTicket: {
       findMany: jest.fn(() =>
         Promise.resolve(

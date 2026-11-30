@@ -6,6 +6,7 @@ import {
   auditData,
   isSystemActor,
   statusEvent,
+  statusOverrideEvent,
   whoName,
 } from './audit-events';
 import {
@@ -17,6 +18,7 @@ import {
 } from './photo-rules';
 import { STALE_TICKET } from './ticket-knowledge';
 import { isFinished, STATUS_LABELS } from './ticket-statuses';
+import { overrideMechanicProblem } from './status-override';
 import type { TicketMove } from './ticket-transitions';
 import {
   queueVmmsRepairEvent,
@@ -71,7 +73,20 @@ export type MoveOptions = {
    * mechanic release) leave it out, so no photo rule ever runs for them.
    */
   photoRules?: PhotoSwitches;
+  /**
+   * Spec 0033: an Admin override (move `OV`). It writes STATUS_OVERRIDE with the reason, runs no
+   * move check, records no verifier, clears what leaving a finished or outside shop status leaves
+   * behind, ends any send back, and sends no move notification.
+   */
+  override?: { reason: string };
 };
+
+/** Spec 0033, AC-3: the open statuses whose issues lose their resolvedAt on the way in. */
+const REOPENS_WORK: RepairStatus[] = [
+  RepairStatus.OPEN,
+  RepairStatus.ASSIGNED,
+  RepairStatus.IN_PROGRESS,
+];
 
 /** Spec 0027: the moves that end a send back (to For verification, Closed or Cancelled). */
 export function clearsSentBack(move: Pick<TicketMove, 'to'>): boolean {
@@ -103,12 +118,17 @@ export async function applyStatusMove(
     throw new Error('A move to Outsourced needs the outside shop');
   }
 
+  const override = options.override;
+  if (override && move.id !== 'OV') {
+    throw new Error('Only the override move takes the override option');
+  }
   const closes = move.to === RepairStatus.CLOSED;
   // 1. The conditional ticket update: only the loaded updatedAt may move on (AC-12)
   const { count } = await tx.repairTicket.updateMany({
     where: { id: ticket.id, updatedAt: ticket.updatedAt },
     data: {
       ...options.data,
+      ...(override && overrideFields(ticket.repairStatus, move.to, override)),
       repairStatus: move.to,
       updatedAt: now,
       lastActivityAt: options.activityAt ?? options.auditAt ?? now,
@@ -119,8 +139,10 @@ export async function applyStatusMove(
       // verification, a close or a cancel clears it. Other moves leave it as it is.
       ...(move.id === 'M6' && { sentBackAt: now }),
       ...(clearsSentBack(move) && { sentBackAt: null }),
-      // Whoever closes the ticket verified it; cancelling records no verifier (AC-7, AC-10)
+      // Whoever closes the ticket verified it; cancelling records no verifier (AC-7, AC-10).
+      // An override close records none either (spec 0033, AC-5)
       ...(closes &&
+        !override &&
         !isSystemActor(actor) && {
           verifiedByUserId: actor.sub,
           verifiedByName: whoName(actor),
@@ -129,6 +151,16 @@ export async function applyStatusMove(
     },
   });
   if (count === 0) throw new ConflictException(STALE_TICKET);
+
+  // Spec 0033, AC-11: Open means no mechanic and Assigned at least one, counted under the row lock
+  // the update above took, so an assignment saved at the same moment can't slip past it
+  if (override) {
+    const problem = overrideMechanicProblem(
+      move.to,
+      await tx.ticketAssignment.count({ where: { repairTicketId: ticket.id } }),
+    );
+    if (problem) throw problem;
+  }
 
   // Spec 0018, AC-7: the photo rule, counted after the update above took the ticket row lock.
   // Upload, remove and move take the same lock, so the count is the one at commit; a failure
@@ -155,8 +187,9 @@ export async function applyStatusMove(
   for (const issue of options.issues ?? []) {
     await tx.repairIssue.update({ where: { id: issue.id }, data: issue.data });
   }
-  if (move.to === RepairStatus.IN_PROGRESS) {
-    // Ticks, notes, hours and the followed choice stay; only resolvedAt is cleared
+  if (REOPENS_WORK.includes(move.to)) {
+    // Ticks, notes, hours and the followed choice stay; only resolvedAt is cleared (spec 0033,
+    // AC-3: an override back to Open or Assigned too)
     await tx.repairIssue.updateMany({
       where: { repairTicketId: ticket.id },
       data: { resolvedAt: null },
@@ -169,7 +202,10 @@ export async function applyStatusMove(
       repairTicketId: ticket.id,
       ...auditData(
         actor,
-        options.audit ?? statusEvent(ticket.repairStatus, move.to, note),
+        options.audit ??
+          (override
+            ? statusOverrideEvent(ticket.repairStatus, move.to, override.reason)
+            : statusEvent(ticket.repairStatus, move.to, note)),
         options.auditAt ?? now,
       ),
     },
@@ -200,8 +236,71 @@ export async function applyStatusMove(
 
   // 7. Spec 0031: the move's notification, sent by the action's notify() at the end of its
   // transaction (the assignment moves M1 and M2 notify through their own edit)
-  const event = moveNotification(move, ticket.id, note);
-  if (event) queueNotification(tx, event);
+  // An override sends its own notices instead (spec 0033, AC-7)
+  const events = override
+    ? overrideNotifications(ticket.repairStatus, move.to, ticket.id, override)
+    : [moveNotification(move, ticket.id, note)].filter((e) => e !== null);
+  for (const event of events) queueNotification(tx, event);
+}
+
+/**
+ * Spec 0033, AC-7: the mechanics always hear of an override; the verifiers only when it moves
+ * into or out of For verification, or closes. notify() keeps one item per person.
+ */
+export function overrideNotifications(
+  from: RepairStatus,
+  to: RepairStatus,
+  ticketId: string,
+  override: { reason: string },
+): NotifyEvent[] {
+  const data = {
+    from: STATUS_LABELS[from],
+    to: STATUS_LABELS[to],
+    reason: override.reason.trim(),
+  };
+  const touchesVerification =
+    from === RepairStatus.FOR_VERIFICATION ||
+    to === RepairStatus.FOR_VERIFICATION ||
+    to === RepairStatus.CLOSED;
+  return [
+    { type: 'ticket.status_overridden', ticketId, data },
+    ...(touchesVerification
+      ? [{ type: 'ticket.override_verification' as const, ticketId, data }]
+      : []),
+  ];
+}
+
+/**
+ * Spec 0033, AC-3, AC-5 and AC-8: the fields an override clears or writes besides the status.
+ * Spread before closedAt, so a move into Closed or Cancelled still writes a fresh closedAt.
+ */
+export function overrideFields(
+  from: RepairStatus,
+  to: RepairStatus,
+  override: { reason: string },
+): Prisma.RepairTicketUpdateManyMutationInput {
+  return {
+    // Never a send back, and it ends one in force (AC-8)
+    sentBackAt: null,
+    ...(from === RepairStatus.CLOSED && {
+      closedAt: null,
+      verifiedByUserId: null,
+      verifiedByName: null,
+      verifiedAt: null,
+    }),
+    ...(from === RepairStatus.CANCELLED && {
+      closedAt: null,
+      cancellationReason: null,
+    }),
+    ...((from === RepairStatus.OUTSOURCED ||
+      from === RepairStatus.PENDING_APPROVAL) && {
+      vmmsProviderId: null,
+      outsideShopName: null,
+    }),
+    ...(to === RepairStatus.CANCELLED && {
+      cancellationReason: override.reason.trim(),
+    }),
+  };
 }
 
 /** Spec 0031, Event catalog: what a status move tells people, if anything. */

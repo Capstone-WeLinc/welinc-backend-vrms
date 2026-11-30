@@ -23,6 +23,7 @@ const DEFAULTS: Record<PermissionKey, [boolean, boolean, boolean]> = {
   'ticket.edit': [true, false, false],
   'ticket.due_date.edit': [true, true, false],
   'ticket.unlock': [true, false, false],
+  'ticket.status.override': [true, false, false],
   'ticket.checklist.edit': [true, true, true],
   'ticket.files.add': [true, true, true],
   'ticket.documents.add': [true, true, false],
