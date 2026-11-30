@@ -434,6 +434,8 @@ export const SETTINGS_CATALOG = [
   emailDefault('ticket.verify_requested'),
   emailDefault('ticket.verified'),
   emailDefault('ticket.cancelled'),
+  emailDefault('ticket.status_overridden'),
+  emailDefault('ticket.override_verification'),
   emailDefault('ticket.priority_changed'),
   emailDefault('ticket.due_changed'),
   emailDefault('ticket.due_soon'),

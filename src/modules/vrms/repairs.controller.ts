@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -40,6 +41,7 @@ import { HistoryQueryDto } from './dto/history-query.dto';
 import { UpdateRepairStatusDto } from './dto/update-repair-status.dto';
 import { UpdateCostsDto } from './dto/update-costs.dto';
 import { UnlockTicketDto } from './dto/unlock-ticket.dto';
+import { StatusOverrideDto } from './dto/status-override.dto';
 import { AssignMechanicsDto } from './dto/assign-mechanics.dto';
 import {
   CheckIssueStepDto,
@@ -52,6 +54,7 @@ import {
 } from '../integrations/bms/bms-integration.dto';
 import { UpcomingTripsService } from '../integrations/bms/upcoming-trips.service';
 import {
+  ApiErrorMap,
   ApiErrors,
   ApiGenericErrors,
   ApiUserToken,
@@ -163,6 +166,34 @@ export class RepairsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.repairsService.updateStatus(id, dto, req.user, ability);
+  }
+
+  // Spec 0033: an Admin puts the ticket into another status with a reason, outside the
+  // transition table. 409 with no code is the stale ticket (two overrides racing)
+  @ApiOkResponse({ type: TicketDetailResponse })
+  @ApiErrorMap({
+    400: [null],
+    404: [null],
+    409: [
+      null,
+      'HAS_MECHANICS',
+      'NO_MECHANICS',
+      'OPEN_TICKET_EXISTS',
+      'SAME_STATUS',
+      'STATUS_CHANGED',
+      'TRUCK_INACTIVE',
+    ],
+  })
+  @RequirePermission('ticket.status.override')
+  @HttpCode(200)
+  @Post(':id/status-override')
+  overrideStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: StatusOverrideDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.repairsService.overrideStatus(id, dto, req.user, ability);
   }
 
   // Spec 0029, AC-36: the outside shop on a ticket outsourced before the picker existed

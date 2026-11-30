@@ -38,6 +38,8 @@ export const PERMISSION_CATALOG = [
   // Spec 0030, AC-8: the hand change and reset; the service also checks read on the ticket
   { key: 'ticket.due_date.edit' },
   { key: 'ticket.unlock' },
+  // Spec 0033, AC-1: the one way around the transition table, with a reason
+  { key: 'ticket.status.override' },
   // Spec 0023, AC-1: follows the caller's ticket visibility (assigned only without ticket.view_all)
   { key: 'ticket.checklist.edit' },
   // Spec 0017, AC-15: follows the caller's ticket visibility

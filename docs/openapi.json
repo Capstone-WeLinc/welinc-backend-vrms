@@ -7400,6 +7400,120 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/status-override": {
+      "post": {
+        "operationId": "RepairsController_overrideStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusOverrideDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`HAS_MECHANICS`, `NO_MECHANICS`, `OPEN_TICKET_EXISTS`, `SAME_STATUS`, `STATUS_CHANGED`, `TRUCK_INACTIVE` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "HAS_MECHANICS",
+                            "NO_MECHANICS",
+                            "OPEN_TICKET_EXISTS",
+                            "SAME_STATUS",
+                            "STATUS_CHANGED",
+                            "TRUCK_INACTIVE"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Repair Tickets"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/unlock": {
       "patch": {
         "operationId": "RepairsController_unlockTicket",
@@ -10524,6 +10638,49 @@
           "key"
         ]
       },
+      "StatusOverrideDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "description": "AC-2: one of the six core statuses (never On hold, Outsourced or Pending approval).",
+            "enum": [
+              "OPEN",
+              "ASSIGNED",
+              "IN_PROGRESS",
+              "FOR_VERIFICATION",
+              "CLOSED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "AC-2: 5 to 500 characters after trimming.",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "expectedStatus": {
+            "type": "string",
+            "description": "AC-11: the status the dialog was opened on; a different one answers 409 STATUS_CHANGED.",
+            "enum": [
+              "OPEN",
+              "ASSIGNED",
+              "IN_PROGRESS",
+              "ON_HOLD",
+              "FOR_VERIFICATION",
+              "OUTSOURCED",
+              "PENDING_APPROVAL",
+              "CLOSED",
+              "CANCELLED"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "expectedStatus"
+        ]
+      },
       "TicketAbilitiesView": {
         "type": "object",
         "properties": {
@@ -10828,6 +10985,43 @@
               "$ref": "#/components/schemas/ExpediteRequestView"
             }
           },
+          "truckInVmms": {
+            "type": "boolean",
+            "description": "The truck is linked to VMMS, so a status change reaches it (spec 0033, AC-10)"
+          },
+          "override": {
+            "nullable": true,
+            "description": "Only while the latest status move is an Admin override (spec 0033, AC-9)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketOverrideView"
+              }
+            ]
+          },
+          "closedByOverride": {
+            "type": "boolean",
+            "description": "Closed by an Admin override, so nobody verified it (spec 0033, AC-5)"
+          },
+          "closedByOverrideName": {
+            "type": "string",
+            "nullable": true,
+            "description": "The Admin whose override closed it"
+          },
+          "truckInFleet": {
+            "type": "boolean",
+            "description": "The truck is still in the active fleet, so a closed or cancelled ticket can reopen (spec 0033, AC-12)"
+          },
+          "vehicleOpenTicket": {
+            "nullable": true,
+            "description": "The truck's other open ticket, which blocks a reopen. Filled only on a closed or cancelled ticket read by someone who can override (spec 0033, AC-12)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketOpenRefView"
+              }
+            ]
+          },
           "fleetStale": {
             "type": "boolean",
             "description": "True when VMMS couldn't be reached and the truck's facts came from VRMS's last copy"
@@ -10880,6 +11074,12 @@
           "lastRejection",
           "workStartedAt",
           "expediteRequests",
+          "truckInVmms",
+          "override",
+          "closedByOverride",
+          "closedByOverrideName",
+          "truckInFleet",
+          "vehicleOpenTicket",
           "fleetStale"
         ]
       },
@@ -11141,6 +11341,43 @@
             "items": {
               "$ref": "#/components/schemas/ExpediteRequestView"
             }
+          },
+          "truckInVmms": {
+            "type": "boolean",
+            "description": "The truck is linked to VMMS, so a status change reaches it (spec 0033, AC-10)"
+          },
+          "override": {
+            "nullable": true,
+            "description": "Only while the latest status move is an Admin override (spec 0033, AC-9)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketOverrideView"
+              }
+            ]
+          },
+          "closedByOverride": {
+            "type": "boolean",
+            "description": "Closed by an Admin override, so nobody verified it (spec 0033, AC-5)"
+          },
+          "closedByOverrideName": {
+            "type": "string",
+            "nullable": true,
+            "description": "The Admin whose override closed it"
+          },
+          "truckInFleet": {
+            "type": "boolean",
+            "description": "The truck is still in the active fleet, so a closed or cancelled ticket can reopen (spec 0033, AC-12)"
+          },
+          "vehicleOpenTicket": {
+            "nullable": true,
+            "description": "The truck's other open ticket, which blocks a reopen. Filled only on a closed or cancelled ticket read by someone who can override (spec 0033, AC-12)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketOpenRefView"
+              }
+            ]
           }
         },
         "required": [
@@ -11189,7 +11426,13 @@
           "moves",
           "lastRejection",
           "workStartedAt",
-          "expediteRequests"
+          "expediteRequests",
+          "truckInVmms",
+          "override",
+          "closedByOverride",
+          "closedByOverrideName",
+          "truckInFleet",
+          "vehicleOpenTicket"
         ]
       },
       "TicketEditDto": {
@@ -11416,6 +11659,49 @@
           "kind",
           "needs",
           "blockedBy"
+        ]
+      },
+      "TicketOpenRefView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repairNumber": {
+            "type": "string",
+            "example": "REP-20261116-A1B2"
+          }
+        },
+        "required": [
+          "id",
+          "repairNumber"
+        ]
+      },
+      "TicketOverrideView": {
+        "type": "object",
+        "properties": {
+          "byName": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "nullable": true,
+            "description": "The status it moved the ticket out of"
+          }
+        },
+        "required": [
+          "byName",
+          "at",
+          "reason",
+          "from"
         ]
       },
       "TicketPartView": {

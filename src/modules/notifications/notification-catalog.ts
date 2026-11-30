@@ -11,6 +11,9 @@ export const NOTIFICATION_TYPES = [
   'ticket.verify_requested',
   'ticket.verified',
   'ticket.cancelled',
+  // Spec 0033, AC-7: an Admin override
+  'ticket.status_overridden',
+  'ticket.override_verification',
   'ticket.priority_changed',
   'ticket.due_changed',
   'ticket.due_soon',
@@ -99,6 +102,14 @@ export function manilaShort(value: Date | string | null | undefined): string {
 }
 
 const s = (data: NotificationData, key: string) => String(data[key] ?? '');
+
+/** Spec 0033, AC-7: both override types read the same; `from` and `to` are status labels. */
+function overrideText(d: NotificationData, actor: string): Text {
+  return {
+    title: `${s(d, 'repairNumber')} status changed`,
+    message: `${actor} changed it from ${s(d, 'from')} to ${s(d, 'to')}: "${s(d, 'reason')}"`,
+  };
+}
 
 export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
   'ticket.assigned': {
@@ -192,6 +203,30 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
         ? `${actor} cancelled ${s(d, 'plate')}: "${s(d, 'reason')}"`
         : `${actor} cancelled ${s(d, 'plate')}.`,
     }),
+  },
+  // Spec 0033, AC-7: an Admin status override. The mechanics always hear of it; the verifiers only
+  // when it moves into or out of For verification, or closes (applyStatusMove decides)
+  'ticket.status_overridden': {
+    label: "An Admin changes your ticket's status",
+    group: 'Your work',
+    category: 'REPAIR',
+    severity: () => 'WARNING',
+    recipients: [{ kind: 'assigned' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    target: 'REPAIR_TICKET',
+    text: overrideText,
+  },
+  'ticket.override_verification': {
+    label: 'An override skips or changes verification',
+    group: 'Verification',
+    category: 'VERIFICATION',
+    severity: () => 'WARNING',
+    recipients: [{ kind: 'permission', key: 'ticket.verify' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    target: 'REPAIR_TICKET',
+    text: overrideText,
   },
   'ticket.priority_changed': {
     label: 'The priority of your ticket changes',

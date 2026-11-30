@@ -6,14 +6,21 @@ import { OPEN_STATUSES, STATUS_LABELS } from './ticket-statuses';
 
 /** Who switches a move on: the status endpoint, or the later feature that owns it. */
 export type MoveTrigger =
-  'status' | 'assignment' | 'hold' | 'outsource' | 'approval';
+  | 'status'
+  | 'assignment'
+  | 'hold'
+  | 'outsource'
+  | 'approval'
+  // Spec 0033: the Admin override, built per request by overrideMove and never in TICKET_MOVES
+  | 'override';
 /** The right a status endpoint move needs (AC-6). Owner features check their own rights. */
 export type MoveRight = 'work' | 'verify' | 'administer';
 export type MoveNeed = 'resolutions' | 'remarks' | 'cancellationReason';
 export type MoveKind = 'forward' | 'back' | 'cancel';
 
 export type TicketMove = {
-  id: `M${number}`;
+  /** `OV` is the one off override move (spec 0033). */
+  id: `M${number}` | 'OV';
   from: readonly RepairStatus[];
   to: RepairStatus;
   trigger: MoveTrigger;
@@ -159,7 +166,7 @@ export function statusMovesFrom(from: RepairStatus): TicketMove[] {
 
 /** What the owner feature's action is called, for a move the status endpoint may not make. */
 const OWNER_ACTION: Record<
-  Exclude<MoveTrigger, 'status'>,
+  Exclude<MoveTrigger, 'status' | 'override'>,
   (to: RepairStatus) => string
 > = {
   assignment: (to) =>
@@ -184,9 +191,39 @@ export function invalidMoveMessage(
   to: RepairStatus,
 ): string {
   const move = findMove(from, to);
-  if (move && move.trigger !== 'status') {
+  if (move && move.trigger !== 'status' && move.trigger !== 'override') {
     return `A ticket goes ${STATUS_LABELS[to]} ${OWNER_ACTION[move.trigger](to)}, not from here.`;
   }
   if (from === to) return `This ticket is already ${STATUS_LABELS[to]}.`;
   return `Can't move a ticket from '${STATUS_LABELS[from]}' to '${STATUS_LABELS[to]}'.`;
+}
+
+/** Spec 0033, AC-2: the statuses an override may target. */
+export const OVERRIDE_TARGETS = [
+  S.OPEN,
+  S.ASSIGNED,
+  S.IN_PROGRESS,
+  S.FOR_VERIFICATION,
+  S.CLOSED,
+  S.CANCELLED,
+] as const satisfies readonly RepairStatus[];
+export type OverrideTarget = (typeof OVERRIDE_TARGETS)[number];
+
+/**
+ * Spec 0033, State transitions: the one off move an override makes, from the ticket's status to
+ * the target. Cancel for Cancelled; forward for Closed or a later open status; back otherwise.
+ * It never enters TICKET_MOVES, so findMove and the status endpoint never see it.
+ */
+export function overrideMove(
+  from: RepairStatus,
+  to: OverrideTarget,
+): TicketMove {
+  const kind: MoveKind =
+    to === S.CANCELLED
+      ? 'cancel'
+      : to === S.CLOSED ||
+          OPEN_STATUSES.indexOf(to) > OPEN_STATUSES.indexOf(from)
+        ? 'forward'
+        : 'back';
+  return { id: 'OV', from: [from], to, trigger: 'override', kind };
 }

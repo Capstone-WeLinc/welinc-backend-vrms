@@ -420,10 +420,38 @@ export class TicketRejectionView {
   at!: string;
 }
 
+/** Spec 0033, AC-9: the override behind the ticket's latest status move. */
+export class TicketOverrideView {
+  @ApiProperty()
+  byName!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+
+  @ApiProperty()
+  reason!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The status it moved the ticket out of',
+  })
+  from!: string | null;
+}
+
 /**
  * One ticket in full: `GET /vrms/repairs/:id`, and the reply of `POST /vrms/repairs` and
  * `PATCH /vrms/repairs/:id/status`.
  */
+/** Spec 0033, AC-12: the truck's other open ticket. */
+export class TicketOpenRefView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'REP-20261116-A1B2' })
+  repairNumber!: string;
+}
+
 export class TicketDetailResponse extends TicketView {
   @ApiProperty({ type: [TicketMoveView] })
   moves!: TicketMoveView[];
@@ -449,6 +477,47 @@ export class TicketDetailResponse extends TicketView {
       'Waiting BMS expedite requests, oldest first (spec 0029, AC-18)',
   })
   expediteRequests!: ExpediteRequestView[];
+
+  @ApiProperty({
+    description:
+      'The truck is linked to VMMS, so a status change reaches it (spec 0033, AC-10)',
+  })
+  truckInVmms!: boolean;
+
+  @ApiProperty({
+    type: TicketOverrideView,
+    nullable: true,
+    description:
+      'Only while the latest status move is an Admin override (spec 0033, AC-9)',
+  })
+  override!: TicketOverrideView | null;
+
+  @ApiProperty({
+    description:
+      'Closed by an Admin override, so nobody verified it (spec 0033, AC-5)',
+  })
+  closedByOverride!: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The Admin whose override closed it',
+  })
+  closedByOverrideName!: string | null;
+
+  @ApiProperty({
+    description:
+      'The truck is still in the active fleet, so a closed or cancelled ticket can reopen (spec 0033, AC-12)',
+  })
+  truckInFleet!: boolean;
+
+  @ApiProperty({
+    type: TicketOpenRefView,
+    nullable: true,
+    description:
+      "The truck's other open ticket, which blocks a reopen. Filled only on a closed or cancelled ticket read by someone who can override (spec 0033, AC-12)",
+  })
+  vehicleOpenTicket!: TicketOpenRefView | null;
 }
 
 /** `POST /vrms/repairs`: the ticket, plus whether the truck came from the copy (spec 0029, AC-5). */

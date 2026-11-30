@@ -17,6 +17,7 @@ import {
   hiddenAuditEvents,
   knowledgeLinkEvent,
   lastRejectionFrom,
+  statusOverrideEvent,
   lastReturnAt,
   lockedEvent,
   olderThan,
@@ -319,6 +320,35 @@ describe('lastRejectionFrom', () => {
         { ...row('FOR_VERIFICATION', 'IN_PROGRESS', 1, 'x'), actorName: null },
       ])?.byName,
     ).toBe('vrms.chief@welinc.com');
+  });
+
+  // Spec 0033, AC-8: an override between the return and the read ends the send back
+  it('ends with null at an override row, even when the ticket is back In progress', () => {
+    expect(
+      lastRejectionFrom([
+        row('OPEN', 'IN_PROGRESS', 30),
+        {
+          ...row('IN_PROGRESS', 'OPEN', 20, 'Mechanic left, starting over'),
+          action: 'STATUS_OVERRIDE',
+        },
+        row('FOR_VERIFICATION', 'IN_PROGRESS', 10, 'Rear pads still squeal'),
+      ]),
+    ).toBeNull();
+  });
+});
+
+// Spec 0033, AC-4: the override builder
+describe('statusOverrideEvent', () => {
+  it('writes STATUS_OVERRIDE with the trimmed reason as the note', () => {
+    expect(
+      statusOverrideEvent('CLOSED', 'IN_PROGRESS', '  Closed by mistake '),
+    ).toEqual({
+      action: 'STATUS_OVERRIDE',
+      changes: [
+        { field: 'repairStatus', before: 'CLOSED', after: 'IN_PROGRESS' },
+      ],
+      note: 'Closed by mistake',
+    });
   });
 });
 

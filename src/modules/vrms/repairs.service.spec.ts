@@ -85,6 +85,8 @@ function ticket(status: RepairStatus, totalCost: number | null) {
 
 function setup() {
   const prisma = {
+    // Spec 0033, AC-5: the override closers of verifierless closed rows
+    auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     repairTicket: {
       findMany: jest
         .fn()

@@ -4,7 +4,12 @@ import { applyStatusMove, MovingTicket } from './apply-status-move';
 import { Actor, createdEvent } from './audit-events';
 import { photoRows } from './photo-rules.fake';
 import type { PhotoSwitches } from './photo-rules';
-import { findMove } from './ticket-transitions';
+import {
+  findMove,
+  overrideMove,
+  type OverrideTarget,
+} from './ticket-transitions';
+import { takeQueued } from '../notifications/notify-queue';
 import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
@@ -600,5 +605,267 @@ describe('applyStatusMove', () => {
       );
       expect(queued).toHaveBeenCalledWith(tx, 'ticket-1', 'STATUS_UPDATED');
     });
+  });
+});
+
+// Spec 0033: the Admin status override through the same function
+describe('applyStatusMove with the override option', () => {
+  const admin: Actor = {
+    sub: 'admin-1',
+    email: 'admin@welinc.com',
+    name: 'Ana Reyes',
+    roles: [{ role: 'ADMIN', system: 'VRMS' }],
+    system: 'VRMS',
+  };
+  const REASON = 'Closed by mistake, the brake job is not done';
+
+  function overrideTx(mechanics: number, updateCount = 1) {
+    const made = makeTx(updateCount);
+    const raw = made.raw as typeof made.raw & {
+      ticketAssignment: { count: jest.Mock };
+    };
+    raw.ticketAssignment = {
+      count: jest.fn(() => {
+        made.calls.push('mechanics');
+        return Promise.resolve(mechanics);
+      }),
+    };
+    return { ...made, raw };
+  }
+
+  function written(raw: ReturnType<typeof overrideTx>['raw']) {
+    const [args] = raw.repairTicket.updateMany.mock.calls[0] as unknown as [
+      { data: Record<string, unknown> },
+    ];
+    return args.data;
+  }
+
+  async function run(
+    from: RepairStatus,
+    to: OverrideTarget,
+    mechanics = 1,
+    options: { photoRules?: PhotoSwitches } = {},
+  ) {
+    const made = overrideTx(mechanics);
+    await applyStatusMove(
+      made.tx,
+      ticket(from),
+      overrideMove(from, to),
+      admin,
+      REASON,
+      NOW,
+      { override: { reason: REASON }, ...options },
+    );
+    return { ...made, queued: takeQueued(made.tx) };
+  }
+
+  it('reopens a closed ticket: clears the close and the verifier, keeps no send back (AC-3, AC-5, AC-8)', async () => {
+    const { raw } = await run(RepairStatus.CLOSED, RepairStatus.IN_PROGRESS);
+    expect(written(raw)).toMatchObject({
+      repairStatus: RepairStatus.IN_PROGRESS,
+      statusChangedAt: NOW,
+      isUnlocked: false,
+      closedAt: null,
+      verifiedByUserId: null,
+      verifiedByName: null,
+      verifiedAt: null,
+      sentBackAt: null,
+    });
+    // resolvedAt cleared on the way back to work; workStartedAt only set when empty
+    expect(raw.repairIssue.updateMany).toHaveBeenCalledWith({
+      where: { repairTicketId: 'ticket-1' },
+      data: { resolvedAt: null },
+    });
+    expect(queued).toHaveBeenCalledWith(
+      expect.anything(),
+      'ticket-1',
+      'STATUS_UPDATED',
+    );
+  });
+
+  it('writes one STATUS_OVERRIDE row with the reason and no STATUS_CHANGE (AC-4)', async () => {
+    const { raw } = await run(RepairStatus.CANCELLED, RepairStatus.OPEN, 0);
+    expect(raw.auditLog.create).toHaveBeenCalledTimes(1);
+    const [args] = raw.auditLog.create.mock.calls[0] as unknown as [
+      { data: Record<string, unknown> },
+    ];
+    expect(args.data).toMatchObject({
+      repairTicketId: 'ticket-1',
+      action: 'STATUS_OVERRIDE',
+      changes: [{ field: 'repairStatus', before: 'CANCELLED', after: 'OPEN' }],
+      note: REASON,
+      createdAt: NOW,
+    });
+    expect(written(raw)).toMatchObject({
+      closedAt: null,
+      cancellationReason: null,
+    });
+  });
+
+  it('closes with no verifier and runs no photo rule (AC-3, AC-5)', async () => {
+    const { raw, calls } = await run(
+      RepairStatus.FOR_VERIFICATION,
+      RepairStatus.CLOSED,
+      1,
+      { photoRules: ALL_ON },
+    );
+    const data = written(raw);
+    expect(data).toMatchObject({
+      repairStatus: RepairStatus.CLOSED,
+      closedAt: NOW,
+    });
+    expect(data).not.toHaveProperty('verifiedByUserId');
+    expect(calls).not.toContain('photos');
+    expect(queued).toHaveBeenCalledWith(
+      expect.anything(),
+      'ticket-1',
+      'COMPLETED',
+    );
+    expect(declineWaitingExpedites).toHaveBeenCalled();
+  });
+
+  it('writes a fresh closedAt and the reason as the cancellation reason on Closed to Cancelled (AC-3, AC-5)', async () => {
+    const { raw } = await run(RepairStatus.CLOSED, RepairStatus.CANCELLED);
+    expect(written(raw)).toMatchObject({
+      closedAt: NOW,
+      cancellationReason: REASON,
+      verifiedByUserId: null,
+    });
+  });
+
+  it('clears the outside shop when it leaves Outsourced (AC-3)', async () => {
+    const { raw } = await run(
+      RepairStatus.OUTSOURCED,
+      RepairStatus.IN_PROGRESS,
+    );
+    expect(written(raw)).toMatchObject({
+      vmmsProviderId: null,
+      outsideShopName: null,
+    });
+  });
+
+  it('refuses Open with a mechanic and Assigned with none, after the row lock (AC-11)', async () => {
+    const open = overrideTx(1);
+    await expect(
+      applyStatusMove(
+        open.tx,
+        ticket(RepairStatus.CLOSED),
+        overrideMove(RepairStatus.CLOSED, RepairStatus.OPEN),
+        admin,
+        REASON,
+        NOW,
+        {
+          override: { reason: REASON },
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'HAS_MECHANICS' } });
+    expect(open.calls.slice(0, 2)).toEqual(['ticket', 'mechanics']);
+    expect(open.raw.auditLog.create).not.toHaveBeenCalled();
+
+    const assigned = overrideTx(0);
+    await expect(
+      applyStatusMove(
+        assigned.tx,
+        ticket(RepairStatus.CLOSED),
+        overrideMove(RepairStatus.CLOSED, RepairStatus.ASSIGNED),
+        admin,
+        REASON,
+        NOW,
+        {
+          override: { reason: REASON },
+        },
+      ),
+    ).rejects.toMatchObject({ response: { code: 'NO_MECHANICS' } });
+  });
+
+  it('answers the stale 409 when another write moved the ticket first (AC-11)', async () => {
+    const made = overrideTx(1, 0);
+    await expect(
+      applyStatusMove(
+        made.tx,
+        ticket(RepairStatus.CLOSED),
+        overrideMove(RepairStatus.CLOSED, RepairStatus.IN_PROGRESS),
+        admin,
+        REASON,
+        NOW,
+        {
+          override: { reason: REASON },
+        },
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(made.raw.ticketAssignment.count).not.toHaveBeenCalled();
+  });
+
+  it('queues the mechanics notice, plus the verifiers one only around verification (AC-7)', async () => {
+    const out = await run(
+      RepairStatus.FOR_VERIFICATION,
+      RepairStatus.IN_PROGRESS,
+    );
+    expect(out.queued.map((e) => e.type)).toEqual([
+      'ticket.status_overridden',
+      'ticket.override_verification',
+    ]);
+    expect(out.queued[0].data).toEqual({
+      from: 'For verification',
+      to: 'In progress',
+      reason: REASON,
+    });
+    const quiet = await run(RepairStatus.CANCELLED, RepairStatus.IN_PROGRESS);
+    expect(quiet.queued.map((e) => e.type)).toEqual([
+      'ticket.status_overridden',
+    ]);
+    // Never a normal move notice (no "verified" on an override close)
+    const close = await run(RepairStatus.IN_PROGRESS, RepairStatus.CLOSED);
+    expect(close.queued.map((e) => e.type)).toEqual([
+      'ticket.status_overridden',
+      'ticket.override_verification',
+    ]);
+  });
+
+  it('refuses the override option on a table move', async () => {
+    const made = overrideTx(1);
+    await expect(
+      applyStatusMove(
+        made.tx,
+        ticket(RepairStatus.ASSIGNED),
+        move(RepairStatus.ASSIGNED, RepairStatus.IN_PROGRESS),
+        admin,
+        REASON,
+        NOW,
+        {
+          override: { reason: REASON },
+        },
+      ),
+    ).rejects.toThrow('Only the override move');
+  });
+});
+
+describe('overrideMove', () => {
+  it('is cancel, forward or back by the open status order (State transitions)', () => {
+    expect(
+      overrideMove(RepairStatus.IN_PROGRESS, RepairStatus.CANCELLED).kind,
+    ).toBe('cancel');
+    expect(
+      overrideMove(RepairStatus.IN_PROGRESS, RepairStatus.CLOSED).kind,
+    ).toBe('forward');
+    expect(
+      overrideMove(RepairStatus.OPEN, RepairStatus.FOR_VERIFICATION).kind,
+    ).toBe('forward');
+    expect(
+      overrideMove(RepairStatus.FOR_VERIFICATION, RepairStatus.ASSIGNED).kind,
+    ).toBe('back');
+    expect(
+      overrideMove(RepairStatus.OPEN, RepairStatus.ASSIGNED),
+    ).toMatchObject({
+      id: 'OV',
+      from: [RepairStatus.OPEN],
+      trigger: 'override',
+    });
+  });
+
+  it('never enters the table, so findMove does not see it', () => {
+    expect(
+      findMove(RepairStatus.CLOSED, RepairStatus.IN_PROGRESS),
+    ).toBeUndefined();
   });
 });
