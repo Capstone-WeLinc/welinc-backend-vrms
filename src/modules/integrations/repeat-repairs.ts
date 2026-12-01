@@ -155,3 +155,87 @@ export function repeatRepairPayload(input: {
     occurredAt: input.occurredAt.toISOString(),
   };
 }
+
+/** Spec 0036, AC-14: one category of a truck that already meets the recurring rule. */
+export type RecurringIssue = {
+  categoryId: string;
+  categoryName: string;
+  count: number;
+  lastRepairNumber: string;
+  lastClosedAt: Date;
+};
+
+/** The truck's closed tickets in the window, with their issue categories and names. */
+type ClosedWithNames = {
+  id: string;
+  repairNumber: string;
+  closedAt: Date | null;
+  issues: { category: { id: string; name: string } | null }[];
+};
+
+/**
+ * Spec 0036, AC-14: the categories of a truck's closed tickets in the window that reach the
+ * repeat count, through repeatCategories() so the hint and the mark never count differently.
+ * repeatCategories() doesn't filter by date, so the caller passes only tickets in the window.
+ */
+export function recurringIssuesOf(
+  closed: ClosedWithNames[],
+  count: number,
+): RecurringIssue[] {
+  const names = new Map<string, string>();
+  const inWindow: ClosedInWindow[] = closed.flatMap((t) => {
+    if (!t.closedAt) return [];
+    const categoryIds = t.issues.flatMap((i) => {
+      if (!i.category) return [];
+      names.set(i.category.id, i.category.name);
+      return [i.category.id];
+    });
+    return [
+      {
+        id: t.id,
+        repairNumber: t.repairNumber,
+        closedAt: t.closedAt,
+        categoryIds,
+      },
+    ];
+  });
+  const hits = repeatCategories([...names.keys()], inWindow, count);
+  return [...hits]
+    .map(([categoryId, tickets]) => {
+      const last = tickets[tickets.length - 1];
+      return {
+        categoryId,
+        categoryName: names.get(categoryId) ?? '',
+        count: tickets.length,
+        lastRepairNumber: last.repairNumber,
+        lastClosedAt: last.closedAt,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.count - a.count || a.categoryName.localeCompare(b.categoryName),
+    );
+}
+
+/** Reads the truck's closed tickets in the window and answers its recurring categories. */
+export async function vehicleRecurringIssues(
+  db: Pick<Prisma.TransactionClient, 'repairTicket'>,
+  vehicleId: string,
+  rule: RepeatRule,
+  now: Date,
+): Promise<RecurringIssue[]> {
+  const rows = await db.repairTicket.findMany({
+    where: {
+      vehicleId,
+      repairStatus: 'CLOSED',
+      closedAt: { gte: new Date(now.getTime() - rule.windowDays * DAY_MS) },
+    },
+    select: {
+      id: true,
+      repairNumber: true,
+      closedAt: true,
+      issues: { select: { category: { select: { id: true, name: true } } } },
+    },
+  });
+  return recurringIssuesOf(rows, rule.count);
+}

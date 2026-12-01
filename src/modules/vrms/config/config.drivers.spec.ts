@@ -1,3 +1,4 @@
+import { FakeSettings } from '../../../settings/settings.fake';
 import { NotFoundException } from '@nestjs/common';
 import { defaultAbility } from '../../../auth/permissions/permissions.fake';
 import { UserRole } from '../../../auth/built-in-roles.testing';
@@ -23,7 +24,10 @@ describe('ConfigService.listDrivers', () => {
     const prisma = { driver: { findMany: jest.fn().mockResolvedValue(rows) } };
     return {
       prisma,
-      service: new ConfigService(prisma as unknown as PrismaService),
+      service: new ConfigService(
+        prisma as unknown as PrismaService,
+        new FakeSettings(),
+      ),
     };
   }
 

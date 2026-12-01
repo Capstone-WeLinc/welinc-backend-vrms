@@ -1,3 +1,4 @@
+import { FakeSettings } from '../../settings/settings.fake';
 import { RepairStatus } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma.service';
 import { MechanicRoster } from './mechanic-roster.service';
@@ -237,6 +238,7 @@ describe('the picker and the Users page share one Occupied rule', () => {
     };
     const rows = await new ConfigService(
       prisma as unknown as PrismaService,
+      new FakeSettings(),
     ).listAvailableMechanics();
     expect(rows[0]).toMatchObject({ openCount: 2, busy: false });
     expect(isOccupied([S.ON_HOLD, S.FOR_VERIFICATION])).toBe(false);

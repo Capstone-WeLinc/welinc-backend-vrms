@@ -5,10 +5,15 @@ import { OPEN_STATUSES } from '../ticket-statuses';
 import { vehicleOdometerFloor } from '../odometer';
 import { isOccupied } from '../mechanic-workload';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { SettingsService } from '../../../settings/settings.service';
+import { vehicleRecurringIssues } from '../../integrations/repeat-repairs';
 
 @Injectable()
 export class ConfigService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+  ) {}
 
   // ─── Garages ────────────────────────────────────────────────────────────────
 
@@ -51,42 +56,59 @@ export class ConfigService {
     });
     if (!vehicle) throw new NotFoundException('Vehicle not found');
 
-    const [lastOdometer, lastClosed, lastTicket, openTicket, retirement] =
-      await Promise.all([
-        vehicleOdometerFloor(this.prisma, id),
-        this.prisma.repairTicket.aggregate({
-          _max: { closedAt: true },
-          where: { vehicleId: id, repairStatus: RepairStatus.CLOSED },
-        }),
-        this.prisma.repairTicket.findFirst({
-          where: {
-            vehicleId: id,
-            repairStatus: { not: RepairStatus.CANCELLED },
-          },
-          orderBy: { createdAt: 'desc' },
-          select: {
-            driver: {
-              select: {
-                id: true,
-                name: true,
-                licenseNumber: true,
-                isActive: true,
-                deletedAt: true,
-              },
+    // Spec 0036, AC-14: the same rule and settings that mark a ticket a recurring issue
+    const repeatWindowDays = this.settings.get('repairs.repeatWindowDays');
+    const [
+      lastOdometer,
+      lastClosed,
+      lastTicket,
+      openTicket,
+      retirement,
+      recurringIssues,
+    ] = await Promise.all([
+      vehicleOdometerFloor(this.prisma, id),
+      this.prisma.repairTicket.aggregate({
+        _max: { closedAt: true },
+        where: { vehicleId: id, repairStatus: RepairStatus.CLOSED },
+      }),
+      this.prisma.repairTicket.findFirst({
+        where: {
+          vehicleId: id,
+          repairStatus: { not: RepairStatus.CANCELLED },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          driver: {
+            select: {
+              id: true,
+              name: true,
+              licenseNumber: true,
+              isActive: true,
+              deletedAt: true,
             },
           },
-        }),
-        this.prisma.repairTicket.findFirst({
-          where: { vehicleId: id, repairStatus: { in: OPEN_STATUSES } },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true, repairNumber: true, repairStatus: true },
-        }),
-        // AC-28: a truck waiting on VMMS's retirement decision takes no new ticket
-        this.prisma.retirementRequest.findFirst({
-          where: { vehicleId: id, status: 'WAITING' },
-          select: { id: true },
-        }),
-      ]);
+        },
+      }),
+      this.prisma.repairTicket.findFirst({
+        where: { vehicleId: id, repairStatus: { in: OPEN_STATUSES } },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, repairNumber: true, repairStatus: true },
+      }),
+      // AC-28: a truck waiting on VMMS's retirement decision takes no new ticket
+      this.prisma.retirementRequest.findFirst({
+        where: { vehicleId: id, status: 'WAITING' },
+        select: { id: true },
+      }),
+      vehicleRecurringIssues(
+        this.prisma,
+        id,
+        {
+          count: this.settings.get('repairs.repeatCount'),
+          windowDays: repeatWindowDays,
+        },
+        new Date(),
+      ),
+    ]);
 
     const driver = lastTicket?.driver;
     const lastDriver =
@@ -110,6 +132,8 @@ export class ConfigService {
       lastRepairAt: lastClosed._max.closedAt,
       lastDriver,
       openTicket,
+      recurringIssues,
+      repeatWindowDays,
     };
   }
 
