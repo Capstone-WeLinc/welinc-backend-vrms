@@ -20,6 +20,8 @@ import {
 } from '../../../openapi/decorators';
 import {
   ApproveShopJobDto,
+  BringBackDto,
+  BringBackResponse,
   CloseShopJobDto,
   CloseShopJobResponse,
   JobOrderResponse,
@@ -141,5 +143,23 @@ export class OutsourcingController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.outsourcing.returnJob(id, dto, req.user, ability);
+  }
+
+  // 0002 AC-29: the shop can't do it; the ticket comes back to Open
+  @ApiOkResponse({ type: BringBackResponse })
+  @ApiErrors(400, [null])
+  @ApiErrors(404, [null])
+  @ApiErrors(409, [null])
+  @ApiErrors(422, ['WRONG_STATUS', 'WRONG_JOB_STATE'])
+  @RequirePermission('ticket.outsource')
+  @HttpCode(200)
+  @Post(':id/outsource/bring-back')
+  bringBack(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: BringBackDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.outsourcing.bringBack(id, dto, req.user, ability);
   }
 }

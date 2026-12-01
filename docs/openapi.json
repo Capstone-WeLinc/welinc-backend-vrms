@@ -7691,148 +7691,6 @@
         ]
       }
     },
-    "/vrms/repairs/{id}/outside-shop": {
-      "put": {
-        "operationId": "RepairsController_pickOutsideShop",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PickOutsideShopDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TicketDetailResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`SHOP_NOT_FOUND`, `TICKET_LOCKED` or no `code`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/CodedError"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "SHOP_NOT_FOUND",
-                            "TICKET_LOCKED"
-                          ]
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No valid credentials",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedError"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not allowed for this caller",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedError"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "`NOT_OUTSOURCED`, `SHOP_ALREADY_SET` or no `code`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/CodedError"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "NOT_OUTSOURCED",
-                            "SHOP_ALREADY_SET"
-                          ]
-                        }
-                      }
-                    }
-                  ]
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`VMMS_UNAVAILABLE`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "allOf": [
-                    {
-                      "$ref": "#/components/schemas/CodedError"
-                    },
-                    {
-                      "properties": {
-                        "code": {
-                          "type": "string",
-                          "enum": [
-                            "VMMS_UNAVAILABLE"
-                          ]
-                        }
-                      },
-                      "required": [
-                        "code"
-                      ]
-                    }
-                  ]
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "userToken": []
-          }
-        ],
-        "tags": [
-          "Repair Tickets"
-        ]
-      }
-    },
     "/vrms/repairs/{id}/outsource": {
       "post": {
         "operationId": "OutsourcingController_send",
@@ -8093,6 +7951,129 @@
                           "type": "string",
                           "enum": [
                             "ALREADY_DECIDED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
+    "/vrms/repairs/{id}/outsource/bring-back": {
+      "post": {
+        "operationId": "OutsourcingController_bringBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BringBackDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BringBackResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`WRONG_STATUS` or `WRONG_JOB_STATE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "WRONG_STATUS",
+                            "WRONG_JOB_STATE"
                           ]
                         }
                       },
@@ -11164,6 +11145,35 @@
           "unreadGroups"
         ]
       },
+      "BringBackDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason",
+          "lastUpdatedAt"
+        ]
+      },
+      "BringBackResponse": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "$ref": "#/components/schemas/TicketDetailResponse"
+          }
+        },
+        "required": [
+          "ticket"
+        ]
+      },
       "ChangeDueDateDto": {
         "type": "object",
         "properties": {
@@ -12686,25 +12696,6 @@
           "name"
         ]
       },
-      "PickOutsideShopDto": {
-        "type": "object",
-        "properties": {
-          "vmmsProviderId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "lastUpdatedAt": {
-            "type": "string"
-          },
-          "reason": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "vmmsProviderId",
-          "lastUpdatedAt"
-        ]
-      },
       "PreferenceChangeDto": {
         "type": "object",
         "properties": {
@@ -13795,10 +13786,6 @@
             "nullable": true,
             "description": "The outside shop's name from VMMS's list, set on the move to Outsourced (spec 0029, AC-36)"
           },
-          "needsOutsideShop": {
-            "type": "boolean",
-            "description": "Outsourced or Pending approval with no shop picked, from before the picker (spec 0029, AC-36)"
-          },
           "garageLocation": {
             "type": "string",
             "description": "The garage name"
@@ -14114,7 +14101,6 @@
           "followUpTicket",
           "truckRemoved",
           "outsideShopName",
-          "needsOutsideShop",
           "garageLocation",
           "odometerReading",
           "closingOdometer",
@@ -14262,10 +14248,6 @@
             "type": "string",
             "nullable": true,
             "description": "The outside shop's name from VMMS's list, set on the move to Outsourced (spec 0029, AC-36)"
-          },
-          "needsOutsideShop": {
-            "type": "boolean",
-            "description": "Outsourced or Pending approval with no shop picked, from before the picker (spec 0029, AC-36)"
           },
           "garageLocation": {
             "type": "string",
@@ -14578,7 +14560,6 @@
           "followUpTicket",
           "truckRemoved",
           "outsideShopName",
-          "needsOutsideShop",
           "garageLocation",
           "odometerReading",
           "closingOdometer",
@@ -15155,10 +15136,6 @@
             "nullable": true,
             "description": "The outside shop's name from VMMS's list, set on the move to Outsourced (spec 0029, AC-36)"
           },
-          "needsOutsideShop": {
-            "type": "boolean",
-            "description": "Outsourced or Pending approval with no shop picked, from before the picker (spec 0029, AC-36)"
-          },
           "garageLocation": {
             "type": "string",
             "description": "The garage name"
@@ -15376,7 +15353,6 @@
           "followUpTicket",
           "truckRemoved",
           "outsideShopName",
-          "needsOutsideShop",
           "garageLocation",
           "odometerReading",
           "closingOdometer",

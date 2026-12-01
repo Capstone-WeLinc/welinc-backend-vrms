@@ -299,12 +299,6 @@ export class TicketView {
   })
   outsideShopName!: string | null;
 
-  @ApiProperty({
-    description:
-      'Outsourced or Pending approval with no shop picked, from before the picker (spec 0029, AC-36)',
-  })
-  needsOutsideShop!: boolean;
-
   @ApiProperty({ description: 'The garage name' })
   garageLocation!: string;
 

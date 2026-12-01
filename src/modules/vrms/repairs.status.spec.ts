@@ -125,7 +125,10 @@ function setup(
   const tx = {
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
     // Spec 0038: the detail's outside shop job
-    outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
+    outsourcedJob: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     repairPart: {
       deleteMany: jest.fn().mockResolvedValue({}),
       createMany: jest.fn().mockResolvedValue({}),
@@ -158,7 +161,10 @@ function setup(
     },
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
     // Spec 0038: the detail's outside shop job
-    outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
+    outsourcedJob: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     auditLog: {
       create: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),

@@ -64,6 +64,8 @@ export type DueTrigger =
   | 'KNOWN_FIX'
   | 'REFERRAL'
   | 'BACKFILL'
+  // Spec 0038, 0002 AC-29
+  | 'BROUGHT_BACK'
   | { expedite: string }
   | { reset: string };
 
@@ -195,6 +197,8 @@ function prefix(trigger: DueTrigger): string {
       return 'Issues added from VMMS. ';
     case 'BACKFILL':
       return 'Due date set by the new rules. ';
+    case 'BROUGHT_BACK':
+      return 'Brought back in house. ';
   }
 }
 

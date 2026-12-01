@@ -22,6 +22,7 @@ import {
 } from '../audit-events';
 import type {
   ApproveShopJobDto,
+  BringBackDto,
   CloseShopJobDto,
   ReturnShopJobDto,
   SendToShopDto,
@@ -639,6 +640,79 @@ export class OutsourcingService {
         this.repairs.outsourceApprovalPolicy(),
       ),
     };
+  }
+
+  // ── Bring back in house (0002 AC-29, AC-30) ─────────────────────────────────
+
+  /**
+   * 0002 AC-29: the shop can't do it. The job at the shop ends as PULLED_BACK (a ticket with no
+   * open job just moves, 0038 AC-7), the ticket moves with M15 to Open with the shop cleared, and
+   * the due date is worked out again by the priority and issue rule.
+   */
+  async bringBack(
+    id: string,
+    dto: BringBackDto,
+    user: Actor,
+    ability: AppAbility,
+  ) {
+    const ticket = await this.readable(id, ability);
+    if (ticket.repairStatus !== RepairStatus.OUTSOURCED) {
+      throw wrongStatus(ticket.repairStatus, 'brought back in house');
+    }
+    assertFresh(ticket, dto.lastUpdatedAt);
+    const now = new Date();
+    const reason = dto.reason.trim();
+    const move = findMove(RepairStatus.OUTSOURCED, RepairStatus.OPEN)!;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM repair_tickets WHERE id = ${id}::uuid FOR UPDATE`;
+      const open = await tx.outsourcedJob.findFirst({
+        where: { repairTicketId: id, state: { in: OPEN_JOB_STATES } },
+      });
+      if (open && open.state !== 'AT_SHOP') throw jobNotAtShop();
+
+      await applyStatusMove(tx, ticket, move, user, null, now, {
+        // VMMS hears OPEN, which it accepts after OUTSOURCED
+        data: { vmmsProviderId: null, outsideShopName: null },
+        audit: outsourceEvent(
+          'OUTSOURCE_BROUGHT_BACK',
+          { from: ticket.repairStatus, to: move.to },
+          open
+            ? [
+                ['shop', open.shopName],
+                [
+                  'jobOrder',
+                  jobOrderNumber(ticket.repairNumber, open.sequence),
+                ],
+                ['outsourcedJobId', open.id],
+              ]
+            : [['shop', ticket.outsideShopName]],
+          reason,
+        ),
+        auditAt: now,
+      });
+      if (open) {
+        const { count } = await tx.outsourcedJob.updateMany({
+          where: { id: open.id, state: 'AT_SHOP' },
+          data: { state: 'PULLED_BACK', endedAt: now, endReason: reason },
+        });
+        if (count === 0) throw jobNotAtShop();
+      }
+      // The shop's date no longer holds: the priority and issue rule again
+      await this.repairs.recomputeDueAt(tx, id, {
+        trigger: 'BROUGHT_BACK',
+        actor: user,
+        now,
+        at: stampedAt(now, 1),
+        includeOutsource: true,
+      });
+      await this.notifications.notify(tx, personActor(user), []);
+    });
+
+    this.logger.log(
+      `Ticket ${ticket.repairNumber} brought back in house by ${user.email}`,
+    );
+    return { ticket: await this.presented(id, ability) };
   }
 
   // ── Job order (0002 AC-24 to AC-27) ─────────────────────────────────────────

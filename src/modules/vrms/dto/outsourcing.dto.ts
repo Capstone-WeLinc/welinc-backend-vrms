@@ -244,3 +244,22 @@ export class ShopJobDecisionResponse {
   @ApiProperty({ type: OutsourcedJobView })
   job!: OutsourcedJobView;
 }
+
+/** POST /vrms/repairs/:id/outsource/bring-back (0002 AC-29). */
+export class BringBackDto {
+  @ApiProperty({ minLength: 5, maxLength: 500 })
+  @Transform(trim)
+  @IsString()
+  @Length(5, 500, { message: 'Say why, in 5 to 500 characters.' })
+  reason: string;
+
+  @ApiProperty({ format: 'date-time' })
+  @IsISO8601()
+  lastUpdatedAt: string;
+}
+
+/** 200 from a bring back: the ticket in full. */
+export class BringBackResponse {
+  @ApiProperty({ type: TicketDetailResponse })
+  ticket!: TicketDetailResponse;
+}

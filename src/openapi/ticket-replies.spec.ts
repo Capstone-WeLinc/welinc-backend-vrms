@@ -76,7 +76,6 @@ const ROW = {
   isRepeatRepair: false,
   truckRemoved: false,
   outsideShopName: null,
-  needsOutsideShop: false,
   garageLocation: 'Main Garage',
   odometerReading: 120500,
   priority: 'HIGH',

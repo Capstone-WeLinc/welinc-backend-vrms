@@ -75,6 +75,13 @@ function makeTx(
         return Promise.resolve({ count: updateCount });
       }),
     },
+    // Spec 0038, AC-7: a cancel or an override out of a shop status ends the open shop job
+    outsourcedJob: {
+      updateMany: jest.fn(() => {
+        calls.push('job.end');
+        return Promise.resolve({ count: 0 });
+      }),
+    },
     repairIssue: {
       update: jest.fn(() => {
         calls.push('issue.update');
@@ -869,5 +876,39 @@ describe('overrideMove', () => {
     expect(
       findMove(RepairStatus.CLOSED, RepairStatus.IN_PROGRESS),
     ).toBeUndefined();
+  });
+});
+
+describe('applyStatusMove and the open shop job (spec 0038, AC-7)', () => {
+  it('ends the open job as CANCELLED on a cancel', async () => {
+    const { tx, raw } = makeTx();
+    await applyStatusMove(
+      tx,
+      ticket(RepairStatus.OUTSOURCED),
+      move(RepairStatus.OUTSOURCED, RepairStatus.CANCELLED),
+      actor,
+      'Truck sold',
+      NOW,
+    );
+    expect(raw.outsourcedJob.updateMany).toHaveBeenCalledWith({
+      where: {
+        repairTicketId: 'ticket-1',
+        state: { in: ['AT_SHOP', 'AWAITING_APPROVAL'] },
+      },
+      data: { state: 'CANCELLED', endedAt: NOW, endReason: 'Ticket cancelled' },
+    });
+  });
+
+  it('leaves jobs alone on any other move', async () => {
+    const { tx, raw } = makeTx();
+    await applyStatusMove(
+      tx,
+      ticket(RepairStatus.ASSIGNED),
+      move(RepairStatus.ASSIGNED, RepairStatus.IN_PROGRESS),
+      actor,
+      null,
+      NOW,
+    );
+    expect(raw.outsourcedJob.updateMany).not.toHaveBeenCalled();
   });
 });

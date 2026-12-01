@@ -103,7 +103,10 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
   const tx = {
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
     // Spec 0038: the detail's outside shop job
-    outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
+    outsourcedJob: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     repairTicket: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUniqueOrThrow: jest.fn().mockResolvedValue(row),
@@ -135,7 +138,10 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
     },
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
     // Spec 0038: the detail's outside shop job
-    outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
+    outsourcedJob: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     // Typical hours for linked entries; this ticket has none
     $queryRaw: jest.fn().mockResolvedValue([]),

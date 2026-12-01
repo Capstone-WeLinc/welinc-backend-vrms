@@ -139,6 +139,7 @@ function setup(opts: Opts = {}) {
       overAuthorizedPercent: 10,
     }),
     repeatRule: () => ({ count: 3, windowDays: 90 }),
+    recomputeDueAt: jest.fn(() => Promise.resolve(true)),
   } as unknown as RepairsService;
   const notifications = new FakeNotifications();
   const service = new OutsourcingService(
@@ -148,7 +149,7 @@ function setup(opts: Opts = {}) {
     notifications.asService(),
     {} as AttachmentsService,
   );
-  return { service, audits, jobUpdates, db, notifications };
+  return { service, audits, jobUpdates, db, notifications, repairs };
 }
 
 const body = (over: Record<string, unknown> = {}) => ({
@@ -405,5 +406,54 @@ describe('the close tells the approvers (0004 AC-44)', () => {
     const quiet = setup();
     await quiet.service.close('t1', body(), admin, defaultAbility(admin));
     expect(quiet.notifications.calls).toHaveLength(0);
+  });
+});
+
+describe('OutsourcingService.bringBack (0002 AC-29, 0038 AC-7)', () => {
+  const back = {
+    reason: 'Shop has no parts',
+    lastUpdatedAt: UPDATED.toISOString(),
+  };
+
+  it('pulls the job back, moves with M15 to Open clearing the shop, and works the due date out again', async () => {
+    const s = setup();
+    await s.service.bringBack('t1', back, admin, defaultAbility(admin));
+    const [, , move, , , , options] =
+      jest.mocked(applyStatusMove).mock.calls[0];
+    expect(move.id).toBe('M15');
+    expect(options?.data).toEqual({
+      vmmsProviderId: null,
+      outsideShopName: null,
+    });
+    expect(options?.audit).toMatchObject({
+      action: 'OUTSOURCE_BROUGHT_BACK',
+      note: 'Shop has no parts',
+    });
+    expect(s.jobUpdates[0]).toMatchObject({
+      state: 'PULLED_BACK',
+      endReason: 'Shop has no parts',
+    });
+    expect(
+      jest.mocked(s.repairs.recomputeDueAt).mock.calls[0][2],
+    ).toMatchObject({ trigger: 'BROUGHT_BACK', includeOutsource: true });
+  });
+
+  it('just moves a ticket that has no open job (old data)', async () => {
+    const s = setup({ jobState: null });
+    await s.service.bringBack('t1', back, admin, defaultAbility(admin));
+    expect(applyStatusMove).toHaveBeenCalled();
+    expect(s.jobUpdates).toHaveLength(0);
+  });
+
+  it('answers 422 outside Outsourced', async () => {
+    const e = await refusal(
+      setup({ status: RepairStatus.PENDING_APPROVAL }).service.bringBack(
+        't1',
+        back,
+        admin,
+        defaultAbility(admin),
+      ),
+    );
+    expect(codeOf(e)).toBe('WRONG_STATUS');
   });
 });

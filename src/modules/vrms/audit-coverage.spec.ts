@@ -161,13 +161,6 @@ const COVERAGE: Entry[] = [
     writes: ['DELIVERY_DISMISSED'],
     provedBy: 'integrations/deliveries/deliveries.service.spec.ts',
   },
-  {
-    // Spec 0029, AC-36: the late outside shop pick
-    method: 'pickOutsideShop',
-    file: 'vrms/ticket-edits.service.ts',
-    writes: ['TICKET_EDITED'],
-    provedBy: 'vrms/ticket-edits.spec.ts',
-  },
   // Spec 0029 (child 0003), AC-18, AC-19 and AC-25: BMS expedite requests and the due date
   {
     method: 'receive',

@@ -304,6 +304,13 @@ type OwnedTicket = Prisma.RepairTicketGetPayload<{
 // ── Service ───────────────────────────────────────────────────────────────────
 
 /** The relations a ticket is loaded with, for formatTicket. */
+/** Where the cost save works on an open ticket (spec 0038, AC-6b adds the outside shop statuses). */
+const COST_SAVE_STATUSES: readonly RepairStatus[] = [
+  RepairStatus.FOR_VERIFICATION,
+  RepairStatus.OUTSOURCED,
+  RepairStatus.PENDING_APPROVAL,
+];
+
 export const ticketInclude = {
   // isActive: spec 0029, AC-35's "Truck removed in VMMS"; vmmsVehicleId: spec 0033, AC-10
   vehicle: {
@@ -1714,13 +1721,14 @@ export class RepairsService {
       throw new ConflictException(STALE_TICKET);
     }
 
-    // Cost encoding only available at FOR_VERIFICATION or once finished
+    // Cost encoding only available at FOR_VERIFICATION or once finished. Spec 0038, AC-6b: also
+    // at an outside shop, so in house parts and labour spent before the send can be recorded
     if (
-      ticket.repairStatus !== RepairStatus.FOR_VERIFICATION &&
+      !COST_SAVE_STATUSES.includes(ticket.repairStatus) &&
       !isFinished(ticket.repairStatus)
     ) {
       throw new BadRequestException(
-        'Cost encoding is only available once the ticket reaches "For Verification" status.',
+        'Cost encoding is only available from "For Verification", or while the ticket is at an outside shop.',
       );
     }
 
@@ -2199,11 +2207,8 @@ export class RepairsService {
       // Spec 0029, AC-35: worked out on read, never stored. An open ticket whose truck VMMS
       // removed; the Admin cancels it, or VMMS reactivates the truck and the sync clears it
       truckRemoved: open && !ticket.vehicle.isActive,
-      // Spec 0029, AC-36: the outside shop the ticket went to, picked from VMMS's list. A ticket
-      // outsourced before the picker existed has none, and the detail page asks for one
+      // Spec 0029, AC-36 and spec 0038: the outside shop the ticket went to, set by a send
       outsideShopName: ticket.outsideShopName,
-      needsOutsideShop:
-        atOutsideShop(ticket.repairStatus) && !ticket.vmmsProviderId,
       // Spec 0019, AC-4: so the details edit can tell a swap from the same driver
       driverId: ticket.driverId,
       garageLocation: ticket.garage.name,
