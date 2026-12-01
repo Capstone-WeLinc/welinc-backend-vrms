@@ -173,6 +173,34 @@ export class TicketAbilitiesView {
 }
 
 /** One ticket as a list row. */
+/** Spec 0029 (child 0005), AC-28: a ticket linked through a declined retirement. */
+export class TicketLinkView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'REP-20261203-K7Q2' })
+  repairNumber!: string;
+}
+
+/** AC-28: the retirement request a beyond repair close sent, and VMMS's answer. */
+export class TicketRetirementView {
+  @ApiProperty({ enum: ['WAITING', 'APPROVED', 'DECLINED'] })
+  status!: 'WAITING' | 'APPROVED' | 'DECLINED';
+
+  @ApiProperty({ description: 'Why the Admin closed it as beyond repair' })
+  reason!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: "VMMS's reason, when declined",
+  })
+  decisionReason!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
+  decidedAt!: string | null;
+}
+
 export class TicketView {
   @ApiProperty()
   id!: string;
@@ -210,6 +238,32 @@ export class TicketView {
       'The VMMS work order number when the ticket was opened from a VMMS referral (spec 0029, AC-12)',
   })
   fromVmmsWorkOrder!: string | null;
+
+  @ApiProperty({
+    enum: ['INSPECTION', 'FUEL_ANOMALY'],
+    nullable: true,
+    description:
+      'What the VMMS referral the ticket was opened from came from (spec 0029 child 0005, AC-30)',
+  })
+  fromVmmsSource!: 'INSPECTION' | 'FUEL_ANOMALY' | null;
+
+  @ApiProperty({ type: TicketRetirementView, nullable: true })
+  retirement!: TicketRetirementView | null;
+
+  @ApiProperty({
+    type: TicketLinkView,
+    nullable: true,
+    description:
+      'The ticket this one follows, after VMMS declined retiring the truck',
+  })
+  previousTicket!: TicketLinkView | null;
+
+  @ApiProperty({
+    type: TicketLinkView,
+    nullable: true,
+    description: 'The ticket opened after VMMS declined retiring the truck',
+  })
+  followUpTicket!: TicketLinkView | null;
 
   @ApiProperty({
     description:

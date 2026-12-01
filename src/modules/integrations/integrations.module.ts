@@ -24,6 +24,7 @@ import { NoStoreMiddleware } from './no-store.middleware';
 import { RegisterRequestsController } from './register-requests/register-requests.controller';
 import { RegisterRequestsService } from './register-requests/register-requests.service';
 import { ReferralIntakeService } from './referrals/referral-intake.service';
+import { RetirementDecisionsService } from './retirement-decisions/retirement-decisions.service';
 import { ReferralsController } from './referrals/referrals.controller';
 import { ReferralsService } from './referrals/referrals.service';
 import { VmmsIntegrationsController } from './vmms-integrations.controller';
@@ -46,6 +47,7 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
   ],
   providers: [
     ReferralIntakeService,
+    RetirementDecisionsService,
     ReferralsService,
     ServiceTokens,
     DeliveryStore,

@@ -24,6 +24,8 @@ export const NOTIFICATION_TYPES = [
   'ticket.overdue',
   'referral.received',
   'expedite.received',
+  // Spec 0029 (child 0005), AC-28: VMMS answered a beyond repair close
+  'retirement.decided',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -378,6 +380,29 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
         : `BMS asks to hurry ${s(d, 'plate')} for ${s(d, 'joNumber')}.`,
     }),
   },
+  'retirement.decided': {
+    label: 'VMMS decides on retiring a truck',
+    group: 'Other systems',
+    category: 'INTEGRATION',
+    // Declined opens a new ticket someone has to pick up
+    severity: (d) => (d.decision === 'DECLINED' ? 'WARNING' : 'INFO'),
+    recipients: [{ kind: 'permission', key: 'integration.respond' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d) =>
+      d.decision === 'DECLINED'
+        ? {
+            title: `VMMS declined retiring ${s(d, 'plate')}`,
+            message: d.newRepairNumber
+              ? `${s(d, 'newRepairNumber')} is open for it: "${s(d, 'reason')}"`
+              : `"${s(d, 'reason')}"`,
+          }
+        : {
+            title: `VMMS retired ${s(d, 'plate')}`,
+            message: `${s(d, 'repairNumber')} was its last repair.`,
+          },
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -389,7 +414,7 @@ export function emailSettingKey(type: NotificationType): EmailSettingKey {
   return `notifications.email.${type.replace('.', '_')}` as EmailSettingKey;
 }
 
-/** The 12 email default keys (type only import: the settings catalog imports this file). */
+/** The email default keys (type only import: the settings catalog imports this file). */
 export type EmailSettingKey = Extract<
   SettingKey,
   `notifications.email.${string}`

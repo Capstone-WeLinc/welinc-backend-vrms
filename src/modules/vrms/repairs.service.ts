@@ -315,8 +315,23 @@ export const ticketInclude = {
   // Spec 0029, AC-12: the referral a ticket was opened from, for the "From VMMS WO-…" chip
   referrals: {
     where: { status: 'OPENED_TICKET' },
-    select: { workOrderNumber: true },
+    select: { workOrderNumber: true, source: true },
     take: 1,
+  },
+  // Spec 0029 (child 0005), AC-28: the retirement request and the tickets a decline links
+  retirementRequest: {
+    select: {
+      status: true,
+      reason: true,
+      decisionReason: true,
+      decidedAt: true,
+    },
+  },
+  previousTicket: { select: { id: true, repairNumber: true } },
+  followUpTickets: {
+    orderBy: { createdAt: 'asc' },
+    take: 1,
+    select: { id: true, repairNumber: true },
   },
   issues: issueInclude,
   assignments: {
@@ -2083,6 +2098,16 @@ export class RepairsService {
       // Spec 0029, AC-12: both null on a ticket opened from a VMMS referral
       driverName: ticket.driver?.name ?? null,
       fromVmmsWorkOrder: ticket.referrals?.[0]?.workOrderNumber ?? null,
+      fromVmmsSource: ticket.referrals?.[0]?.source ?? null,
+      retirement: ticket.retirementRequest
+        ? {
+            ...ticket.retirementRequest,
+            decidedAt:
+              ticket.retirementRequest.decidedAt?.toISOString() ?? null,
+          }
+        : null,
+      previousTicket: ticket.previousTicket ?? null,
+      followUpTicket: ticket.followUpTickets?.[0] ?? null,
       // Spec 0029, AC-35: worked out on read, never stored. An open ticket whose truck VMMS
       // removed; the Admin cancels it, or VMMS reactivates the truck and the sync clears it
       truckRemoved: open && !ticket.vehicle.isActive,
