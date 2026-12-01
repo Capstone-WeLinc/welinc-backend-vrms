@@ -1,4 +1,15 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+  Req,
+} from '@nestjs/common';
+import type { AuthUser } from '../../../auth/account-check';
+import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
+import { VehicleHistoryQueryDto } from '../dto/vehicle-history-query.dto';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
 import { VehicleChangesQueryDto } from '../dto/vehicle-changes-query.dto';
 import { VehiclesService } from './vehicles.service';
@@ -29,5 +40,18 @@ export class VehiclesController {
     @Query() query: VehicleChangesQueryDto,
   ) {
     return this.vehicles.changes(id, query);
+  }
+
+  // GET /vrms/vehicles/:id/history (spec 0036, AC-8 to AC-12): full for ticket.view_all and
+  // vehicle.manage; a mechanic only through an open ticket of theirs on the truck, else 404
+  @RequirePermission('ticket.view', 'ticket.view_all', 'vehicle.manage')
+  @Get(':id/history')
+  history(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: VehicleHistoryQueryDto,
+    @CurrentAbility() ability: AppAbility,
+    @Req() req: { user: AuthUser },
+  ) {
+    return this.vehicles.history(id, query, ability, req.user.sub);
   }
 }

@@ -1,3 +1,4 @@
+import { FakeSettings } from '../../../settings/settings.fake';
 import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma.service';
 import { ConfigService } from './config.service';
@@ -29,7 +30,10 @@ describe('ConfigService.listAvailableMechanics', () => {
         ]),
       },
     };
-    const service = new ConfigService(prisma as unknown as PrismaService);
+    const service = new ConfigService(
+      prisma as unknown as PrismaService,
+      new FakeSettings(),
+    );
     const rows = await service.listAvailableMechanics();
     expect(rows[0]).toMatchObject({
       openCount: 2,
@@ -54,7 +58,12 @@ describe('ConfigService.vehicleSummary', () => {
     vehicleType: { id: 't1', name: '6 wheeler' },
   };
   function setup(
-    over: { vehicle?: unknown; driver?: unknown; waiting?: boolean } = {},
+    over: {
+      vehicle?: unknown;
+      driver?: unknown;
+      waiting?: boolean;
+      closed?: unknown[];
+    } = {},
   ) {
     const prisma = {
       vehicle: {
@@ -74,6 +83,8 @@ describe('ConfigService.vehicleSummary', () => {
           .fn()
           .mockResolvedValueOnce({ driver: over.driver })
           .mockResolvedValueOnce(null),
+        // Spec 0036, AC-14: the truck's closed tickets in the window
+        findMany: jest.fn().mockResolvedValue(over.closed ?? []),
       },
       retirementRequest: {
         findFirst: jest
@@ -81,7 +92,10 @@ describe('ConfigService.vehicleSummary', () => {
           .mockResolvedValue(over.waiting ? { id: 'r1' } : null),
       },
     };
-    return new ConfigService(prisma as unknown as PrismaService);
+    return new ConfigService(
+      prisma as unknown as PrismaService,
+      new FakeSettings(),
+    );
   }
 
   it('answers 404 for an unknown or inactive truck', async () => {
@@ -116,6 +130,27 @@ describe('ConfigService.vehicleSummary', () => {
     expect(
       (await setup({ waiting: true }).vehicleSummary('v1')).retirementPending,
     ).toBe(true);
+  });
+
+  it('lists a category that reached the repeat count in the window (spec 0036, AC-14)', async () => {
+    const brakes = { id: 'c1', name: 'Brakes' };
+    const closed = [1, 2, 3].map((n) => ({
+      id: `t${n}`,
+      repairNumber: `REP-${n}`,
+      closedAt: new Date(`2026-11-0${n}T00:00:00Z`),
+      issues: [{ category: brakes }],
+    }));
+    const out = await setup({ closed }).vehicleSummary('v1');
+    expect(out.repeatWindowDays).toBe(90);
+    expect(out.recurringIssues).toEqual([
+      {
+        categoryId: 'c1',
+        categoryName: 'Brakes',
+        count: 3,
+        lastRepairNumber: 'REP-3',
+        lastClosedAt: new Date('2026-11-03T00:00:00Z'),
+      },
+    ]);
   });
 
   it('drops the last driver when they are now inactive', async () => {
