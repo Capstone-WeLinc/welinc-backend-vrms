@@ -17,6 +17,7 @@ import { fleetFacts, linkedTrucks, NO_FLEET } from './seeds/fleet';
 import { syncDirectory } from './seeds/directory-sync';
 import { seedPhotos } from './seeds/photos.seed';
 import { seedTransfers } from './seeds/transfers.seed';
+import { seedTicketViews } from './seeds/views.seed';
 import { embedIssues, seedAiHistory } from './seeds/ai.seed';
 import {
   referralPlans,
@@ -66,6 +67,7 @@ async function cleanDatabase(prisma: PrismaClient) {
   // Spec 0017: attachment rows block a ticket delete too. Their blobs become orphans, which the
   // nightly sweep removes after 24 hours; the seed's own photos are written again at the same keys
   // (spec 0032, AC-18).
+  await prisma.ticketView.deleteMany({});
   await prisma.transferRequest.deleteMany({});
   await prisma.attachment.deleteMany({});
   await prisma.ticketAssignment.deleteMany({});
@@ -182,6 +184,8 @@ async function main() {
   await seedExpedites(prisma, now);
   // Spec 0034, AC-12: one waiting, one approved and one rejected handoff request
   await seedTransfers(prisma, now);
+  // Spec 0037, AC-15: what the Chief and the Admin opened before, some changed since
+  await seedTicketViews(prisma, now);
   // AC-15: past diagnoses read the history just written
   await seedAiHistory(prisma, now, entries);
   await seedPermissions(prisma);
