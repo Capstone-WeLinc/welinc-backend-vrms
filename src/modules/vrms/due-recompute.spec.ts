@@ -109,6 +109,28 @@ describe('recomputeDueAt (spec 0030, AC-5, AC-9, AC-14)', () => {
     expect(setDueAt).not.toHaveBeenCalled();
   });
 
+  it("leaves the shop's return date alone, even for a reset, unless bringing it back (spec 0038, 0002 AC-20)", async () => {
+    const { tx, settings } = setup(ticketRow({ dueAtSource: 'OUTSOURCE' }));
+    for (const includeManual of [false, true]) {
+      await expect(
+        recomputeDueAt(tx, 't1', settings, {
+          trigger: 'PRIORITY',
+          actor,
+          now: NOW,
+          includeManual,
+        }),
+      ).resolves.toBe(false);
+    }
+    expect(setDueAt).not.toHaveBeenCalled();
+    await recomputeDueAt(tx, 't1', settings, {
+      trigger: 'PRIORITY',
+      actor,
+      now: NOW,
+      includeOutsource: true,
+    });
+    expect(setDueAt).toHaveBeenCalled();
+  });
+
   it('works out a hand set date when asked, for the reset and the backfill (AC-9)', async () => {
     const { tx, settings } = setup(ticketRow({ dueAtSource: 'MANUAL' }));
     await recomputeDueAt(tx, 't1', settings, {

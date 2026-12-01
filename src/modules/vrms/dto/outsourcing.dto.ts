@@ -1,0 +1,139 @@
+import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import {
+  IsISO8601,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  IsString,
+  IsUUID,
+  Length,
+  Max,
+  MaxLength,
+} from 'class-validator';
+import { OutsourcedJobView, TicketDetailResponse } from '../repairs.response';
+
+const trim = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+// Spec 0038: outside shop jobs. Amounts are PHP with two decimals.
+
+/** The most a job may be authorized for or cost (0002 AC-15, 0003 AC-32). */
+export const MAX_SHOP_AMOUNT = 10_000_000;
+
+/** POST /vrms/repairs/:id/outsource (0002 AC-15, AC-16). */
+export class SendToShopDto {
+  @ApiProperty({ format: 'uuid', description: "VMMS's shop id (route 8)" })
+  @IsUUID()
+  vmmsProviderId: string;
+
+  @ApiProperty({
+    format: 'uuid',
+    description: 'An active value of the outsource_reason lookup list',
+  })
+  @IsUUID()
+  reasonId: string;
+
+  @ApiProperty({ required: false, maxLength: 500 })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500, { message: 'Keep the note to 500 characters.' })
+  reasonNote?: string;
+
+  @ApiProperty({ minLength: 10, maxLength: 2000 })
+  @Transform(trim)
+  @IsString()
+  @Length(10, 2000, {
+    message: 'Describe the work in 10 to 2000 characters.',
+  })
+  workRequested: string;
+
+  @ApiProperty({
+    format: 'date-time',
+    description: 'Not in the future, at most 7 days back',
+  })
+  @IsISO8601()
+  sentAt: string;
+
+  @ApiProperty({
+    format: 'date-time',
+    description: 'After sentAt, at most 90 days after it',
+  })
+  @IsISO8601()
+  expectedAt: string;
+
+  @ApiProperty({
+    required: false,
+    minimum: 0.01,
+    maximum: MAX_SHOP_AMOUNT,
+    description: 'PHP; needs ticket.outsource.costs',
+  })
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @Max(MAX_SHOP_AMOUNT)
+  authorizedAmount?: number;
+
+  @ApiProperty({ format: 'date-time' })
+  @IsISO8601()
+  lastUpdatedAt: string;
+}
+
+export class OutsourceReasonView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
+}
+
+export class OutsideShopView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  contactPerson!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  phone!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  address!: string | null;
+}
+
+/** GET /vrms/repairs/:id/outsource/context (0002 AC-15). */
+export class OutsourceContextResponse {
+  @ApiProperty({ type: [OutsideShopView] })
+  shops!: OutsideShopView[];
+
+  @ApiProperty({
+    description:
+      "True when the list isn't VMMS's live answer (a kept or stand in list): a send answers 503 until VMMS answers",
+  })
+  stale!: boolean;
+
+  @ApiProperty({ type: [OutsourceReasonView] })
+  reasons!: OutsourceReasonView[];
+
+  @ApiProperty({ description: 'In house mechanics free right now (AC-17)' })
+  freeMechanics!: number;
+
+  @ApiProperty({ description: 'One line per issue, "Issue 1: …"' })
+  workRequestedDraft!: string;
+
+  @ApiProperty({ example: 'REP-20261203-K7Q2-S1' })
+  nextJobOrderNumber!: string;
+}
+
+/** 201 from a send: the job and the ticket in full. */
+export class SendToShopResponse {
+  @ApiProperty({ type: OutsourcedJobView })
+  job!: OutsourcedJobView;
+
+  @ApiProperty({ type: TicketDetailResponse })
+  ticket!: TicketDetailResponse;
+}

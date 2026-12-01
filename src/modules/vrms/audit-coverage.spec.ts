@@ -214,6 +214,13 @@ const COVERAGE: Entry[] = [
     provedBy:
       'integrations/retirement-decisions/retirement-decisions.service.spec.ts',
   },
+  // Spec 0038: outside shop jobs
+  {
+    method: 'send',
+    file: 'vrms/outsourcing/outsourcing.service.ts',
+    writes: ['OUTSOURCE_SENT'],
+    provedBy: 'vrms/outsourcing/outsourcing.service.spec.ts',
+  },
 ];
 
 /** Types nothing writes today: reserved for features 33 and 30, and spec 0003's backfill. */
@@ -224,6 +231,12 @@ const NOT_WRITTEN: AuditAction[] = [
   'TRANSFER_DECLINED',
   'TRANSFER_CANCELLED',
   'GARAGE_CHANGE',
+  // Spec 0038: written as each outside shop milestone lands
+  'OUTSOURCE_CLOSE_SUBMITTED',
+  'OUTSOURCE_APPROVED',
+  'OUTSOURCE_RETURNED',
+  'OUTSOURCE_BROUGHT_BACK',
+  'JOB_ORDER_CREATED',
 ];
 
 const read = (file: string) => readFileSync(join(MODULES, file), 'utf8');

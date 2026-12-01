@@ -76,6 +76,7 @@ import {
   whoName,
 } from './audit-events';
 import { ticketTotal } from './ticket-total';
+import { OPEN_JOB_STATES, presentJob } from './outsourcing/outsource-rules';
 import {
   FINISHED_STATUSES,
   isFinished,
@@ -1972,6 +1973,7 @@ export class RepairsService {
       expediteRequests,
       override,
       vehicleOpenTicket,
+      outsourceJobs,
     ] = await Promise.all([
       loadStats(
         this.prisma,
@@ -1996,7 +1998,15 @@ export class RepairsService {
       ability.can('overrideStatus', subject('RepairTicket', ticket))
         ? findOpenTicket(this.prisma, ticket.vehicleId, ticket.id)
         : null,
+      // Spec 0038, 0002 AC-22: the open shop job for the panel, and how many rounds there were
+      this.prisma.outsourcedJob.findMany({
+        where: { repairTicketId: ticket.id },
+        orderBy: { sequence: 'desc' },
+      }),
     ]);
+    const openJob = outsourceJobs.find((j) =>
+      OPEN_JOB_STATES.includes(j.state),
+    );
     const hours = new Map(
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
     );
@@ -2018,6 +2028,10 @@ export class RepairsService {
       // Spec 0034, AC-1 and AC-4: the banner's waiting request and the Request transfer button
       transferRequest: transferView(ticket, ability),
       canRequestTransfer: canRequestTransfer(ticket, ability),
+      outsourceJob: openJob
+        ? presentJob(openJob, ticket.repairNumber, ability)
+        : null,
+      outsourceJobCount: outsourceJobs.length,
     };
   }
 

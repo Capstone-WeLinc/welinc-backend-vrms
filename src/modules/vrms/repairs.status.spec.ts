@@ -124,6 +124,8 @@ function setup(
   const rows = photoRows(opts.photos?.before ?? 1, opts.photos?.after ?? 1);
   const tx = {
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
+    // Spec 0038: the detail's outside shop job
+    outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
     repairPart: {
       deleteMany: jest.fn().mockResolvedValue({}),
       createMany: jest.fn().mockResolvedValue({}),
@@ -155,6 +157,8 @@ function setup(
       findFirst: jest.fn().mockResolvedValue(null),
     },
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
+    // Spec 0038: the detail's outside shop job
+    outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
     auditLog: {
       create: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),

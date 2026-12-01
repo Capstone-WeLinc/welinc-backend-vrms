@@ -848,10 +848,26 @@ export class TicketEditsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       // AC-15: the guarded stamp first, so the second of two saves answers 409 and writes nothing
       await stampEdit(tx, ticket, user, now);
+      // Spec 0038 (0002 AC-20): while the truck is at a shop, a new date is the shop's new
+      // promise: it moves the job's expected return too and stays the shop's date
+      const atShop = await tx.outsourcedJob.findFirst({
+        where: { repairTicketId: id, state: 'AT_SHOP' },
+        select: { id: true },
+      });
+      if (atShop) {
+        await tx.outsourcedJob.update({
+          where: { id: atShop.id },
+          data: { expectedAt: dueAt },
+        });
+      }
       await setDueAt(
         tx,
         ticket,
-        { dueAt, source: 'MANUAL', reason: dto.reason },
+        {
+          dueAt,
+          source: atShop ? 'OUTSOURCE' : 'MANUAL',
+          reason: dto.reason,
+        },
         user,
         now,
       );
@@ -897,6 +913,15 @@ export class TicketEditsService {
     ability: AppAbility,
   ) {
     const ticket = await this.loadForDueDate(id, ability, dto.lastUpdatedAt);
+    // Spec 0038 (0002 AC-20): the shop's return date has no automatic date to go back to
+    if (ticket.dueAtSource === 'OUTSOURCE') {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'SHOP_DATE',
+        message:
+          "This is the outside shop's return date. Change it by hand when the shop gives a new date.",
+      });
+    }
     if (ticket.dueAtSource !== 'MANUAL') {
       throw new ConflictException({
         statusCode: 409,

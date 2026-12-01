@@ -439,7 +439,7 @@ export class RepairsController {
   @RequirePermission('ticket.due_date.edit')
   @Post(':id/due-date/automatic')
   @ApiOkResponse({ type: TicketDetailResponse })
-  @ApiErrors(409, [null, 'TICKET_NOT_OPEN', 'NOT_MANUAL'])
+  @ApiErrors(409, [null, 'TICKET_NOT_OPEN', 'NOT_MANUAL', 'SHOP_DATE'])
   resetDueDate(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ResetDueDateDto,

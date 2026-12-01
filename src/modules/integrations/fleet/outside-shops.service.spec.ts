@@ -53,4 +53,19 @@ describe('OutsideShopsService (AC-36)', () => {
       response: { code: 'VMMS_UNAVAILABLE' },
     });
   });
+
+  it('answers a send only from the live list, never the stand in shops or a kept list (spec 0038, 0002 AC-16)', async () => {
+    const fleet = new FakeFleet();
+    fleet.shops = [SHOP];
+    const service = new OutsideShopsService(fleet.asClient());
+    await expect(service.live(1_000)).resolves.toEqual([SHOP]);
+    fleet.shops = 'unavailable';
+    await expect(service.live(2_000)).rejects.toMatchObject({
+      response: { code: 'VMMS_UNAVAILABLE' },
+    });
+    fleet.shops = null;
+    await expect(service.live(3_000)).rejects.toMatchObject({
+      response: { code: 'VMMS_UNAVAILABLE' },
+    });
+  });
 });

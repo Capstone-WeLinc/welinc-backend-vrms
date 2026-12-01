@@ -7164,7 +7164,7 @@
             }
           },
           "409": {
-            "description": "`TICKET_NOT_OPEN`, `NOT_MANUAL` or no `code`",
+            "description": "`TICKET_NOT_OPEN`, `NOT_MANUAL`, `SHOP_DATE` or no `code`",
             "content": {
               "application/json": {
                 "schema": {
@@ -7178,7 +7178,8 @@
                           "type": "string",
                           "enum": [
                             "TICKET_NOT_OPEN",
-                            "NOT_MANUAL"
+                            "NOT_MANUAL",
+                            "SHOP_DATE"
                           ]
                         }
                       }
@@ -7832,6 +7833,262 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/outsource": {
+      "post": {
+        "operationId": "OutsourcingController_send",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendToShopDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendToShopResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`SHOP_NOT_LISTED`, `JOB_OPEN` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "SHOP_NOT_LISTED",
+                            "JOB_OPEN"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`WRONG_STATUS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "WRONG_STATUS"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`VMMS_UNAVAILABLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VMMS_UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
+    "/vrms/repairs/{id}/outsource/context": {
+      "get": {
+        "operationId": "OutsourcingController_context",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceContextResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`VMMS_UNAVAILABLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VMMS_UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/seen": {
       "put": {
         "operationId": "RepairsController_markSeen",
@@ -8462,7 +8719,13 @@
                 "TRANSFER_REQUESTED",
                 "TRANSFER_APPROVED",
                 "TRANSFER_DECLINED",
-                "TRANSFER_CANCELLED"
+                "TRANSFER_CANCELLED",
+                "OUTSOURCE_SENT",
+                "OUTSOURCE_CLOSE_SUBMITTED",
+                "OUTSOURCE_APPROVED",
+                "OUTSOURCE_RETURNED",
+                "OUTSOURCE_BROUGHT_BACK",
+                "JOB_ORDER_CREATED"
               ]
             }
           },
@@ -8533,7 +8796,13 @@
                   "TRANSFER_REQUESTED",
                   "TRANSFER_APPROVED",
                   "TRANSFER_DECLINED",
-                  "TRANSFER_CANCELLED"
+                  "TRANSFER_CANCELLED",
+                  "OUTSOURCE_SENT",
+                  "OUTSOURCE_CLOSE_SUBMITTED",
+                  "OUTSOURCE_APPROVED",
+                  "OUTSOURCE_RETURNED",
+                  "OUTSOURCE_BROUGHT_BACK",
+                  "JOB_ORDER_CREATED"
                 ]
               }
             }
@@ -10179,6 +10448,9 @@
       "name": "Operations"
     },
     {
+      "name": "Outside shop jobs"
+    },
+    {
       "name": "Permissions"
     },
     {
@@ -11564,6 +11836,255 @@
           "error"
         ]
       },
+      "OutsideShopView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contactPerson": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "contactPerson",
+          "phone",
+          "address"
+        ]
+      },
+      "OutsourceContextResponse": {
+        "type": "object",
+        "properties": {
+          "shops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsideShopView"
+            }
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "True when the list isn't VMMS's live answer (a kept or stand in list): a send answers 503 until VMMS answers"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceReasonView"
+            }
+          },
+          "freeMechanics": {
+            "type": "number",
+            "description": "In house mechanics free right now (AC-17)"
+          },
+          "workRequestedDraft": {
+            "type": "string",
+            "description": "One line per issue, \"Issue 1: …\""
+          },
+          "nextJobOrderNumber": {
+            "type": "string",
+            "example": "REP-20261203-K7Q2-S1"
+          }
+        },
+        "required": [
+          "shops",
+          "stale",
+          "reasons",
+          "freeMechanics",
+          "workRequestedDraft",
+          "nextJobOrderNumber"
+        ]
+      },
+      "OutsourcedJobView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobOrderNumber": {
+            "type": "string",
+            "example": "REP-20261203-K7Q2-S1"
+          },
+          "sequence": {
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "AT_SHOP",
+              "AWAITING_APPROVAL",
+              "CLOSED",
+              "PULLED_BACK",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "vmmsProviderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "shopName": {
+            "type": "string"
+          },
+          "reasonName": {
+            "type": "string"
+          },
+          "reasonNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "freeMechanicsAtSend": {
+            "type": "number"
+          },
+          "workRequested": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expectedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sentByUserId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sentByName": {
+            "type": "string"
+          },
+          "moneyVisible": {
+            "type": "boolean",
+            "description": "The caller may see this job's money (ticket.outsource.costs, ticket.costs.view, or an approver while it waits)"
+          },
+          "authorizedAmount": {
+            "type": "number",
+            "nullable": true
+          },
+          "finalCost": {
+            "type": "number",
+            "nullable": true
+          },
+          "returnedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "inspectionNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "closedByUserId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "closedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "closeSubmittedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "approvalRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "THRESHOLD",
+              "OVER_AUTHORIZED",
+              "BOTH"
+            ]
+          },
+          "approvedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "approvedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "returnedCount": {
+            "type": "number"
+          },
+          "lastReturnReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "endedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "endReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "jobOrderNumber",
+          "sequence",
+          "state",
+          "vmmsProviderId",
+          "shopName",
+          "reasonName",
+          "reasonNote",
+          "freeMechanicsAtSend",
+          "workRequested",
+          "sentAt",
+          "expectedAt",
+          "sentByUserId",
+          "sentByName",
+          "moneyVisible",
+          "authorizedAmount",
+          "finalCost",
+          "returnedAt",
+          "inspectionNote",
+          "closedByUserId",
+          "closedByName",
+          "closeSubmittedAt",
+          "approvalRule",
+          "approvedByName",
+          "approvedAt",
+          "returnedCount",
+          "lastReturnReason",
+          "endedAt",
+          "endReason"
+        ]
+      },
+      "OutsourceReasonView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "PickOutsideShopDto": {
         "type": "object",
         "properties": {
@@ -12337,6 +12858,73 @@
           "steps"
         ]
       },
+      "SendToShopDto": {
+        "type": "object",
+        "properties": {
+          "vmmsProviderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "VMMS's shop id (route 8)"
+          },
+          "reasonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active value of the outsource_reason lookup list"
+          },
+          "reasonNote": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "workRequested": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 2000
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Not in the future, at most 7 days back"
+          },
+          "expectedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "After sentAt, at most 90 days after it"
+          },
+          "authorizedAmount": {
+            "type": "number",
+            "maximum": 10000000,
+            "minimum": 0.01,
+            "description": "PHP; needs ticket.outsource.costs"
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "vmmsProviderId",
+          "reasonId",
+          "workRequested",
+          "sentAt",
+          "expectedAt",
+          "lastUpdatedAt"
+        ]
+      },
+      "SendToShopResponse": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/OutsourcedJobView"
+          },
+          "ticket": {
+            "$ref": "#/components/schemas/TicketDetailResponse"
+          }
+        },
+        "required": [
+          "job",
+          "ticket"
+        ]
+      },
       "SetMechanicsDto": {
         "type": "object",
         "properties": {
@@ -12841,6 +13429,20 @@
             "type": "boolean",
             "description": "The caller is on the ticket with ticket.work, it is Assigned or In progress, and no request waits (spec 0034, AC-1)"
           },
+          "outsourceJob": {
+            "nullable": true,
+            "description": "The open outside shop job (at the shop or awaiting approval), if any (spec 0038, 0002 AC-22)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutsourcedJobView"
+              }
+            ]
+          },
+          "outsourceJobCount": {
+            "type": "number",
+            "description": "How many times this ticket went to an outside shop"
+          },
           "fleetStale": {
             "type": "boolean",
             "description": "True when VMMS couldn't be reached and the truck's facts came from VRMS's last copy"
@@ -12909,6 +13511,8 @@
           "vehicleOpenTicket",
           "transferRequest",
           "canRequestTransfer",
+          "outsourceJob",
+          "outsourceJobCount",
           "fleetStale"
         ]
       },
@@ -13285,6 +13889,20 @@
           "canRequestTransfer": {
             "type": "boolean",
             "description": "The caller is on the ticket with ticket.work, it is Assigned or In progress, and no request waits (spec 0034, AC-1)"
+          },
+          "outsourceJob": {
+            "nullable": true,
+            "description": "The open outside shop job (at the shop or awaiting approval), if any (spec 0038, 0002 AC-22)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutsourcedJobView"
+              }
+            ]
+          },
+          "outsourceJobCount": {
+            "type": "number",
+            "description": "How many times this ticket went to an outside shop"
           }
         },
         "required": [
@@ -13349,7 +13967,9 @@
           "truckInFleet",
           "vehicleOpenTicket",
           "transferRequest",
-          "canRequestTransfer"
+          "canRequestTransfer",
+          "outsourceJob",
+          "outsourceJobCount"
         ]
       },
       "TicketEditDto": {

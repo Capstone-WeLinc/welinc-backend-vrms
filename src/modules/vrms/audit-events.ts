@@ -58,6 +58,13 @@ export const AUDIT_ACTIONS = [
   'TRANSFER_APPROVED',
   'TRANSFER_DECLINED',
   'TRANSFER_CANCELLED',
+  // Spec 0038, AC-5: outside shop jobs (outsourcing/), no amounts (those go in COST_UPDATE)
+  'OUTSOURCE_SENT',
+  'OUTSOURCE_CLOSE_SUBMITTED',
+  'OUTSOURCE_APPROVED',
+  'OUTSOURCE_RETURNED',
+  'OUTSOURCE_BROUGHT_BACK',
+  'JOB_ORDER_CREATED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -93,6 +100,13 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   RETIREMENT_DECLINED: 'STATUS',
   STATUS_CHANGE: 'STATUS',
   STATUS_OVERRIDE: 'STATUS',
+  // Spec 0038, AC-5: the outside shop job's steps sit with the status events
+  OUTSOURCE_SENT: 'STATUS',
+  OUTSOURCE_CLOSE_SUBMITTED: 'STATUS',
+  OUTSOURCE_APPROVED: 'STATUS',
+  OUTSOURCE_RETURNED: 'STATUS',
+  OUTSOURCE_BROUGHT_BACK: 'STATUS',
+  JOB_ORDER_CREATED: 'STATUS',
   UNLOCK: 'STATUS',
   LOCKED: 'STATUS',
   MECHANIC_ASSIGNED: 'ASSIGNMENT',
@@ -1076,5 +1090,42 @@ export function toAuditEvent(row: AuditRow): AuditEvent {
       : null,
     changes: readChanges(row.changes),
     note: row.note,
+  };
+}
+
+// ── Outside shop jobs (spec 0038, AC-5) ─────────────────────────────────────
+
+export type OutsourceAction = Extract<
+  AuditAction,
+  | 'OUTSOURCE_SENT'
+  | 'OUTSOURCE_CLOSE_SUBMITTED'
+  | 'OUTSOURCE_APPROVED'
+  | 'OUTSOURCE_RETURNED'
+  | 'OUTSOURCE_BROUGHT_BACK'
+  | 'JOB_ORDER_CREATED'
+>;
+
+/**
+ * One outside shop step. When it moves the status it carries `repairStatus` before and after like
+ * STATUS_CHANGE (it is passed to applyStatusMove as the move's audit); then the job's own fields,
+ * in order: the shop, reason, dates, job order number and job id. Never an amount.
+ */
+export function outsourceEvent(
+  action: OutsourceAction,
+  status: { from: string; to: string } | null,
+  fields: [field: string, value: string | null][],
+  note: string | null = null,
+): AuditEventData {
+  return {
+    action,
+    changes: [
+      ...(status
+        ? [{ field: 'repairStatus', before: status.from, after: status.to }]
+        : []),
+      ...fields
+        .filter(([, value]) => value != null)
+        .map(([field, value]) => ({ field, before: null, after: value })),
+    ],
+    note: note?.trim() || null,
   };
 }

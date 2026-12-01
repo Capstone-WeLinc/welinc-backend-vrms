@@ -99,6 +99,11 @@ function setup(
     auditLog: { create: jest.fn().mockResolvedValue({}) },
     // Spec 0034, AC-8: no waiting transfer request to close
     transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+    // Spec 0038, 0002 AC-20: no truck at an outside shop
+    outsourcedJob: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+    },
   };
   const prisma = {
     repairTicket: {
@@ -1275,6 +1280,35 @@ describe('TicketEditsService due date (spec 0030, AC-8, AC-9, AC-14, AC-15)', ()
         defaultAbility(admin),
       ),
     ).rejects.toMatchObject({ response: { code: 'NOT_MANUAL' } });
+  });
+
+  it("keeps a shop's return date: a hand date moves the job's expected return, a reset answers 409 SHOP_DATE (spec 0038, 0002 AC-20)", async () => {
+    const atShop = { ...auto, dueAtSource: 'OUTSOURCE' };
+    const { service, tx } = setup(ticketRow(atShop));
+    tx.outsourcedJob.findFirst.mockResolvedValue({ id: 'j1' });
+    const dueAt = inHours(96);
+    await service.changeDueDate(
+      't1',
+      { lastUpdatedAt: AT, dueAt, reason },
+      admin,
+      defaultAbility(admin),
+    );
+    expect(tx.outsourcedJob.update).toHaveBeenCalledWith({
+      where: { id: 'j1' },
+      data: { expectedAt: new Date(dueAt) },
+    });
+    expect(tx.repairTicket.update).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: { dueAt: new Date(dueAt), dueAtSource: 'OUTSOURCE' },
+    });
+    await expect(
+      setup(ticketRow(atShop)).service.resetDueDate(
+        't1',
+        { lastUpdatedAt: AT, reason },
+        admin,
+        defaultAbility(admin),
+      ),
+    ).rejects.toMatchObject({ response: { code: 'SHOP_DATE' } });
   });
 
   it('previews the automatic date without writing (AC-9)', async () => {

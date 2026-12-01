@@ -27,6 +27,8 @@ import { ExpediteDecisionsController } from './expedite-decisions.controller';
 import { ExpediteDecisionsService } from './expedite-decisions.service';
 import { TransferRequestsController } from './transfers/transfer-requests.controller';
 import { TransferRequestsService } from './transfers/transfer-requests.service';
+import { OutsourcingController } from './outsourcing/outsourcing.controller';
+import { OutsourcingService } from './outsourcing/outsourcing.service';
 import { ReferralDecisionsController } from './referral-decisions.controller';
 import { ReferralDecisionsService } from './referral-decisions.service';
 
@@ -42,6 +44,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     ReferralDecisionsController,
     ExpediteDecisionsController,
     TransferRequestsController,
+    OutsourcingController,
   ],
   providers: [
     NavCountsService,
@@ -61,6 +64,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     ReferralDecisionsService,
     ExpediteDecisionsService,
     TransferRequestsService,
+    OutsourcingService,
     TicketViewsService,
     TicketViewsRetentionJob,
   ],

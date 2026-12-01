@@ -1,5 +1,6 @@
 import { ExpediteRequestView } from './dto/expedite-decisions.dto';
 import { TransferRequestView } from './dto/transfer-requests.dto';
+import { OutsourcedJobState } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 /**
@@ -545,6 +546,103 @@ export class TicketOpenRefView {
   repairNumber!: string;
 }
 
+/** Spec 0038: one outside shop job. Money fields are null without the money right (0038 AC-3). */
+export class OutsourcedJobView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'REP-20261203-K7Q2-S1' })
+  jobOrderNumber!: string;
+
+  @ApiProperty()
+  sequence!: number;
+
+  @ApiProperty({ enum: OutsourcedJobState })
+  state!: OutsourcedJobState;
+
+  @ApiProperty({ format: 'uuid' })
+  vmmsProviderId!: string;
+
+  @ApiProperty()
+  shopName!: string;
+
+  @ApiProperty()
+  reasonName!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  reasonNote!: string | null;
+
+  @ApiProperty()
+  freeMechanicsAtSend!: number;
+
+  @ApiProperty()
+  workRequested!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  sentAt!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  expectedAt!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  sentByUserId!: string;
+
+  @ApiProperty()
+  sentByName!: string;
+
+  @ApiProperty({
+    description:
+      "The caller may see this job's money (ticket.outsource.costs, ticket.costs.view, or an approver while it waits)",
+  })
+  moneyVisible!: boolean;
+
+  @ApiProperty({ type: Number, nullable: true })
+  authorizedAmount!: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  finalCost!: number | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  returnedAt!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  inspectionNote!: string | null;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  closedByUserId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  closedByName!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  closeSubmittedAt!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    enum: ['THRESHOLD', 'OVER_AUTHORIZED', 'BOTH'],
+  })
+  approvalRule!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  approvedByName!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  approvedAt!: string | null;
+
+  @ApiProperty()
+  returnedCount!: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastReturnReason!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  endedAt!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  endReason!: string | null;
+}
+
 export class TicketDetailResponse extends TicketView {
   @ApiProperty({ type: [TicketMoveView] })
   moves!: TicketMoveView[];
@@ -624,6 +722,19 @@ export class TicketDetailResponse extends TicketView {
       'The caller is on the ticket with ticket.work, it is Assigned or In progress, and no request waits (spec 0034, AC-1)',
   })
   canRequestTransfer!: boolean;
+
+  @ApiProperty({
+    type: OutsourcedJobView,
+    nullable: true,
+    description:
+      'The open outside shop job (at the shop or awaiting approval), if any (spec 0038, 0002 AC-22)',
+  })
+  outsourceJob!: OutsourcedJobView | null;
+
+  @ApiProperty({
+    description: 'How many times this ticket went to an outside shop',
+  })
+  outsourceJobCount!: number;
 }
 
 /** `POST /vrms/repairs`: the ticket, plus whether the truck came from the copy (spec 0029, AC-5). */
