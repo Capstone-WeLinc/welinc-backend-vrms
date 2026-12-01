@@ -10,6 +10,7 @@ import {
 import {
   emailSettingKey,
   NOTIFICATION_TYPES,
+  pushSettingKey,
 } from '../modules/notifications/notification-catalog';
 
 // Spec 0012, AC-1: the one definition of settings
@@ -60,6 +61,23 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.ticket_overdue',
       'notifications.email.referral_received',
       'notifications.email.expedite_received',
+      'notifications.push.ticket_assigned',
+      'notifications.push.ticket_unassigned',
+      'notifications.push.transfer_requested',
+      'notifications.push.transfer_approved',
+      'notifications.push.transfer_rejected',
+      'notifications.push.ticket_sent_back',
+      'notifications.push.ticket_verify_requested',
+      'notifications.push.ticket_verified',
+      'notifications.push.ticket_cancelled',
+      'notifications.push.ticket_status_overridden',
+      'notifications.push.ticket_override_verification',
+      'notifications.push.ticket_priority_changed',
+      'notifications.push.ticket_due_changed',
+      'notifications.push.ticket_due_soon',
+      'notifications.push.ticket_overdue',
+      'notifications.push.referral_received',
+      'notifications.push.expedite_received',
       'notifications.email_delay_minutes',
       'notifications.read_retention_days',
       'notifications.unread_retention_days',
@@ -78,6 +96,28 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.ticket_assigned',
       'notifications.email.transfer_requested',
       'notifications.email.ticket_overdue',
+    ]);
+  });
+
+  it('has one push default per notification type, on for the work, transfer and deadline alerts (0035 AC-20)', () => {
+    for (const type of NOTIFICATION_TYPES) {
+      expect(settingEntry(pushSettingKey(type))?.type).toBe('boolean');
+    }
+    const on = SETTINGS_CATALOG.filter(
+      (e) => e.key.startsWith('notifications.push.') && e.default === true,
+    ).map((e) => e.key);
+    expect(on).toEqual([
+      'notifications.push.ticket_assigned',
+      'notifications.push.ticket_unassigned',
+      'notifications.push.transfer_requested',
+      'notifications.push.transfer_approved',
+      'notifications.push.transfer_rejected',
+      'notifications.push.ticket_sent_back',
+      'notifications.push.ticket_verify_requested',
+      'notifications.push.ticket_cancelled',
+      'notifications.push.ticket_status_overridden',
+      'notifications.push.ticket_due_soon',
+      'notifications.push.ticket_overdue',
     ]);
   });
 

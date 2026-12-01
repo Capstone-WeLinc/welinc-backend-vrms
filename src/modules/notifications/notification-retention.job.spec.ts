@@ -12,7 +12,11 @@ describe('NotificationRetentionJob (AC-28)', () => {
   it('deletes read, unread and email only rows each by its own age', async () => {
     const deleteMany = jest.fn().mockResolvedValue({ count: 4 });
     const job = new NotificationRetentionJob(
-      { notification: { deleteMany } } as unknown as PrismaService,
+      {
+        notification: { deleteMany },
+        pushSend: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        pushDevice: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      } as unknown as PrismaService,
       new FakeSettings(),
     );
     await expect(job.run(now)).resolves.toBe(4);
@@ -34,7 +38,11 @@ describe('NotificationRetentionJob (AC-28)', () => {
   it('reads the ages from Settings, and keeps 7 days for email only rows', async () => {
     const deleteMany = jest.fn().mockResolvedValue({ count: 0 });
     const job = new NotificationRetentionJob(
-      { notification: { deleteMany } } as unknown as PrismaService,
+      {
+        notification: { deleteMany },
+        pushSend: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        pushDevice: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      } as unknown as PrismaService,
       new FakeSettings({
         'notifications.read_retention_days': 30,
         'notifications.unread_retention_days': 60,
@@ -61,5 +69,26 @@ describe('NotificationRetentionJob (AC-28)', () => {
       new FakeSettings(),
     );
     await expect(job.run(now)).resolves.toBe(0);
+  });
+
+  // covers: spec 0035 (push sends after 7 days, phones disabled for 30 days)
+  it('deletes week old push sends and phones disabled for a month', async () => {
+    const sends = jest.fn().mockResolvedValue({ count: 3 });
+    const devices = jest.fn().mockResolvedValue({ count: 1 });
+    const job = new NotificationRetentionJob(
+      {
+        notification: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        pushSend: { deleteMany: sends },
+        pushDevice: { deleteMany: devices },
+      } as unknown as PrismaService,
+      new FakeSettings(),
+    );
+    await job.run(now);
+    expect(sends).toHaveBeenCalledWith({
+      where: { createdAt: { lt: daysBefore(7) } },
+    });
+    expect(devices).toHaveBeenCalledWith({
+      where: { disabledAt: { lt: daysBefore(30) } },
+    });
   });
 });

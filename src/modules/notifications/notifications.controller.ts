@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  HttpCode,
   HttpException,
   HttpStatus,
   MessageEvent,
@@ -10,11 +11,14 @@ import {
   ParseArrayPipe,
   ParseUUIDPipe,
   Patch,
+  Post,
   Put,
   Query,
   Req,
   Sse,
+  UseGuards,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   ApiBody,
   ApiExtraModels,
@@ -42,6 +46,13 @@ import {
 import { InboxQueryDto } from './dto/inbox-query.dto';
 import { PreferenceChangeDto, PreferencesReply } from './dto/preferences.dto';
 import { PreferencesService } from './preferences.service';
+import {
+  PushDeviceReply,
+  RegisterPushDeviceDto,
+  UnregisterPushDeviceDto,
+} from './push/push-device.dto';
+import { PushDevicesService } from './push/push-devices.service';
+import { PushDeviceThrottlerGuard } from './push/push-throttler.guard';
 import { InboxService } from './inbox.service';
 import { NotificationBus, STREAMS_PER_PERSON } from './notification-bus';
 import {
@@ -64,6 +75,7 @@ export class NotificationsController {
     private readonly bus: NotificationBus,
     private readonly prisma: PrismaService,
     private readonly preferences: PreferencesService,
+    private readonly pushDevices: PushDevicesService,
   ) {}
 
   @ApiExtraModels(FlatInboxReply, GroupedInboxReply)
@@ -175,6 +187,30 @@ export class NotificationsController {
     changes: PreferenceChangeDto[],
   ) {
     return this.preferences.update(req.user, changes);
+  }
+
+  // VRMS spec 0035, AC-18: the caller's phone. Any VRMS session may register its own phone; the
+  // person is the token's user. 10 a minute per person.
+  @ApiOkResponse({ type: PushDeviceReply })
+  @ApiErrors(429, ['PUSH_DEVICE_RATE_LIMITED'])
+  @Authenticated()
+  @UseGuards(PushDeviceThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Put('push-devices')
+  @Header('Cache-Control', 'no-store')
+  registerPushDevice(@Req() req: Req, @Body() dto: RegisterPushDeviceDto) {
+    return this.pushDevices.register(req.user.sub, dto);
+  }
+
+  // AC-18: sign out calls this before it clears the session; only the caller's own row goes
+  @Authenticated()
+  @Post('push-devices/unregister')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async unregisterPushDevice(
+    @Req() req: Req,
+    @Body() dto: UnregisterPushDeviceDto,
+  ): Promise<void> {
+    await this.pushDevices.unregister(req.user.sub, dto.expoToken);
   }
 
   @ApiProduces('text/event-stream')

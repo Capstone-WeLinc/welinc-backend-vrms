@@ -213,14 +213,16 @@ describe('envWarnings (AC-5)', () => {
   const mail = {
     NOTIFY_SMTP_HOST: 'mailpit',
     NOTIFY_SMTP_FROM: 'VRMS <alerts@example.com>',
+    EXPO_ACCESS_TOKEN: 'expo-robot-token',
   };
 
-  it('warns once each when the AI, storage and notification email are off', () => {
+  it('warns once each when the AI, storage, notification email and phone push are off', () => {
     const lines = warnings({});
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(4);
     expect(lines[0]).toMatch(/^AI is off: GEMINI_API_KEY/);
     expect(lines[1]).toMatch(/^File storage is off/);
     expect(lines[2]).toMatch(/^Notification email is off: NOTIFY_SMTP_HOST/);
+    expect(lines[3]).toMatch(/^Phone push is off: EXPO_ACCESS_TOKEN/);
   });
 
   it('says nothing when all are set up', () => {
@@ -463,6 +465,7 @@ describe('Sentry settings (spec 0025 AC-14, AC-15)', () => {
       GEMINI_API_KEY: 'k',
       NOTIFY_SMTP_HOST: 'smtp-relay.brevo.com',
       NOTIFY_SMTP_FROM: 'VRMS <alerts@example.com>',
+      EXPO_ACCESS_TOKEN: 'expo-robot-token',
     });
     expect(envWarnings((key) => env[key])).toEqual([
       expect.stringMatching(/^Error monitoring is off: SENTRY_DSN/),

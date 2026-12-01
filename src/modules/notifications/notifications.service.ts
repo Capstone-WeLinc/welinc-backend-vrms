@@ -15,7 +15,10 @@ import {
   RecipientRule,
   TITLE_MAX,
 } from './notification-catalog';
-import { enqueueNotificationEmails } from '../integrations/deliveries/enqueue-delivery';
+import {
+  enqueueNotificationEmails,
+  enqueueNotificationPushes,
+} from '../integrations/deliveries/enqueue-delivery';
 import { chunkNew, publish } from './notify-channel';
 import { channelsFor } from './preferences';
 import { takeQueued } from './notify-queue';
@@ -97,6 +100,11 @@ export class NotificationsService {
     return !!this.config.get('NOTIFY_SMTP_HOST', { infer: true });
   }
 
+  /** Spec 0035, AC-23: a blank EXPO_ACCESS_TOKEN turns phone push off for the whole server. */
+  get pushAvailable(): boolean {
+    return !!this.config.get('EXPO_ACCESS_TOKEN', { infer: true });
+  }
+
   /**
    * Takes every event of one action (its own, plus those applyStatusMove and setDueAt queued on
    * this transaction), resolves recipients in the transaction, skips the actor, keeps one item
@@ -147,20 +155,22 @@ export class NotificationsService {
 
     const ctx = {
       emailAvailable: this.emailAvailable,
+      pushAvailable: this.pushAvailable,
       settings: this.settings,
     };
     const rows: Prisma.NotificationCreateManyInput[] = [];
     const emails: { recipientUserId: string; notificationId: string }[] = [];
+    const pushes: { recipientUserId: string; notificationId: string }[] = [];
     for (const { event, recipient } of chosen) {
       const entry = NOTIFICATION_CATALOG[event.type];
-      // AC-19: Bell off and Email on keeps a row for the email only; both off writes nothing
-      const { inApp, email } = channelsFor(
+      // AC-19: Bell off and Email or Push on keeps a row for those only; all off writes nothing
+      const { inApp, email, push } = channelsFor(
         event.type,
         prefOf(recipient.userId, event.type),
         recipient.viaAssigned,
         ctx,
       );
-      if (!inApp && !email) continue;
+      if (!inApp && !email && !push) continue;
 
       const ticket = event.ticketId ? tickets.get(event.ticketId) : undefined;
       const referral = event.referralId
@@ -171,6 +181,8 @@ export class NotificationsService {
       const id = randomUUID();
       if (email)
         emails.push({ recipientUserId: recipient.userId, notificationId: id });
+      if (push)
+        pushes.push({ recipientUserId: recipient.userId, notificationId: id });
       rows.push({
         id,
         recipientUserId: recipient.userId,
@@ -200,6 +212,8 @@ export class NotificationsService {
       emails,
       new Date(Date.now() + delay * 60_000),
     );
+    // Spec 0035, AC-19: one push per item, due at once, committed with the rows
+    await enqueueNotificationPushes(tx, pushes);
 
     const byUser: Record<string, string[]> = {};
     for (const row of rows) {

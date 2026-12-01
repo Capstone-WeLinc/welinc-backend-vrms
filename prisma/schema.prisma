@@ -55,6 +55,7 @@ enum DeliveryTarget {
   VMMS
   BMS
   EMAIL // spec 0031: notification email, sent by the worker's email branch
+  PUSH // VRMS spec 0035: phone push through Expo, sent by the worker's push branch
 }
 
 enum DeliveryKind {
@@ -63,6 +64,7 @@ enum DeliveryKind {
   REPAIR_UPDATE
   EXPEDITE_ANSWER
   NOTIFICATION_EMAIL
+  NOTIFICATION_PUSH
 }
 
 // Spec 0029 (child 0003): a BMS expedite request leaves WAITING exactly once.
@@ -900,6 +902,7 @@ model Delivery {
   repairTicket    RepairTicket?    @relation(fields: [repairTicketId], references: [id], onDelete: SetNull)
   referral        Referral?        @relation(fields: [referralId], references: [id], onDelete: SetNull)
   expediteRequest ExpediteRequest? @relation(fields: [expediteRequestId], references: [id], onDelete: SetNull)
+  pushSends       PushSend[]
 
   @@index([status, nextAttemptAt])
   @@index([target, repairTicketId, createdAt])
@@ -940,8 +943,48 @@ model NotificationPreference {
   type       String   @db.VarChar(50)
   inApp      Boolean? @map("in_app")
   email      Boolean?
+  push       Boolean? // VRMS spec 0035, AC-19: null follows notifications.push.<type>
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@id([authUserId, type])
   @@map("notification_preferences")
+}
+
+// VRMS spec 0035, AC-18: a phone that takes VRMS pushes. A token belongs to whoever registered it
+// last (a shared garage phone moves to the person now signed in), so sign out must unregister.
+model PushDevice {
+  id             String    @id @default(uuid()) @db.Uuid
+  authUserId     String    @map("auth_user_id") @db.Uuid // welinc-auth User.id, no foreign key
+  expoToken      String    @unique @map("expo_token") @db.VarChar(255)
+  platform       String    @db.VarChar(10) // android or ios
+  appVersion     String?   @map("app_version") @db.VarChar(30)
+  deviceName     String?   @map("device_name") @db.VarChar(100)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastSeenAt     DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+  disabledAt     DateTime? @map("disabled_at") @db.Timestamptz(6) // set by DeviceNotRegistered, cleared by a register
+  disabledReason String?   @map("disabled_reason") @db.VarChar(50)
+
+  sends PushSend[]
+
+  @@index([authUserId])
+  @@map("push_devices")
+}
+
+// VRMS spec 0035, AC-19 and AC-22: one push to one phone, kept so the receipts job can check it
+model PushSend {
+  id           String    @id @default(uuid()) @db.Uuid
+  deliveryId   String    @map("delivery_id") @db.Uuid
+  pushDeviceId String    @map("push_device_id") @db.Uuid
+  expoTicketId String?   @map("expo_ticket_id") @db.VarChar(100) // null when Expo refused it at send
+  status       String    @db.VarChar(20) // SENT, REFUSED, DELIVERED or FAILED
+  error        String?   @db.VarChar(100) // Expo's error code
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  checkedAt    DateTime? @map("checked_at") @db.Timestamptz(6)
+
+  delivery   Delivery   @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  pushDevice PushDevice @relation(fields: [pushDeviceId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([deliveryId])
+  @@map("push_sends")
 }
