@@ -1,4 +1,5 @@
 import { ExpediteRequestView } from './dto/expedite-decisions.dto';
+import { TransferRequestView } from './dto/transfer-requests.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 /**
@@ -341,6 +342,11 @@ export class TicketView {
   })
   needsMechanic!: boolean;
 
+  @ApiProperty({
+    description: 'A transfer request waits on it (spec 0034, AC-4)',
+  })
+  transferPending!: boolean;
+
   @ApiProperty({ type: TicketAbilitiesView })
   can!: TicketAbilitiesView;
 
@@ -518,6 +524,19 @@ export class TicketDetailResponse extends TicketView {
       "The truck's other open ticket, which blocks a reopen. Filled only on a closed or cancelled ticket read by someone who can override (spec 0033, AC-12)",
   })
   vehicleOpenTicket!: TicketOpenRefView | null;
+
+  @ApiProperty({
+    type: TransferRequestView,
+    nullable: true,
+    description: 'The waiting transfer request, if any (spec 0034, AC-4)',
+  })
+  transferRequest!: TransferRequestView | null;
+
+  @ApiProperty({
+    description:
+      'The caller is on the ticket with ticket.work, it is Assigned or In progress, and no request waits (spec 0034, AC-1)',
+  })
+  canRequestTransfer!: boolean;
 }
 
 /** `POST /vrms/repairs`: the ticket, plus whether the truck came from the copy (spec 0029, AC-5). */

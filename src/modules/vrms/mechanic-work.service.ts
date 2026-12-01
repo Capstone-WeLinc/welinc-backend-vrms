@@ -12,6 +12,7 @@ import {
   auditData,
   leaveReasonOf,
   mechanicUnassignedEvent,
+  stampedAt,
   type AuditChange,
   type LeaveReason,
   type RowActor,
@@ -23,6 +24,7 @@ import {
 import { MechanicRoster } from './mechanic-roster.service';
 import { OPEN_STATUSES } from './ticket-statuses';
 import { applyStatusMove } from './apply-status-move';
+import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
 import { findMove } from './ticket-transitions';
 import { openStatusRank, workloadOf, type Workload } from './mechanic-workload';
 
@@ -363,10 +365,22 @@ export async function releaseInTx(
   let released = 0;
   let reopened = 0;
   for (const t of tickets) {
+    // Spec 0034: the ticket row first, the order a transfer decision locks in, so the request
+    // closed below can't deadlock with one
+    await tx.$queryRaw`SELECT 1 FROM repair_tickets WHERE id = ${t.id}::uuid FOR UPDATE`;
     const { count } = await tx.ticketAssignment.deleteMany({
       where: { repairTicketId: t.id, mechanicId: person.id },
     });
     if (count === 0) continue;
+    // Spec 0034, AC-8: the released person's waiting transfer request ends too, before an M2
+    // move would close it as a status change
+    await closeWaitingTransfer(
+      tx,
+      t.id,
+      'REQUESTER_REMOVED',
+      stampedAt(now, 1),
+      [person.id],
+    );
     const goesBack =
       t.repairStatus === RepairStatus.ASSIGNED && t._count.assignments <= 1;
     const event = mechanicUnassignedEvent(person.name, reason, goesBack);

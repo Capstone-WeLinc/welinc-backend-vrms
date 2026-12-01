@@ -66,6 +66,17 @@ export const ERASURE_COPY_COLUMNS: readonly {
     nameColumn: 'decided_by_name',
   },
   {
+    // Spec 0034, AC-14: the transfer requester and whoever decided or withdrew it
+    table: 'transfer_requests',
+    idColumn: 'requested_by_user_id',
+    nameColumn: 'requested_by_name',
+  },
+  {
+    table: 'transfer_requests',
+    idColumn: 'decided_by_user_id',
+    nameColumn: 'decided_by_name',
+  },
+  {
     table: 'audit_logs',
     idColumn: 'actor_user_id',
     nameColumn: 'actor_name',

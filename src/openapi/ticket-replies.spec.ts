@@ -97,6 +97,7 @@ const ROW = {
   totalCost: null,
   hasInactiveMechanic: false,
   needsMechanic: false,
+  transferPending: false,
   can: {
     work: true,
     administer: false,
@@ -181,6 +182,20 @@ const DETAIL = {
   closedByOverrideName: null,
   truckInFleet: true,
   vehicleOpenTicket: { id: ID, repairNumber: 'REP-20260102-ABCD' },
+  // Spec 0034: a waiting transfer request the caller may decide
+  transferRequest: {
+    id: ID,
+    status: 'PENDING',
+    requester: { id: ID, name: 'Jun Reyes' },
+    requestedByUserId: ID,
+    reason: { id: ID, name: 'Needs other skills or tools' },
+    note: 'Transmission rebuild; I have not done one on this model',
+    suggestedMechanic: { id: ID, name: 'Ana Cruz' },
+    createdAt: ISO,
+    canDecide: true,
+    canWithdraw: false,
+  },
+  canRequestTransfer: false,
 };
 
 /** The same ticket for a mechanic: no cost record, no known fix, nothing sent back yet. */
@@ -198,6 +213,8 @@ const DETAIL_PLAIN = {
   closedByOverride: false,
   closedByOverrideName: null,
   truckInFleet: true,
+  transferRequest: null,
+  canRequestTransfer: true,
   vehicleOpenTicket: null,
 };
 

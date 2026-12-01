@@ -173,10 +173,11 @@ describe('PreferencesService', () => {
     const { service } = build();
     const count = async (r: string) =>
       (await service.view({ sub: user.sub, roles: [role(r)] })).types.length;
-    // Spec 0033: the mechanics' override notice, and the verifiers' (Chief and Admin hold verify)
-    expect(await count(UserRole.MECHANIC)).toBe(10);
-    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(12);
-    expect(await count(UserRole.ADMIN)).toBe(5);
+    // Spec 0033: the mechanics' override notice, and the verifiers' (Chief and Admin hold verify).
+    // Spec 0034: a mechanic hears the answer to a transfer request; ticket.assign holders hear of one
+    expect(await count(UserRole.MECHANIC)).toBe(12);
+    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(15);
+    expect(await count(UserRole.ADMIN)).toBe(6);
     expect(await count('C_NOTHING')).toBe(0);
     const admin = await service.view({
       sub: user.sub,

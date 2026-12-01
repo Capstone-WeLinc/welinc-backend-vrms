@@ -103,6 +103,7 @@ function fullTicket(status: RepairStatus) {
       },
     ],
     repairParts: [],
+    transferRequests: [],
     issues: [],
   };
 }
@@ -137,6 +138,8 @@ function setup(
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    // Spec 0034, AC-8: no waiting transfer request to close
+    transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     vehicle: {
       findUniqueOrThrow: jest
         .fn()
@@ -663,6 +666,7 @@ describe('RepairsService.updateCosts (spec 0010, AC-6, AC-10; spec 0014, AC-12)'
     laborCost: 1000,
     totalCost: 4000,
     repairParts: [],
+    transferRequests: [],
   };
 
   it('writes one COST_UPDATE row with every change, and moves lastActivityAt with it', async () => {

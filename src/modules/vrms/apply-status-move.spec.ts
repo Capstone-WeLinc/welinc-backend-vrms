@@ -85,6 +85,8 @@ function makeTx(
         return Promise.resolve();
       }),
     },
+    // Spec 0034, AC-8: no waiting transfer request to close
+    transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     auditLog: {
       create: jest.fn(() => {
         calls.push('audit');

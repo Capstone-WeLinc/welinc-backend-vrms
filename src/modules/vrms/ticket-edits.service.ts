@@ -63,6 +63,7 @@ import { setDueAt } from '../integrations/bms/set-due-at';
 import { MAX_MANUAL_DAYS, previewDueAt } from './due-dates';
 import { isFinished } from './ticket-statuses';
 import type { ChangeDueDateDto, ResetDueDateDto } from './dto/due-date.dto';
+import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
 
 // Spec 0019: fix a ticket after create, one section at a time. Each save is one transaction whose
 // first write is the guarded stamp (AC-19), and answers with the ticket as GET /:id returns it.
@@ -473,6 +474,17 @@ export class TicketEditsService {
             ...auditData(user, event, rowAt.get(event)!),
           },
         });
+      // Spec 0034, AC-8: removing the requester ends their waiting transfer request (before an
+      // M2 move would close it as a status change)
+      if (removed.length > 0) {
+        await closeWaitingTransfer(
+          tx,
+          id,
+          'REQUESTER_REMOVED',
+          stampedAt(now, rowAt.size),
+          removed.map((m) => m.id),
+        );
+      }
       if (move) {
         if (removedEvent && move.id !== 'M2') await write(removedEvent);
         const moveEvent = (move.id === 'M2' ? removedEvent : addedEvent)!;

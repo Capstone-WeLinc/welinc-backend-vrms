@@ -49,7 +49,7 @@ export const AUDIT_ACTIONS = [
   'EXPEDITE_DECLINED',
   // Spec 0033: written by the Admin status override (statusOverrideEvent)
   'STATUS_OVERRIDE',
-  // Reserved: in the catalog so filters accept them, written by feature 30
+  // Spec 0034: transfer requests (transfer-requests.service.ts and closeWaitingTransfer)
   'TRANSFER_REQUESTED',
   'TRANSFER_APPROVED',
   'TRANSFER_DECLINED',
@@ -558,6 +558,76 @@ export function mechanicsChangedEvent(
         : []),
     ],
     note,
+  };
+}
+
+// ── Transfer requests (spec 0034, AC-12) ────────────────────────────────────
+
+/** Why a waiting request closed without a decision (AC-7, AC-8). */
+export type TransferCancelCause =
+  'WITHDRAWN' | 'STATUS_CHANGED' | 'REQUESTER_REMOVED';
+
+/** A mechanic asked to hand off the ticket: the reason, the suggestion and the note. */
+export function transferRequestedEvent(
+  requesterName: string,
+  reasonName: string,
+  suggestedName: string | null,
+  note: string | null,
+): AuditEventData {
+  return {
+    action: 'TRANSFER_REQUESTED',
+    changes: [
+      { field: 'requester', before: null, after: requesterName },
+      { field: 'transferReason', before: null, after: reasonName },
+      ...(suggestedName
+        ? [{ field: 'suggestedMechanic', before: null, after: suggestedName }]
+        : []),
+    ],
+    note,
+  };
+}
+
+/**
+ * Approved: one row carrying the handoff as a single `mechanic` line (the requester before, the
+ * replacement after, or null when others stay on the ticket), in place of the two usual rows.
+ */
+export function transferApprovedEvent(
+  requesterName: string,
+  replacementName: string | null,
+): AuditEventData {
+  return {
+    action: 'TRANSFER_APPROVED',
+    changes: [
+      { field: 'mechanic', before: requesterName, after: replacementName },
+    ],
+    note: null,
+  };
+}
+
+/** Rejected with a reason (shown as "Transfer rejected"). */
+export function transferRejectedEvent(
+  requesterName: string,
+  reason: string,
+): AuditEventData {
+  return {
+    action: 'TRANSFER_DECLINED',
+    changes: [{ field: 'requester', before: requesterName, after: null }],
+    note: reason,
+  };
+}
+
+/** Closed without a decision: withdrawn by the requester, or by System when the ticket moved on. */
+export function transferCancelledEvent(
+  requesterName: string,
+  cause: TransferCancelCause,
+): AuditEventData {
+  return {
+    action: 'TRANSFER_CANCELLED',
+    changes: [
+      { field: 'requester', before: requesterName, after: null },
+      { field: 'cancelCause', before: null, after: cause },
+    ],
+    note: null,
   };
 }
 

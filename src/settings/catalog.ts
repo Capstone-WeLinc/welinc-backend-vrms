@@ -430,6 +430,10 @@ export const SETTINGS_CATALOG = [
   // VRMS spec 0031, AC-20, in the notification catalog's order
   emailDefault('ticket.assigned'),
   emailDefault('ticket.unassigned'),
+  // Spec 0034, AC-11
+  emailDefault('transfer.requested'),
+  emailDefault('transfer.approved'),
+  emailDefault('transfer.rejected'),
   emailDefault('ticket.sent_back'),
   emailDefault('ticket.verify_requested'),
   emailDefault('ticket.verified'),

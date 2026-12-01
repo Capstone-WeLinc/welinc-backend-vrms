@@ -419,6 +419,7 @@ function openTicket(costs: {
     issues: [],
     assignments: [],
     repairParts: [],
+    transferRequests: [],
     auditLogs: [],
   };
 }

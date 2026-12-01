@@ -5,6 +5,7 @@ import type {
   KnowledgeEntry,
   KnowledgeSuggestion,
   RepairTicket,
+  TransferRequest,
 } from '@prisma/client';
 import type { PermissionKey } from './catalog';
 
@@ -25,7 +26,10 @@ export type TicketAction =
   | 'addFiles'
   | 'addDocuments'
   | 'removeAny';
-export type AppAction = TicketAction | 'edit' | 'review' | PermissionKey;
+/** Spec 0034: a transfer request is withdrawn by its requester and decided by someone else. */
+export type TransferAction = 'withdraw' | 'decide';
+export type AppAction =
+  TicketAction | TransferAction | 'edit' | 'review' | PermissionKey;
 
 export type AppSubjects =
   | Subjects<{
@@ -33,6 +37,7 @@ export type AppSubjects =
       KnowledgeEntry: KnowledgeEntry;
       IssueCategory: IssueCategory;
       KnowledgeSuggestion: KnowledgeSuggestion;
+      TransferRequest: TransferRequest;
     }>
   | 'Permission';
 
@@ -76,6 +81,8 @@ export function buildAbility(
         break;
       case 'ticket.work':
         can('work', 'RepairTicket', mine);
+        // Spec 0034, AC-7: only the person who asked withdraws a transfer request
+        can('withdraw', 'TransferRequest', { requestedByUserId: userId });
         break;
       case 'ticket.administer':
         can('administer', 'RepairTicket');
@@ -89,6 +96,8 @@ export function buildAbility(
       case 'ticket.assign':
         // Spec 0016, AC-16: a global right, like administer; not per assignment
         can('assign', 'RepairTicket');
+        // Spec 0034, AC-5: deciding a transfer is assigning (the own request rule is below)
+        can('decide', 'TransferRequest');
         break;
       case 'ticket.edit':
         // Spec 0019, AC-1: a global right like assign; the service also checks read on the ticket
@@ -144,6 +153,8 @@ export function buildAbility(
   // Spec 0014, AC-6: nobody verifies a ticket they are assigned to, with the same ownership
   // condition as ticket.work
   cannot('verify', 'RepairTicket', mine);
+  // Spec 0034, AC-10: nobody decides their own transfer request
+  cannot('decide', 'TransferRequest', { requestedByUserId: userId });
   if (!keys.has('ticket.costs.view')) {
     cannot('read', 'RepairTicket', [...COST_FIELDS]);
   }

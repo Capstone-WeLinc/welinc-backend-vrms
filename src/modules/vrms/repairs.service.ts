@@ -17,6 +17,11 @@ import {
   type RepairTicket,
 } from '@prisma/client';
 import { applyStatusMove } from './apply-status-move';
+import {
+  canRequestTransfer,
+  transferView,
+  waitingTransferInclude,
+} from './transfers/transfer-views';
 import { dueSoonAt, recomputeDueAt, type RecomputeOptions } from './due-dates';
 import {
   livePhotoCounts,
@@ -336,6 +341,8 @@ export const ticketInclude = {
     },
   },
   repairParts: { orderBy: { createdAt: 'asc' } },
+  // Spec 0034: the one waiting transfer request, for the banner and the list marker
+  transferRequests: waitingTransferInclude,
 } satisfies Prisma.RepairTicketInclude;
 
 export type TicketRow = Prisma.RepairTicketGetPayload<{
@@ -1892,6 +1899,9 @@ export class RepairsService {
       truckInFleet:
         ticket.vehicle.isActive && ticket.vehicle.deletedAt === null,
       vehicleOpenTicket,
+      // Spec 0034, AC-1 and AC-4: the banner's waiting request and the Request transfer button
+      transferRequest: transferView(ticket, ability),
+      canRequestTransfer: canRequestTransfer(ticket, ability),
     };
   }
 
@@ -2055,6 +2065,8 @@ export class RepairsService {
         open && ticket.assignments.some((a) => !a.mechanic.isActive),
       needsMechanic:
         working && !ticket.assignments.some((a) => a.mechanic.isActive),
+      // Spec 0034, AC-4: the "Transfer requested" marker on list and dashboard rows
+      transferPending: ticket.transferRequests.length > 0,
       // What the caller may do on this ticket, so the web app never guesses (spec 0011, AC-12a)
       can: {
         work: ability.can('work', target),

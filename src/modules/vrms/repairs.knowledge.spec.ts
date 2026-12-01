@@ -93,6 +93,7 @@ function fullTicket() {
     garage: { name: 'Sta. Rosa' },
     assignments: [],
     repairParts: [],
+    transferRequests: [],
     issues: [
       {
         id: ISSUE,
@@ -137,6 +138,8 @@ function setupLink(
     repairIssueStep: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
     repairIssue: { update: jest.fn().mockResolvedValue({}) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    // Spec 0034, AC-8: no waiting transfer request to close
+    transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     // Spec 0030: the due date recompute reads the known fix stats inside the transaction
     $queryRaw: jest.fn().mockResolvedValue([]),
   };

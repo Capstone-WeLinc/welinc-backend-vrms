@@ -22,6 +22,8 @@ import { PeopleCopy } from './directory/people-copy';
 import { MechanicWorkService } from './mechanic-work.service';
 import { ExpediteDecisionsController } from './expedite-decisions.controller';
 import { ExpediteDecisionsService } from './expedite-decisions.service';
+import { TransferRequestsController } from './transfers/transfer-requests.controller';
+import { TransferRequestsService } from './transfers/transfer-requests.service';
 import { ReferralDecisionsController } from './referral-decisions.controller';
 import { ReferralDecisionsService } from './referral-decisions.service';
 
@@ -36,6 +38,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     VehiclesController,
     ReferralDecisionsController,
     ExpediteDecisionsController,
+    TransferRequestsController,
   ],
   providers: [
     NavCountsService,
@@ -53,6 +56,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     MechanicWorkService,
     ReferralDecisionsService,
     ExpediteDecisionsService,
+    TransferRequestsService,
   ],
 })
 export class VrmsModule {}

@@ -93,6 +93,7 @@ function ticketOf(owner: string, status: RepairStatus) {
       },
     ],
     repairParts: [],
+    transferRequests: [],
     issues: [],
   };
 }
@@ -112,6 +113,8 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    // Spec 0034, AC-8: no waiting transfer request to close
+    transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     vehicle: {
       update: jest.fn().mockResolvedValue({}),
       findUniqueOrThrow: jest
