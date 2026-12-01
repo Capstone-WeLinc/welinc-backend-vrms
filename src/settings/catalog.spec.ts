@@ -62,6 +62,7 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.ticket_overdue',
       'notifications.email.referral_received',
       'notifications.email.expedite_received',
+      'notifications.email.retirement_requested',
       'notifications.email.retirement_decided',
       'notifications.email_delay_minutes',
       'notifications.read_retention_days',

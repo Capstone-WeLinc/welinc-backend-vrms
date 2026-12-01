@@ -24,7 +24,9 @@ export const NOTIFICATION_TYPES = [
   'ticket.overdue',
   'referral.received',
   'expedite.received',
-  // Spec 0029 (child 0005), AC-28: VMMS answered a beyond repair close
+  // Spec 0029 (child 0005), AC-28: a beyond repair close asked VMMS to retire the truck, and
+  // VMMS answered
+  'retirement.requested',
   'retirement.decided',
 ] as const;
 
@@ -378,6 +380,25 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
       message: d.reason
         ? `BMS asks to hurry ${s(d, 'plate')} for ${s(d, 'joNumber')}: "${s(d, 'reason')}"`
         : `BMS asks to hurry ${s(d, 'plate')} for ${s(d, 'joNumber')}.`,
+    }),
+  },
+  'retirement.requested': {
+    label: 'VMMS is asked to retire a truck',
+    group: 'Other systems',
+    category: 'INTEGRATION',
+    severity: () => 'INFO',
+    // The Admins: whoever verifies may raise it, the Admins follow it with VMMS
+    recipients: [{ kind: 'permission', key: 'integration.respond' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `VMMS is asked to retire ${s(d, 'plate')}`,
+      message:
+        `${actor} closed ${s(d, 'repairNumber')} as beyond repair: "${clip(d.reason)}"` +
+        (d.estimatedRepairCost !== null && d.estimatedRepairCost !== undefined
+          ? ` Estimated repair cost ₱${Number(d.estimatedRepairCost).toLocaleString('en-US')}.`
+          : ''),
     }),
   },
   'retirement.decided': {

@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { takeQueued } from '../notifications/notify-queue';
 import {
   assertNoRetirementWaiting,
   requestRetirement,
@@ -105,6 +106,14 @@ describe('requestRetirement', () => {
         occurredAt: AT.toISOString(),
       },
     });
+    // The Admins hear of it through the caller's notify()
+    expect(takeQueued(client)).toEqual([
+      {
+        type: 'retirement.requested',
+        ticketId: 't1',
+        data: { reason: 'Chassis cracked', estimatedRepairCost: 385000 },
+      },
+    ]);
   });
 
   it('leaves the cost out of the payload when none was given', async () => {

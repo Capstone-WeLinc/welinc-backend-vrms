@@ -474,6 +474,7 @@ export const SETTINGS_CATALOG = [
   emailDefault('ticket.overdue'),
   emailDefault('referral.received'),
   emailDefault('expedite.received'),
+  emailDefault('retirement.requested'),
   emailDefault('retirement.decided'),
   {
     // VRMS spec 0031, AC-22

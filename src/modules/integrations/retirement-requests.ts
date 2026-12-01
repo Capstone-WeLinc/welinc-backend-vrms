@@ -8,6 +8,7 @@ import {
   whoName,
   type RowActor,
 } from '../vrms/audit-events';
+import { queueNotification } from '../notifications/notify-queue';
 import { enqueueDelivery } from './deliveries/enqueue-delivery';
 
 // Spec 0029 (child 0005), AC-28: a ticket closed as beyond repair asks VMMS to retire the truck.
@@ -114,6 +115,15 @@ export async function requestRetirement(
       estimatedRepairCost: ask.estimatedRepairCost,
       occurredAt: at,
     }),
+  });
+  // The Admins hear of it; the caller's notify() sends it in this transaction
+  queueNotification(tx, {
+    type: 'retirement.requested',
+    ticketId,
+    data: {
+      reason: ask.reason,
+      estimatedRepairCost: ask.estimatedRepairCost ?? null,
+    },
   });
   return requestId;
 }
