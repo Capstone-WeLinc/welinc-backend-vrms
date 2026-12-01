@@ -1317,6 +1317,9 @@ export async function seedRepairs(
         verifiedByUserId: chiefActor.actorUserId,
         verifiedByName: chiefActor.actorName,
         verifiedAt: new Date(plan.completeAt!),
+        // Spec 0029 (child 0005), AC-31: the road test after the fix adds a few km. Worked out
+        // from the ticket id, not a draw, so the story's later draws stay as they were
+        closingOdometer: km + 2 + (parseInt(ticketId.slice(-2), 16) % 14),
       }),
       partsCost,
       laborCost,

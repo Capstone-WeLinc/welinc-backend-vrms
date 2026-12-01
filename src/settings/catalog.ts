@@ -444,6 +444,34 @@ export const SETTINGS_CATALOG = [
     max: 1440,
     unit: 'minutes',
   },
+  {
+    // Spec 0029 (child 0005), AC-29
+    key: 'repairs.repeatCount',
+    kind: 'value',
+    group: 'Integration',
+    label: 'Recurring issue after',
+    description:
+      'How many closed tickets on one truck that share an issue category mark a recurring issue and alert VMMS.',
+    type: 'int',
+    default: 3,
+    min: 2,
+    max: 10,
+    unit: 'tickets',
+  },
+  {
+    // Spec 0029 (child 0005), AC-29
+    key: 'repairs.repeatWindowDays',
+    kind: 'value',
+    group: 'Integration',
+    label: 'Count recurring issues within',
+    description:
+      'How far back VRMS looks when it counts a truck’s closed tickets for a recurring issue. VMMS hears of each category once in this window.',
+    type: 'int',
+    default: 90,
+    min: 7,
+    max: 365,
+    unit: 'days',
+  },
   // VRMS spec 0031, AC-20, in the notification catalog's order
   emailDefault('ticket.assigned'),
   emailDefault('ticket.unassigned'),
@@ -463,6 +491,8 @@ export const SETTINGS_CATALOG = [
   emailDefault('ticket.overdue'),
   emailDefault('referral.received'),
   emailDefault('expedite.received'),
+  emailDefault('retirement.requested'),
+  emailDefault('retirement.decided'),
   pushDefault('ticket.assigned'),
   pushDefault('ticket.unassigned'),
   pushDefault('transfer.requested'),
@@ -480,6 +510,8 @@ export const SETTINGS_CATALOG = [
   pushDefault('ticket.overdue'),
   pushDefault('referral.received'),
   pushDefault('expedite.received'),
+  pushDefault('retirement.requested'),
+  pushDefault('retirement.decided'),
   {
     // VRMS spec 0031, AC-22
     key: 'notifications.email_delay_minutes',

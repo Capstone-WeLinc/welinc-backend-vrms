@@ -51,6 +51,8 @@ export type ReferralSpec = {
   /** The catalog problems the opened ticket's issues come from (AC-16, matching the findings). */
   problems: string[];
   rejectionReason?: string;
+  /** Spec 0029 (child 0005), AC-30: a fuel anomaly referral has a fuel transaction, no schedule. */
+  source?: 'FUEL_ANOMALY';
 };
 
 export const REFERRALS: ReferralSpec[] = [
@@ -125,6 +127,23 @@ export const REFERRALS: ReferralSpec[] = [
     remarks: null,
     problems: [],
   },
+  {
+    // Child 0005, AC-30: VMMS flagged a refuel far above the truck's usual litres per 100 km
+    n: 106,
+    woSuffix: '9006',
+    plate: 'PXW 382',
+    daysAgo: 0,
+    outcome: 'WAITING',
+    source: 'FUEL_ANOMALY',
+    findings: [
+      {
+        label: 'Fuel use 38% above its 90 day average',
+        note: '212 L at Petron Calamba for a 410 km run; check for a leak at the injector lines or the return hose',
+      },
+    ],
+    remarks: null,
+    problems: [],
+  },
 ];
 
 /** A referral the repair seed opens a ticket for: the truck, and from when. */
@@ -187,7 +206,7 @@ export const workOrderNumber = (spec: ReferralSpec, receivedAt: number) =>
   `WO-${manilaDateKey(receivedAt)}-${spec.woSuffix}`;
 
 /** A delivery the other system already took: one attempt, answered 200. */
-function sentDelivery(
+export function sentDelivery(
   target: DeliveryTarget,
   kind: DeliveryKind,
   payload: Record<string, unknown>,
@@ -196,6 +215,8 @@ function sentDelivery(
     repairTicketId?: string;
     referralId?: string;
     expediteRequestId?: string;
+    retirementRequestId?: string;
+    registerRequestId?: string;
   },
 ): Prisma.DeliveryCreateManyInput {
   const id = uuid();
@@ -218,7 +239,7 @@ function sentDelivery(
 }
 
 /** An audit row by a seed person, as the API writes it (spec 0010 shape). */
-const byPerson = (
+export const byPerson = (
   repairTicketId: string | null,
   email: string,
   event: AuditEventData,
@@ -267,12 +288,17 @@ export async function seedReferrals(
           1,
       );
     const id = seedId(spec.n);
+    const fuel = spec.source === 'FUEL_ANOMALY';
     const body = {
       referralId: id,
       vmmsVehicleId: truck.vehicle.vmmsVehicleId,
       vehiclePlate: truck.vehicle.plateNumber,
-      maintenanceScheduleId: seedId(spec.n + 100),
-      workOrderNumber: wo,
+      ...(fuel
+        ? { source: 'FUEL_ANOMALY', fuelTransactionId: seedId(spec.n + 200) }
+        : {
+            maintenanceScheduleId: seedId(spec.n + 100),
+            workOrderNumber: wo,
+          }),
       odometerReading: odometer,
       findings: spec.findings.map((f, i) => ({
         checklistItemId: findingId(spec.n, i + 1),
@@ -292,8 +318,10 @@ export async function seedReferrals(
       vehicleId: truck.vehicle.id,
       vmmsVehicleId: truck.vehicle.vmmsVehicleId!,
       vehiclePlate: body.vehiclePlate,
-      maintenanceScheduleId: body.maintenanceScheduleId,
-      workOrderNumber: wo,
+      source: fuel ? 'FUEL_ANOMALY' : 'INSPECTION',
+      fuelTransactionId: fuel ? seedId(spec.n + 200) : null,
+      maintenanceScheduleId: fuel ? null : seedId(spec.n + 100),
+      workOrderNumber: fuel ? null : wo,
       odometerReading: odometer,
       findings: body.findings,
       chiefMechanicRemarks: spec.remarks,
@@ -318,7 +346,7 @@ export async function seedReferrals(
             eventType: 'OPENED',
             repairStatus: 'OPEN',
             vmmsVehicleId: truck.vehicle.vmmsVehicleId,
-            maintenanceScheduleIds: [body.maintenanceScheduleId],
+            maintenanceScheduleIds: [seedId(spec.n + 100)],
             acceptedReferralIds: [id],
             occurredAt: new Date(decidedAt!).toISOString(),
           },

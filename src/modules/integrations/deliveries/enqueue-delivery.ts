@@ -9,6 +9,10 @@ export type EnqueueInput = {
   repairTicketId?: string;
   referralId?: string;
   expediteRequestId?: string;
+  retirementRequestId?: string;
+  registerRequestId?: string;
+  /** Child 0005, AC-28: a row (on another ticket) this one is sent only after. */
+  waitsForId?: string;
 };
 
 /**
@@ -30,6 +34,9 @@ export async function enqueueDelivery(
       repairTicketId: input.repairTicketId,
       referralId: input.referralId,
       expediteRequestId: input.expediteRequestId,
+      retirementRequestId: input.retirementRequestId,
+      registerRequestId: input.registerRequestId,
+      waitsForId: input.waitsForId,
     },
   });
   return id;

@@ -49,11 +49,21 @@ function setup(status: RepairStatus) {
     assignments: [],
   };
   const tx = {
+    // Spec 0029 (child 0005): no retirement waits
+    retirementRequest: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     repairTicket: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({ id: TICKET }),
     },
   };
   const prisma = {
+    // Spec 0029 (child 0005): no retirement waits
+    retirementRequest: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     repairTicket: { findUnique: jest.fn().mockResolvedValue(ticket) },
     $transaction: jest.fn((run: (client: typeof tx) => unknown) => run(tx)),
   };
@@ -101,7 +111,10 @@ describe('RepairsService.overrideStatus', () => {
       admin,
       'Closed by mistake',
       expect.any(Date),
-      { override: { reason: 'Closed by mistake' } },
+      {
+        override: { reason: 'Closed by mistake' },
+        repeatRule: { count: 3, windowDays: 90 },
+      },
     );
     expect((reopenGuard as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       (applyStatusMove as jest.Mock).mock.invocationCallOrder[0],

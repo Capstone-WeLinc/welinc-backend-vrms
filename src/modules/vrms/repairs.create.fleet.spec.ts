@@ -79,6 +79,11 @@ const FRESH: FleetVehicle = {
 function setup(truck: FakeFleet['truck']) {
   order = [];
   const prisma = {
+    // Spec 0029 (child 0005): no retirement waits
+    retirementRequest: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     vehicle: {
       findFirst: jest
         .fn()
@@ -87,6 +92,7 @@ function setup(truck: FakeFleet['truck']) {
       findUniqueOrThrow: jest.fn().mockResolvedValue({ odometer: 0 }),
     },
     vehicleChange: { create: jest.fn() },
+    registerRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     garage: { findFirst: jest.fn().mockResolvedValue({ id: 'g1' }) },
     issueCategory: { findMany: jest.fn().mockResolvedValue([]) },
     knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },

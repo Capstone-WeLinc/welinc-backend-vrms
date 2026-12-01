@@ -21,7 +21,10 @@ import { FleetSyncService } from './fleet/fleet-sync.service';
 import { OutsideShopsService } from './fleet/outside-shops.service';
 import { VmmsFleetClient } from './fleet/vmms-fleet.client';
 import { NoStoreMiddleware } from './no-store.middleware';
+import { RegisterRequestsController } from './register-requests/register-requests.controller';
+import { RegisterRequestsService } from './register-requests/register-requests.service';
 import { ReferralIntakeService } from './referrals/referral-intake.service';
+import { RetirementDecisionsService } from './retirement-decisions/retirement-decisions.service';
 import { ReferralsController } from './referrals/referrals.controller';
 import { ReferralsService } from './referrals/referrals.service';
 import { VmmsIntegrationsController } from './vmms-integrations.controller';
@@ -40,9 +43,11 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
     BmsIntegrationsController,
     ReferralsController,
     DeliveriesController,
+    RegisterRequestsController,
   ],
   providers: [
     ReferralIntakeService,
+    RetirementDecisionsService,
     ReferralsService,
     ServiceTokens,
     DeliveryStore,
@@ -59,6 +64,7 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
     UpcomingTripsService,
     ExpediteIntakeService,
     BmsRepairReadsService,
+    RegisterRequestsService,
   ],
   exports: [
     ServiceTokens,

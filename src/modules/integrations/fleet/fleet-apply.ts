@@ -2,6 +2,7 @@ import { Prisma, VehicleStatus } from '@prisma/client';
 import { VEHICLE_TYPE_LIST } from '../../vrms/lookups/lookup-lists';
 import { lookupNameKey } from '../../vrms/lookups/lookup-name';
 import type { FleetGarage, FleetVehicle } from './vmms-fleet.client';
+import { readyRegisterRequests } from '../register-requests/register-requests';
 
 // Spec 0029 (child 0001): the only writers of the fields VRMS copies from VMMS. Each locks its
 // local row first, so a change message and the reconcile never write the same history twice.
@@ -239,6 +240,8 @@ export async function applyFleetVehicle(
       data: { ...copied, plateNumber, vmmsVehicleId: record.id },
       select: { id: true },
     });
+    // Spec 0029 (child 0005), AC-32: a truck VRMS asked VMMS to add has arrived
+    await readyRegisterRequests(tx, created.id, plateNumber, now);
     return { localId: created.id, created: true, changed: [] };
   }
 
@@ -252,6 +255,8 @@ export async function applyFleetVehicle(
     where: { id: localId },
     data: { ...copied, plateNumber: next.plateNumber },
   });
+  // AC-32: VMMS may also have linked a plate VRMS asked about to a truck it already had
+  if (!clash) await readyRegisterRequests(tx, localId, next.plateNumber, now);
   const changed: string[] = [];
   for (const field of HISTORY_FIELDS) {
     if (!same(current[field], next[field])) {

@@ -38,6 +38,17 @@ export const ERASURE_COPY_COLUMNS: readonly {
     idColumn: 'edited_by_user_id',
     nameColumn: 'edited_by_name',
   },
+  // Spec 0029 (child 0005): who asked VMMS to retire or register a truck
+  {
+    table: 'retirement_requests',
+    idColumn: 'requested_by_user_id',
+    nameColumn: 'requested_by_name',
+  },
+  {
+    table: 'register_requests',
+    idColumn: 'requested_by_user_id',
+    nameColumn: 'requested_by_name',
+  },
   {
     table: 'ticket_assignments',
     idColumn: 'assigned_by_user_id',

@@ -24,6 +24,10 @@ export const NOTIFICATION_TYPES = [
   'ticket.overdue',
   'referral.received',
   'expedite.received',
+  // Spec 0029 (child 0005), AC-28: a beyond repair close asked VMMS to retire the truck, and
+  // VMMS answered
+  'retirement.requested',
+  'retirement.decided',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -397,6 +401,50 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
         : `BMS asks to hurry ${s(d, 'plate')} for ${s(d, 'joNumber')}.`,
     }),
   },
+  'retirement.requested': {
+    label: 'VMMS is asked to retire a truck',
+    group: 'Other systems',
+    category: 'INTEGRATION',
+    severity: () => 'INFO',
+    // The Admins: whoever verifies may raise it, the Admins follow it with VMMS
+    recipients: [{ kind: 'permission', key: 'integration.respond' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `VMMS is asked to retire ${s(d, 'plate')}`,
+      message:
+        `${actor} closed ${s(d, 'repairNumber')} as beyond repair: "${clip(d.reason)}"` +
+        (d.estimatedRepairCost !== null && d.estimatedRepairCost !== undefined
+          ? ` Estimated repair cost ₱${Number(d.estimatedRepairCost).toLocaleString('en-US')}.`
+          : ''),
+    }),
+  },
+  'retirement.decided': {
+    label: 'VMMS decides on retiring a truck',
+    group: 'Other systems',
+    category: 'INTEGRATION',
+    // Declined opens a new ticket someone has to pick up
+    severity: (d) => (d.decision === 'DECLINED' ? 'WARNING' : 'INFO'),
+    recipients: [{ kind: 'permission', key: 'integration.respond' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d) =>
+      d.decision === 'DECLINED'
+        ? {
+            title: `VMMS declined retiring ${s(d, 'plate')}`,
+            message: d.newRepairNumber
+              ? `${s(d, 'newRepairNumber')} is open for it: "${s(d, 'reason')}"`
+              : `"${s(d, 'reason')}"`,
+          }
+        : {
+            title: `VMMS retired ${s(d, 'plate')}`,
+            message: `${s(d, 'repairNumber')} was its last repair.`,
+          },
+  },
 };
 
 export function isNotificationType(value: string): value is NotificationType {
@@ -413,13 +461,13 @@ export function pushSettingKey(type: NotificationType): PushSettingKey {
   return `notifications.push.${type.replace('.', '_')}` as PushSettingKey;
 }
 
-/** The 17 push default keys (VRMS spec 0035, AC-20). */
+/** The push default keys (VRMS spec 0035, AC-20; 17 there, plus the two retirement types). */
 export type PushSettingKey = Extract<
   SettingKey,
   `notifications.push.${string}`
 >;
 
-/** The 12 email default keys (type only import: the settings catalog imports this file). */
+/** The email default keys (type only import: the settings catalog imports this file). */
 export type EmailSettingKey = Extract<
   SettingKey,
   `notifications.email.${string}`

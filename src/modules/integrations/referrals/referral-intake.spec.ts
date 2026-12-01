@@ -2,11 +2,13 @@ import {
   canonicalJson,
   EMPTY_FINDING_LABEL,
   payloadHash,
+  referralLabel,
+  referralSourceProblem,
   storedReferral,
 } from './referral-intake';
 import type { RepairReferralDto } from './repair-referral.dto';
 
-// covers: spec 0029 AC-6 (duplicate detection and the lenient text rule)
+// covers: spec 0029 AC-6 (duplicate detection and the lenient text rule), AC-30 (child 0005)
 
 const body = (over: Partial<RepairReferralDto> = {}): RepairReferralDto => ({
   referralId: '7d4f6a8e-1c2b-4f3a-9e8d-0a1b2c3d4e5f',
@@ -91,5 +93,49 @@ describe('storedReferral', () => {
     expect(stored.chiefMechanicRemarks).toHaveLength(4000);
     expect(stored.findings[0].label).toHaveLength(200);
     expect(stored.findings[0].note).toHaveLength(2000);
+  });
+});
+
+describe('referralSourceProblem (child 0005, AC-30)', () => {
+  const fuel = (over: Partial<RepairReferralDto> = {}) =>
+    body({
+      source: 'FUEL_ANOMALY',
+      fuelTransactionId: '3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a',
+      maintenanceScheduleId: undefined,
+      workOrderNumber: undefined,
+      ...over,
+    });
+
+  it('takes an inspection referral as before, with or without source', () => {
+    expect(referralSourceProblem(body())).toBeNull();
+    expect(referralSourceProblem(body({ source: 'INSPECTION' }))).toBeNull();
+  });
+
+  it('takes a fuel anomaly with its transaction and no schedule, work order optional', () => {
+    expect(referralSourceProblem(fuel())).toBeNull();
+    expect(
+      referralSourceProblem(fuel({ workOrderNumber: 'WO-2026-0413' })),
+    ).toBeNull();
+  });
+
+  it('refuses the wrong links for the source with 400 REFERRAL_SOURCE_MISMATCH', () => {
+    for (const dto of [
+      body({ maintenanceScheduleId: undefined }),
+      body({ workOrderNumber: '  ' }),
+      body({ fuelTransactionId: '3c2b1a09-8f7e-4d6c-9b5a-4f3e2d1c0b9a' }),
+      fuel({ fuelTransactionId: undefined }),
+      fuel({ maintenanceScheduleId: '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d' }),
+    ]) {
+      const problem = referralSourceProblem(dto);
+      expect(problem?.getStatus()).toBe(400);
+      expect(problem?.getResponse()).toMatchObject({
+        code: 'REFERRAL_SOURCE_MISMATCH',
+      });
+    }
+  });
+
+  it('names a referral with no work order as a fuel anomaly', () => {
+    expect(referralLabel({ workOrderNumber: null })).toBe('VMMS fuel anomaly');
+    expect(referralLabel({ workOrderNumber: 'WO-1' })).toBe('WO-1');
   });
 });

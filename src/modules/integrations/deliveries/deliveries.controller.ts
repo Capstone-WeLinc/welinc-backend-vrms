@@ -48,6 +48,9 @@ export class DeliveryListQueryDto {
     'REPAIR_UPDATE',
     'EXPEDITE_ANSWER',
     'NOTIFICATION_EMAIL',
+    'RETIREMENT_REQUEST',
+    'REPEAT_REPAIR',
+    'REGISTER_REQUEST',
     'NOTIFICATION_PUSH',
   ])
   kind?:
@@ -56,6 +59,9 @@ export class DeliveryListQueryDto {
     | 'REPAIR_UPDATE'
     | 'EXPEDITE_ANSWER'
     | 'NOTIFICATION_EMAIL'
+    | 'RETIREMENT_REQUEST'
+    | 'REPEAT_REPAIR'
+    | 'REGISTER_REQUEST'
     | 'NOTIFICATION_PUSH';
 
   @IsOptional()

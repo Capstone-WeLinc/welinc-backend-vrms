@@ -44,12 +44,14 @@ export class ConfigService {
         plateNumber: true,
         model: true,
         status: true,
+        // Spec 0029 (child 0005), AC-31: VMMS's reading, the form's starting value
+        odometer: true,
         vehicleType: { select: { id: true, name: true } },
       },
     });
     if (!vehicle) throw new NotFoundException('Vehicle not found');
 
-    const [lastOdometer, lastClosed, lastTicket, openTicket] =
+    const [lastOdometer, lastClosed, lastTicket, openTicket, retirement] =
       await Promise.all([
         vehicleOdometerFloor(this.prisma, id),
         this.prisma.repairTicket.aggregate({
@@ -79,6 +81,11 @@ export class ConfigService {
           orderBy: { createdAt: 'desc' },
           select: { id: true, repairNumber: true, repairStatus: true },
         }),
+        // AC-28: a truck waiting on VMMS's retirement decision takes no new ticket
+        this.prisma.retirementRequest.findFirst({
+          where: { vehicleId: id, status: 'WAITING' },
+          select: { id: true },
+        }),
       ]);
 
     const driver = lastTicket?.driver;
@@ -98,6 +105,8 @@ export class ConfigService {
       status: vehicle.status,
       type: vehicle.vehicleType,
       lastOdometer,
+      vmmsOdometer: vehicle.odometer,
+      retirementPending: retirement !== null,
       lastRepairAt: lastClosed._max.closedAt,
       lastDriver,
       openTicket,

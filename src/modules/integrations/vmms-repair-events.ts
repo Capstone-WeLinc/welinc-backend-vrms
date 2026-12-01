@@ -1,5 +1,6 @@
 import type { Prisma, RepairStatus } from '@prisma/client';
 import { enqueueDelivery } from './deliveries/enqueue-delivery';
+import { serviceOdometer } from '../vrms/odometer';
 
 // Spec 0029 (child 0002), AC-13: the one writer of repair events to VMMS. Called inside the
 // transaction of the change, with the ticket row already locked (or just inserted), so two
@@ -24,6 +25,8 @@ export async function queueVmmsRepairEvent(
   tx: Prisma.TransactionClient,
   repairTicketId: string,
   eventType: VmmsRepairEventType,
+  /** Child 0005, AC-28: send only after this row (another ticket's OPENED) is sent. */
+  options: { waitsForId?: string } = {},
 ): Promise<QueuedEvent> {
   const ticket = await tx.repairTicket.findUniqueOrThrow({
     where: { id: repairTicketId },
@@ -31,6 +34,8 @@ export async function queueVmmsRepairEvent(
       repairNumber: true,
       repairStatus: true,
       outsideShopName: true,
+      odometer: true,
+      closingOdometer: true,
       vehicle: { select: { vmmsVehicleId: true } },
       referrals: {
         where: ACCEPTED,
@@ -56,12 +61,26 @@ export async function queueVmmsRepairEvent(
     eventType,
     repairStatus,
     vmmsVehicleId,
+    // A fuel anomaly referral has no schedule (child 0005, AC-30)
     maintenanceScheduleIds: [
-      ...new Set(ticket.referrals.map((r) => r.maintenanceScheduleId)),
+      ...new Set(
+        ticket.referrals
+          .map((r) => r.maintenanceScheduleId)
+          .filter((id): id is string => id !== null),
+      ),
     ],
     acceptedReferralIds: ticket.referrals.map((r) => r.id),
     occurredAt: at.toISOString(),
   };
+  // Child 0005, AC-31: the opening reading on OPENED, the closing one (asked at verify) on
+  // COMPLETED. VMMS refuses it on any other event
+  const reading =
+    eventType === 'OPENED'
+      ? serviceOdometer(ticket.odometer)
+      : eventType === 'COMPLETED'
+        ? serviceOdometer(ticket.closingOdometer)
+        : undefined;
+  if (reading !== undefined) payload.serviceOdometerReading = reading;
   // VMMS requires the shop with OUTSOURCED and refuses it elsewhere
   if (repairStatus === 'OUTSOURCED' && ticket.outsideShopName) {
     payload.outsideShopName = ticket.outsideShopName;
@@ -70,6 +89,7 @@ export async function queueVmmsRepairEvent(
     kind: 'REPAIR_EVENT',
     payload,
     repairTicketId,
+    waitsForId: options.waitsForId,
   });
   return { deliveryId };
 }

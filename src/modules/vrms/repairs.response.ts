@@ -173,6 +173,41 @@ export class TicketAbilitiesView {
 }
 
 /** One ticket as a list row. */
+/** Spec 0029 (child 0005), AC-28: a ticket linked through a declined retirement. */
+export class TicketLinkView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'REP-20261203-K7Q2' })
+  repairNumber!: string;
+}
+
+/** AC-28: the retirement request a beyond repair close sent, and VMMS's answer. */
+export class TicketRetirementView {
+  @ApiProperty({ enum: ['WAITING', 'APPROVED', 'DECLINED'] })
+  status!: 'WAITING' | 'APPROVED' | 'DECLINED';
+
+  @ApiProperty({ description: 'Why the verifier closed it as beyond repair' })
+  reason!: string;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'What fixing the truck would cost, in pesos, when given',
+  })
+  estimatedRepairCost!: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: "VMMS's reason, when declined",
+  })
+  decisionReason!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, format: 'date-time' })
+  decidedAt!: string | null;
+}
+
 export class TicketView {
   @ApiProperty()
   id!: string;
@@ -212,6 +247,32 @@ export class TicketView {
   fromVmmsWorkOrder!: string | null;
 
   @ApiProperty({
+    enum: ['INSPECTION', 'FUEL_ANOMALY'],
+    nullable: true,
+    description:
+      'What the VMMS referral the ticket was opened from came from (spec 0029 child 0005, AC-30)',
+  })
+  fromVmmsSource!: 'INSPECTION' | 'FUEL_ANOMALY' | null;
+
+  @ApiProperty({ type: TicketRetirementView, nullable: true })
+  retirement!: TicketRetirementView | null;
+
+  @ApiProperty({
+    type: TicketLinkView,
+    nullable: true,
+    description:
+      'The ticket this one follows, after VMMS declined retiring the truck',
+  })
+  previousTicket!: TicketLinkView | null;
+
+  @ApiProperty({
+    type: TicketLinkView,
+    nullable: true,
+    description: 'The ticket opened after VMMS declined retiring the truck',
+  })
+  followUpTicket!: TicketLinkView | null;
+
+  @ApiProperty({
     description:
       'An open ticket whose truck VMMS removed (inactive in the fleet copy); worked out on read (spec 0029, AC-35)',
   })
@@ -236,6 +297,26 @@ export class TicketView {
 
   @ApiProperty()
   odometerReading!: number;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'The reading asked for at the close, sent to VMMS on COMPLETED (spec 0029 child 0005, AC-31)',
+  })
+  closingOdometer!: number | null;
+
+  @ApiProperty({
+    enum: ['REPAIRED', 'BEYOND_REPAIR'],
+    description: 'How the close ended (spec 0029 child 0005, AC-28)',
+  })
+  closeOutcome!: 'REPAIRED' | 'BEYOND_REPAIR';
+
+  @ApiProperty({
+    description:
+      'The close made an issue category reach the repeat count (spec 0029 child 0005, AC-29)',
+  })
+  isRepeatRepair!: boolean;
 
   @ApiProperty({ enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] })
   priority!: string;

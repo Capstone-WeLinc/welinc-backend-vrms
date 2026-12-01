@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { BadRequestException } from '@nestjs/common';
 import type { RepairReferralDto } from './repair-referral.dto';
 
 // Spec 0029 (child 0002): the pure parts of the referral intake.
@@ -41,7 +42,7 @@ export type StoredFinding = {
 export function storedReferral(dto: RepairReferralDto) {
   return {
     vehiclePlate: cut(dto.vehiclePlate, PLATE_MAX),
-    workOrderNumber: cut(dto.workOrderNumber, WO_MAX),
+    workOrderNumber: cut(dto.workOrderNumber, WO_MAX) || null,
     chiefMechanicRemarks: cut(dto.chiefMechanicRemarks, REMARKS_MAX) || null,
     findings: dto.findings.map((f): StoredFinding => ({
       checklistItemId: cut(f.checklistItemId, 100),
@@ -49,4 +50,52 @@ export function storedReferral(dto: RepairReferralDto) {
       note: cut(f.note, NOTE_MAX) || null,
     })),
   };
+}
+
+/**
+ * Spec 0029 (child 0005), AC-30: an inspection referral names its schedule and work order; a
+ * fuel anomaly referral names its fuel transaction and no schedule (the work order is optional).
+ * The table's CHECK holds the same rule. Null when the body is fine.
+ */
+export function referralSourceProblem(
+  dto: RepairReferralDto,
+): BadRequestException | null {
+  const fuel = dto.source === 'FUEL_ANOMALY';
+  const missing = fuel
+    ? [!dto.fuelTransactionId && 'fuelTransactionId']
+    : [
+        !dto.maintenanceScheduleId && 'maintenanceScheduleId',
+        !dto.workOrderNumber?.trim() && 'workOrderNumber',
+      ];
+  const fields = missing.filter((f): f is string => !!f);
+  if (fuel && dto.maintenanceScheduleId) {
+    return new BadRequestException({
+      statusCode: 400,
+      code: 'REFERRAL_SOURCE_MISMATCH',
+      message: 'A fuel anomaly referral has no maintenanceScheduleId.',
+    });
+  }
+  if (!fuel && dto.fuelTransactionId) {
+    return new BadRequestException({
+      statusCode: 400,
+      code: 'REFERRAL_SOURCE_MISMATCH',
+      message: 'Only a fuel anomaly referral has a fuelTransactionId.',
+    });
+  }
+  if (fields.length === 0) return null;
+  return new BadRequestException({
+    statusCode: 400,
+    code: 'REFERRAL_SOURCE_MISMATCH',
+    message: `A ${fuel ? 'fuel anomaly' : 'inspection'} referral needs ${fields.join(' and ')}.`,
+  });
+}
+
+/**
+ * AC-30: the name a referral goes by in audit rows, BMS reasons and logs. A fuel anomaly
+ * referral may come with no work order.
+ */
+export function referralLabel(referral: {
+  workOrderNumber: string | null;
+}): string {
+  return referral.workOrderNumber ?? 'VMMS fuel anomaly';
 }

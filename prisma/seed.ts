@@ -23,6 +23,7 @@ import {
   seedExpedites,
   seedReferrals,
 } from './seeds/integrations.seed';
+import { seedSlice2 } from './seeds/slice2.seed';
 import {
   seedLookupTrail,
   seedSettingsTrail,
@@ -43,6 +44,10 @@ async function cleanDatabase(prisma: PrismaClient) {
   await prisma.notificationPreference.deleteMany({});
   // Spec 0029's rows point at tickets and trucks, so they go first (local test runs leave some)
   await prisma.delivery.deleteMany({});
+  // Spec 0029 (child 0005): the slice 2 rows hold the tickets, trucks and categories
+  await prisma.retirementRequest.deleteMany({});
+  await prisma.repeatAlert.deleteMany({});
+  await prisma.registerRequest.deleteMany({});
   await prisma.expediteRequest.deleteMany({});
   await prisma.referral.deleteMany({});
   await prisma.knowledgeSuggestion.deleteMany({});
@@ -190,6 +195,9 @@ async function main() {
   await seedTruckNotes(prisma, now);
   // AC-18: last of the story's draws, so adding photos changed nothing before it
   await seedPhotos(prisma, now);
+  // Spec 0029 (child 0005): repeat repairs, retirement requests and register requests. After the
+  // photos, so its draws change nothing before it
+  await seedSlice2(prisma, now);
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills
   await syncDirectory();
   await seedNotifications(prisma, now);

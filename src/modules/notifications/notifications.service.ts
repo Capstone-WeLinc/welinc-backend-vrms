@@ -23,6 +23,7 @@ import { chunkNew, publish } from './notify-channel';
 import { channelsFor } from './preferences';
 import { takeQueued } from './notify-queue';
 import { isFinished } from '../vrms/ticket-statuses';
+import { referralLabel } from '../integrations/referrals/referral-intake';
 import { whoName, type Actor } from '../vrms/audit-events';
 
 type Tx = Prisma.TransactionClient;
@@ -333,7 +334,8 @@ export class NotificationsService {
     for (const row of rows) {
       map.set(row.id, {
         plate: row.vehiclePlate,
-        woNumber: row.workOrderNumber,
+        // Child 0005, AC-30: a fuel anomaly referral may have no work order
+        woNumber: referralLabel(row),
         findingsCount: Array.isArray(row.findings) ? row.findings.length : 0,
       });
     }

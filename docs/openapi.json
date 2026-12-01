@@ -2389,6 +2389,188 @@
         ]
       }
     },
+    "/vrms/integrations/vmms/retirement-decisions": {
+      "post": {
+        "operationId": "VmmsIntegrationsController_receiveRetirementDecision",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetirementDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetirementDecisionAcceptedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`TOKEN_EXPIRED`, `WRONG_AUDIENCE` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TOKEN_EXPIRED",
+                            "WRONG_AUDIENCE"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` or `WRONG_TOKEN_USE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "FORBIDDEN",
+                            "WRONG_TOKEN_USE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`RETIREMENT_REQUEST_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "RETIREMENT_REQUEST_NOT_FOUND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`EVENT_ID_REUSED` or `RETIREMENT_ALREADY_DECIDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "EVENT_ID_REUSED",
+                            "RETIREMENT_ALREADY_DECIDED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`AUTH_UNAVAILABLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "AUTH_UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceToken": []
+          }
+        ],
+        "summary": "Spec 0029 (child 0005), AC-28, route 16: VMMS approves or declines retiring a truck closed\nbeyond repair. eventId is the duplicate key.",
+        "tags": [
+          "Integrations: VMMS"
+        ]
+      }
+    },
     "/vrms/integrations/vmms/vehicles/{vmmsVehicleId}/repair-history": {
       "get": {
         "operationId": "VmmsIntegrationsController_repairHistory",
@@ -5669,6 +5851,181 @@
         ]
       }
     },
+    "/vrms/register-requests": {
+      "get": {
+        "operationId": "RegisterRequestsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterRequestListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Register requests"
+        ]
+      },
+      "post": {
+        "operationId": "RegisterRequestsController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRegisterRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterRequestView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`GARAGE_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "GARAGE_NOT_FOUND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`REGISTER_REQUEST_PENDING` or `VEHICLE_EXISTS`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "REGISTER_REQUEST_PENDING",
+                            "VEHICLE_EXISTS"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Register requests"
+        ]
+      }
+    },
     "/vrms/repairs": {
       "get": {
         "operationId": "RepairsController_findAll",
@@ -7904,6 +8261,9 @@
                 "EXPEDITE_REQUESTED",
                 "EXPEDITE_ACCEPTED",
                 "EXPEDITE_DECLINED",
+                "RETIREMENT_REQUESTED",
+                "RETIREMENT_APPROVED",
+                "RETIREMENT_DECLINED",
                 "STATUS_OVERRIDE",
                 "TRANSFER_REQUESTED",
                 "TRANSFER_APPROVED",
@@ -7972,6 +8332,9 @@
                   "EXPEDITE_REQUESTED",
                   "EXPEDITE_ACCEPTED",
                   "EXPEDITE_DECLINED",
+                  "RETIREMENT_REQUESTED",
+                  "RETIREMENT_APPROVED",
+                  "RETIREMENT_DECLINED",
                   "STATUS_OVERRIDE",
                   "TRANSFER_REQUESTED",
                   "TRANSFER_APPROVED",
@@ -9490,6 +9853,9 @@
       "name": "Referrals"
     },
     {
+      "name": "Register requests"
+    },
+    {
       "name": "Repair Tickets"
     },
     {
@@ -9939,6 +10305,35 @@
         },
         "required": [
           "name"
+        ]
+      },
+      "CreateRegisterRequestDto": {
+        "type": "object",
+        "properties": {
+          "plateNumber": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20,
+            "example": "NBX 4821"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100,
+            "example": "Isuzu NQR"
+          },
+          "garageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "plateNumber",
+          "model"
         ]
       },
       "CreateRepairDto": {
@@ -11106,6 +11501,93 @@
           "platform"
         ]
       },
+      "RegisterRequestListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisterRequestView"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "RegisterRequestView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plateNumber": {
+            "type": "string",
+            "example": "NBX 4821"
+          },
+          "model": {
+            "type": "string"
+          },
+          "garageName": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestedByName": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "WAITING",
+              "READY"
+            ],
+            "type": "string"
+          },
+          "vehicleId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "The truck, once it arrived through the sync"
+          },
+          "deliveryStatus": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PENDING",
+              "SENT",
+              "FAILED",
+              "DISMISSED"
+            ],
+            "description": "The send to VMMS; FAILED until VMMS builds its receiver, and Retry on Deliveries resends"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "plateNumber",
+          "model",
+          "garageName",
+          "note",
+          "requestedByName",
+          "status",
+          "vehicleId",
+          "deliveryStatus",
+          "createdAt",
+          "readyAt"
+        ]
+      },
       "RejectReferralDto": {
         "type": "object",
         "properties": {
@@ -11313,13 +11795,27 @@
             "type": "string",
             "description": "Cut to 20 characters"
           },
+          "source": {
+            "enum": [
+              "INSPECTION",
+              "FUEL_ANOMALY"
+            ],
+            "type": "string",
+            "description": "Where the referral came from; INSPECTION when left out (spec 0029 child 0005, AC-30)"
+          },
           "maintenanceScheduleId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "description": "Required with INSPECTION, left out with FUEL_ANOMALY"
           },
           "workOrderNumber": {
             "type": "string",
-            "description": "Cut to 40 characters"
+            "description": "Cut to 40 characters. Required with INSPECTION, optional with FUEL_ANOMALY"
+          },
+          "fuelTransactionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "VMMS's fuel transaction; required with FUEL_ANOMALY only"
           },
           "odometerReading": {
             "type": "number",
@@ -11344,8 +11840,6 @@
           "referralId",
           "vmmsVehicleId",
           "vehiclePlate",
-          "maintenanceScheduleId",
-          "workOrderNumber",
           "odometerReading",
           "findings",
           "chiefMechanicRemarks"
@@ -11419,6 +11913,76 @@
         },
         "required": [
           "status"
+        ]
+      },
+      "RetirementDecisionAcceptedView": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "APPROVED",
+              "DECLINED"
+            ],
+            "type": "string"
+          },
+          "newRepairTicketNumber": {
+            "type": "string",
+            "nullable": true,
+            "example": "REP-20261203-K7Q2",
+            "description": "The ticket VRMS opened on a decline"
+          },
+          "duplicate": {
+            "type": "boolean",
+            "description": "True when this eventId was already applied"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "newRepairTicketNumber",
+          "duplicate"
+        ]
+      },
+      "RetirementDecisionDto": {
+        "type": "object",
+        "properties": {
+          "eventId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The duplicate key"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The requestId VRMS sent on route 14"
+          },
+          "decision": {
+            "enum": [
+              "APPROVED",
+              "DECLINED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500,
+            "description": "Required when declined"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "eventId",
+          "requestId",
+          "decision",
+          "occurredAt"
         ]
       },
       "SaveChecklistDto": {
@@ -11620,6 +12184,44 @@
             "nullable": true,
             "description": "The VMMS work order number when the ticket was opened from a VMMS referral (spec 0029, AC-12)"
           },
+          "fromVmmsSource": {
+            "nullable": true,
+            "enum": [
+              "INSPECTION",
+              "FUEL_ANOMALY"
+            ],
+            "type": "string",
+            "description": "What the VMMS referral the ticket was opened from came from (spec 0029 child 0005, AC-30)"
+          },
+          "retirement": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketRetirementView"
+              }
+            ]
+          },
+          "previousTicket": {
+            "nullable": true,
+            "description": "The ticket this one follows, after VMMS declined retiring the truck",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketLinkView"
+              }
+            ]
+          },
+          "followUpTicket": {
+            "nullable": true,
+            "description": "The ticket opened after VMMS declined retiring the truck",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketLinkView"
+              }
+            ]
+          },
           "truckRemoved": {
             "type": "boolean",
             "description": "An open ticket whose truck VMMS removed (inactive in the fleet copy); worked out on read (spec 0029, AC-35)"
@@ -11639,6 +12241,23 @@
           },
           "odometerReading": {
             "type": "number"
+          },
+          "closingOdometer": {
+            "type": "number",
+            "nullable": true,
+            "description": "The reading asked for at the close, sent to VMMS on COMPLETED (spec 0029 child 0005, AC-31)"
+          },
+          "closeOutcome": {
+            "enum": [
+              "REPAIRED",
+              "BEYOND_REPAIR"
+            ],
+            "type": "string",
+            "description": "How the close ended (spec 0029 child 0005, AC-28)"
+          },
+          "isRepeatRepair": {
+            "type": "boolean",
+            "description": "The close made an issue category reach the repeat count (spec 0029 child 0005, AC-29)"
           },
           "priority": {
             "type": "string",
@@ -11900,11 +12519,18 @@
           "driverName",
           "driverId",
           "fromVmmsWorkOrder",
+          "fromVmmsSource",
+          "retirement",
+          "previousTicket",
+          "followUpTicket",
           "truckRemoved",
           "outsideShopName",
           "needsOutsideShop",
           "garageLocation",
           "odometerReading",
+          "closingOdometer",
+          "closeOutcome",
+          "isRepeatRepair",
           "priority",
           "dueAt",
           "dueAtSource",
@@ -11998,6 +12624,44 @@
             "nullable": true,
             "description": "The VMMS work order number when the ticket was opened from a VMMS referral (spec 0029, AC-12)"
           },
+          "fromVmmsSource": {
+            "nullable": true,
+            "enum": [
+              "INSPECTION",
+              "FUEL_ANOMALY"
+            ],
+            "type": "string",
+            "description": "What the VMMS referral the ticket was opened from came from (spec 0029 child 0005, AC-30)"
+          },
+          "retirement": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketRetirementView"
+              }
+            ]
+          },
+          "previousTicket": {
+            "nullable": true,
+            "description": "The ticket this one follows, after VMMS declined retiring the truck",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketLinkView"
+              }
+            ]
+          },
+          "followUpTicket": {
+            "nullable": true,
+            "description": "The ticket opened after VMMS declined retiring the truck",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketLinkView"
+              }
+            ]
+          },
           "truckRemoved": {
             "type": "boolean",
             "description": "An open ticket whose truck VMMS removed (inactive in the fleet copy); worked out on read (spec 0029, AC-35)"
@@ -12017,6 +12681,23 @@
           },
           "odometerReading": {
             "type": "number"
+          },
+          "closingOdometer": {
+            "type": "number",
+            "nullable": true,
+            "description": "The reading asked for at the close, sent to VMMS on COMPLETED (spec 0029 child 0005, AC-31)"
+          },
+          "closeOutcome": {
+            "enum": [
+              "REPAIRED",
+              "BEYOND_REPAIR"
+            ],
+            "type": "string",
+            "description": "How the close ended (spec 0029 child 0005, AC-28)"
+          },
+          "isRepeatRepair": {
+            "type": "boolean",
+            "description": "The close made an issue category reach the repeat count (spec 0029 child 0005, AC-29)"
           },
           "priority": {
             "type": "string",
@@ -12274,11 +12955,18 @@
           "driverName",
           "driverId",
           "fromVmmsWorkOrder",
+          "fromVmmsSource",
+          "retirement",
+          "previousTicket",
+          "followUpTicket",
           "truckRemoved",
           "outsideShopName",
           "needsOutsideShop",
           "garageLocation",
           "odometerReading",
+          "closingOdometer",
+          "closeOutcome",
+          "isRepeatRepair",
           "priority",
           "dueAt",
           "dueAtSource",
@@ -12455,6 +13143,23 @@
           "parts",
           "typicalHours",
           "estimatedHours"
+        ]
+      },
+      "TicketLinkView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repairNumber": {
+            "type": "string",
+            "example": "REP-20261203-K7Q2"
+          }
+        },
+        "required": [
+          "id",
+          "repairNumber"
         ]
       },
       "TicketListResponse": {
@@ -12638,6 +13343,45 @@
           "at"
         ]
       },
+      "TicketRetirementView": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "WAITING",
+              "APPROVED",
+              "DECLINED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the verifier closed it as beyond repair"
+          },
+          "estimatedRepairCost": {
+            "type": "number",
+            "nullable": true,
+            "description": "What fixing the truck would cost, in pesos, when given"
+          },
+          "decisionReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "VMMS's reason, when declined"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "estimatedRepairCost",
+          "decisionReason",
+          "decidedAt"
+        ]
+      },
       "TicketStepView": {
         "type": "object",
         "properties": {
@@ -12731,6 +13475,44 @@
             "nullable": true,
             "description": "The VMMS work order number when the ticket was opened from a VMMS referral (spec 0029, AC-12)"
           },
+          "fromVmmsSource": {
+            "nullable": true,
+            "enum": [
+              "INSPECTION",
+              "FUEL_ANOMALY"
+            ],
+            "type": "string",
+            "description": "What the VMMS referral the ticket was opened from came from (spec 0029 child 0005, AC-30)"
+          },
+          "retirement": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketRetirementView"
+              }
+            ]
+          },
+          "previousTicket": {
+            "nullable": true,
+            "description": "The ticket this one follows, after VMMS declined retiring the truck",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketLinkView"
+              }
+            ]
+          },
+          "followUpTicket": {
+            "nullable": true,
+            "description": "The ticket opened after VMMS declined retiring the truck",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketLinkView"
+              }
+            ]
+          },
           "truckRemoved": {
             "type": "boolean",
             "description": "An open ticket whose truck VMMS removed (inactive in the fleet copy); worked out on read (spec 0029, AC-35)"
@@ -12750,6 +13532,23 @@
           },
           "odometerReading": {
             "type": "number"
+          },
+          "closingOdometer": {
+            "type": "number",
+            "nullable": true,
+            "description": "The reading asked for at the close, sent to VMMS on COMPLETED (spec 0029 child 0005, AC-31)"
+          },
+          "closeOutcome": {
+            "enum": [
+              "REPAIRED",
+              "BEYOND_REPAIR"
+            ],
+            "type": "string",
+            "description": "How the close ended (spec 0029 child 0005, AC-28)"
+          },
+          "isRepeatRepair": {
+            "type": "boolean",
+            "description": "The close made an issue category reach the repeat count (spec 0029 child 0005, AC-29)"
           },
           "priority": {
             "type": "string",
@@ -12927,11 +13726,18 @@
           "driverName",
           "driverId",
           "fromVmmsWorkOrder",
+          "fromVmmsSource",
+          "retirement",
+          "previousTicket",
+          "followUpTicket",
           "truckRemoved",
           "outsideShopName",
           "needsOutsideShop",
           "garageLocation",
           "odometerReading",
+          "closingOdometer",
+          "closeOutcome",
+          "isRepeatRepair",
           "priority",
           "dueAt",
           "dueAtSource",
@@ -13434,6 +14240,27 @@
           },
           "lastUpdatedAt": {
             "type": "string"
+          },
+          "closingOdometer": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999
+          },
+          "closeOutcome": {
+            "type": "string",
+            "enum": [
+              "REPAIRED",
+              "BEYOND_REPAIR"
+            ]
+          },
+          "beyondRepairReason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "estimatedRepairCost": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 99999999.99
           },
           "resolutions": {
             "maxItems": 10,

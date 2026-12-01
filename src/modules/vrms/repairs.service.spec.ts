@@ -85,6 +85,11 @@ function ticket(status: RepairStatus, totalCost: number | null) {
 
 function setup() {
   const prisma = {
+    // Spec 0029 (child 0005): no retirement waits
+    retirementRequest: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     // Spec 0033, AC-5: the override closers of verifierless closed rows
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     repairTicket: {
@@ -426,6 +431,11 @@ function openTicket(costs: {
 
 function listSetup() {
   const prisma = {
+    // Spec 0029 (child 0005): no retirement waits
+    retirementRequest: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     repairTicket: {
       count: jest.fn().mockResolvedValue(1),
       findMany: jest
@@ -715,6 +725,11 @@ describe('RepairsService.findAuditEvents', () => {
     'hides receipt and document events in %s without ticket.costs.view',
     async (_reader, query) => {
       const prisma = {
+        // Spec 0029 (child 0005): no retirement waits
+        retirementRequest: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findUnique: jest.fn().mockResolvedValue(null),
+        },
         auditLog: { findMany: jest.fn().mockResolvedValue([]) },
       };
       const service = new RepairsService(
@@ -769,6 +784,11 @@ describe('RepairsService.findAuditEvents', () => {
       ability: typeof asAdmin = asAdmin,
     ) => {
       const prisma = {
+        // Spec 0029 (child 0005): no retirement waits
+        retirementRequest: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          findUnique: jest.fn().mockResolvedValue(null),
+        },
         auditLog: { findMany: jest.fn().mockResolvedValue([]) },
       };
       const service = new RepairsService(
@@ -893,6 +913,11 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
 
   function createSetup(activeCount: number) {
     const prisma = {
+      // Spec 0029 (child 0005): no retirement waits
+      retirementRequest: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
       vehicle: {
         findFirst: jest
           .fn()

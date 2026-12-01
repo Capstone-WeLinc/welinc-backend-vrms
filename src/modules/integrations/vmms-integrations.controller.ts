@@ -32,6 +32,11 @@ import {
   ReferralAcceptedView,
   RepairReferralDto,
 } from './referrals/repair-referral.dto';
+import {
+  RetirementDecisionAcceptedView,
+  RetirementDecisionDto,
+} from './retirement-decisions/retirement-decision.dto';
+import { RetirementDecisionsService } from './retirement-decisions/retirement-decisions.service';
 
 /**
  * Spec 0029: the routes VMMS calls. Service tokens from client `vmms` only (AC-24); every answer
@@ -45,6 +50,7 @@ export class VmmsIntegrationsController {
     private readonly referrals: ReferralIntakeService,
     private readonly fleetSync: FleetSyncService,
     private readonly reads: VmmsRepairReadsService,
+    private readonly retirements: RetirementDecisionsService,
   ) {}
 
   /** AC-14: one ticket's status as VMMS maps it, with the outside shop while outsourced. */
@@ -109,5 +115,25 @@ export class VmmsIntegrationsController {
   receiveFleetChange(@Body() dto: FleetChangeDto): FleetChangeAcceptedView {
     this.fleetSync.receive(dto);
     return { accepted: true };
+  }
+
+  /**
+   * Spec 0029 (child 0005), AC-28, route 16: VMMS approves or declines retiring a truck closed
+   * beyond repair. eventId is the duplicate key.
+   */
+  @ApiAcceptedResponse({ type: RetirementDecisionAcceptedView })
+  @ApiErrorMap(SERVICE_ROUTE_ERRORS, VALIDATION_ERROR, {
+    404: ['RETIREMENT_REQUEST_NOT_FOUND'],
+    409: ['EVENT_ID_REUSED', 'RETIREMENT_ALREADY_DECIDED'],
+  })
+  @ServiceRoute('retirement.decision.write', { clients: ['vmms'] })
+  @HttpCode(202)
+  @Post('retirement-decisions')
+  receiveRetirementDecision(
+    @Body() dto: RetirementDecisionDto,
+    @Req() request: Request,
+  ) {
+    // The hash is over the body as received, before validation trimmed anything
+    return this.retirements.receive(dto, request.body);
   }
 }

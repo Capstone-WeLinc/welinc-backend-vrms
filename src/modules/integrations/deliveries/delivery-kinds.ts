@@ -57,4 +57,25 @@ export const KIND_ROUTES: Record<HttpKind, KindRoute> = {
     audience: 'BMS',
     scope: 'repair.update.write',
   },
+  // Child 0005, AC-28: a ticket closed as beyond repair
+  RETIREMENT_REQUEST: {
+    target: 'VMMS',
+    path: '/vmms/integrations/vrms/retirement-requests',
+    audience: 'VMMS',
+    scope: 'vehicle.retire.write',
+  },
+  // Child 0005, AC-29: a truck's issue category hit the repeat count
+  REPEAT_REPAIR: {
+    target: 'VMMS',
+    path: '/vmms/integrations/vrms/repeat-repairs',
+    audience: 'VMMS',
+    scope: 'repair.repeat.write',
+  },
+  // Child 0005, AC-32: a truck VMMS doesn't have yet
+  REGISTER_REQUEST: {
+    target: 'VMMS',
+    path: '/vmms/integrations/vrms/vehicle-register-requests',
+    audience: 'VMMS',
+    scope: 'vehicle.register.write',
+  },
 };

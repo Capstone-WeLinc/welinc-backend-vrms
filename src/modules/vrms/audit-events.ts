@@ -47,6 +47,10 @@ export const AUDIT_ACTIONS = [
   'EXPEDITE_REQUESTED',
   'EXPEDITE_ACCEPTED',
   'EXPEDITE_DECLINED',
+  // Spec 0029 (child 0005), AC-28: a beyond repair close and VMMS's answer
+  'RETIREMENT_REQUESTED',
+  'RETIREMENT_APPROVED',
+  'RETIREMENT_DECLINED',
   // Spec 0033: written by the Admin status override (statusOverrideEvent)
   'STATUS_OVERRIDE',
   // Spec 0034: transfer requests (transfer-requests.service.ts and closeWaitingTransfer)
@@ -83,6 +87,10 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   EXPEDITE_REQUESTED: 'STATUS',
   EXPEDITE_ACCEPTED: 'STATUS',
   EXPEDITE_DECLINED: 'STATUS',
+  // Child 0005: the retirement request a beyond repair close sends, and VMMS's decision
+  RETIREMENT_REQUESTED: 'STATUS',
+  RETIREMENT_APPROVED: 'STATUS',
+  RETIREMENT_DECLINED: 'STATUS',
   STATUS_CHANGE: 'STATUS',
   STATUS_OVERRIDE: 'STATUS',
   UNLOCK: 'STATUS',
@@ -285,6 +293,37 @@ export function expediteRequestedEvent(
   return {
     action: 'EXPEDITE_REQUESTED',
     changes: [{ field: 'expedite', before: null, after: jobOrderNumber }],
+    note: reason,
+  };
+}
+
+/** Spec 0029 (child 0005), AC-28: closed as beyond repair, so VMMS is asked to retire the truck. */
+export function retirementRequestedEvent(reason: string): AuditEventData {
+  return {
+    action: 'RETIREMENT_REQUESTED',
+    changes: [{ field: 'retirement', before: null, after: 'WAITING' }],
+    note: reason,
+  };
+}
+
+/**
+ * AC-28: VMMS's answer. Approved retires the truck; declined (with VMMS's reason) opens a new
+ * ticket, named in the change.
+ */
+export function retirementDecidedEvent(
+  decision: 'APPROVED' | 'DECLINED',
+  reason: string | null,
+  newTicketNumber: string | null,
+): AuditEventData {
+  return {
+    action:
+      decision === 'APPROVED' ? 'RETIREMENT_APPROVED' : 'RETIREMENT_DECLINED',
+    changes: [
+      { field: 'retirement', before: 'WAITING', after: decision },
+      ...(newTicketNumber
+        ? [{ field: 'followUpTicket', before: null, after: newTicketNumber }]
+        : []),
+    ],
     note: reason,
   };
 }

@@ -255,7 +255,8 @@ describe('PreferencesService', () => {
     // Spec 0034: a mechanic hears the answer to a transfer request; ticket.assign holders hear of one
     expect(await count(UserRole.MECHANIC)).toBe(12);
     expect(await count(UserRole.CHIEF_MECHANIC)).toBe(15);
-    expect(await count(UserRole.ADMIN)).toBe(6);
+    // Spec 0029 (child 0005): integration.respond adds the retirement request and VMMS's decision
+    expect(await count(UserRole.ADMIN)).toBe(8);
     expect(await count('C_NOTHING')).toBe(0);
     const admin = await service.view({
       sub: user.sub,
