@@ -78,6 +78,23 @@ function emailDefault<const T extends NotificationType>(type: T) {
     default: entry.emailDefault,
   } as const;
 }
+/**
+ * VRMS spec 0035, AC-20: one "Push by default" switch per notification type, from the catalog's
+ * `pushDefault`, like the email defaults.
+ */
+function pushDefault<const T extends NotificationType>(type: T) {
+  const entry = NOTIFICATION_CATALOG[type];
+  return {
+    key: `notifications.push.${type.replace('.', '_') as Underscored<T>}`,
+    kind: 'value',
+    group: 'Push by default',
+    label: entry.label,
+    description:
+      "Starts on for anyone who hasn't chosen in their notification settings. Reaches phones with the WeLinc app.",
+    type: 'boolean',
+    default: entry.pushDefault,
+  } as const;
+}
 export type SettingValue = number | boolean;
 
 export const SETTINGS_CATALOG = [
@@ -446,6 +463,20 @@ export const SETTINGS_CATALOG = [
   emailDefault('ticket.overdue'),
   emailDefault('referral.received'),
   emailDefault('expedite.received'),
+  pushDefault('ticket.assigned'),
+  pushDefault('ticket.unassigned'),
+  pushDefault('ticket.sent_back'),
+  pushDefault('ticket.verify_requested'),
+  pushDefault('ticket.verified'),
+  pushDefault('ticket.cancelled'),
+  pushDefault('ticket.status_overridden'),
+  pushDefault('ticket.override_verification'),
+  pushDefault('ticket.priority_changed'),
+  pushDefault('ticket.due_changed'),
+  pushDefault('ticket.due_soon'),
+  pushDefault('ticket.overdue'),
+  pushDefault('referral.received'),
+  pushDefault('expedite.received'),
   {
     // VRMS spec 0031, AC-22
     key: 'notifications.email_delay_minutes',

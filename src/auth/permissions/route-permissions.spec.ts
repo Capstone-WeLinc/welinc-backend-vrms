@@ -180,6 +180,9 @@ describe('Route decorators (AC-7)', () => {
       'PATCH /vrms/notifications/inbox/:id/unread',
       'GET /vrms/notifications/preferences',
       'PUT /vrms/notifications/preferences',
+      // Spec 0035, AC-18: the caller's own phone
+      'PUT /vrms/notifications/push-devices',
+      'POST /vrms/notifications/push-devices/unregister',
       'GET /vrms/notifications/stream',
       'GET /vrms/nav/counts',
       'GET /vrms/repairs/:id/attachments',

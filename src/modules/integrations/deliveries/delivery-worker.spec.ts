@@ -6,6 +6,10 @@ import type {
   EmailOutcome,
   NotificationEmailSender,
 } from '../../notifications/email/notification-email.sender';
+import type {
+  PushOutcome,
+  PushSender,
+} from '../../notifications/push/push.sender';
 import type { ServiceTokens } from '../service-tokens';
 import type { ClaimedDelivery, DeliveryStore } from './delivery-store';
 import { DeliveryWorker } from './delivery-worker';
@@ -38,6 +42,8 @@ function setup(
       included: ['n1', 'n2', 'n3', 'n4'],
     }),
   peers: ClaimedDelivery[] = [],
+  pushAnswer: () => Promise<PushOutcome> = () =>
+    Promise.resolve({ kind: 'answer', status: 200, error: null }),
 ) {
   const settled: { id: string; update: RowUpdate; version?: unknown }[] = [];
   const store = {
@@ -60,6 +66,7 @@ function setup(
   };
   const tokens = { for: jest.fn(() => client) };
   const email = { send: jest.fn(emailAnswer) };
+  const push = { send: jest.fn(pushAnswer) };
   const fetchFn = jest.fn(answer);
   const config = {
     get: () => 'http://api-gateway:3000/',
@@ -69,10 +76,11 @@ function setup(
     tokens as unknown as ServiceTokens,
     new FakeSettings(),
     email as unknown as NotificationEmailSender,
+    push as unknown as PushSender,
     config,
     fetchFn,
   );
-  return { worker, store, client, tokens, fetchFn, settled, email };
+  return { worker, store, client, tokens, fetchFn, settled, email, push };
 }
 
 const reply =
@@ -450,6 +458,69 @@ describe('DeliveryWorker.tick, notification email', () => {
     expect(settled[0].update).toMatchObject({
       status: 'PENDING',
       lastError: 'ETIMEDOUT',
+    });
+  });
+});
+
+// covers: spec 0035 AC-19 and AC-22 (the worker's push branch)
+describe('DeliveryWorker push branch (spec 0035)', () => {
+  const pushRow = (id: string) =>
+    claimed({
+      id,
+      kind: 'NOTIFICATION_PUSH',
+      payload: { notificationId: `n-${id}`, recipientUserId: 'u1' },
+      repairTicketId: null,
+    });
+  const noHttp = () => Promise.reject(new Error('no HTTP for a push'));
+
+  it('sends each push row on its own and marks it sent', async () => {
+    const { worker, push, settled, fetchFn } = setup(
+      [pushRow('p1'), pushRow('p2')],
+      noHttp,
+    );
+    const result = await worker.tick(() => now);
+    expect(push.send).toHaveBeenCalledTimes(2);
+    expect(push.send).toHaveBeenCalledWith('p1', {
+      notificationId: 'n-p1',
+      recipientUserId: 'u1',
+    });
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(settled.map((s) => [s.id, s.update.status])).toEqual([
+      ['p1', 'SENT'],
+      ['p2', 'SENT'],
+    ]);
+    expect(result.sent).toBe(2);
+  });
+
+  it('dismisses a push with nothing left to send', async () => {
+    const { worker, store, settled } = setup(
+      [pushRow('p1')],
+      noHttp,
+      undefined,
+      [],
+      () => Promise.resolve({ kind: 'nothing' }),
+    );
+    await worker.tick(() => now);
+    expect(store.dismissClaimed).toHaveBeenCalledWith(
+      ['p1'],
+      'Read in VRMS, turned off or no phone',
+    );
+    expect(settled).toEqual([]);
+  });
+
+  it('retries a push Expo did not take, under the retry rule', async () => {
+    const { worker, settled } = setup(
+      [pushRow('p1')],
+      noHttp,
+      undefined,
+      [],
+      () =>
+        Promise.resolve({ kind: 'no_answer', error: 'MessageRateExceeded' }),
+    );
+    await worker.tick(() => now);
+    expect(settled[0].update).toMatchObject({
+      status: 'PENDING',
+      lastError: 'MessageRateExceeded',
     });
   });
 });

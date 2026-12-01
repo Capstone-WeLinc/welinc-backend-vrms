@@ -156,6 +156,12 @@ export const envSchema = z.object({
         'must be an email address with one {tag} before the @, like team+{tag}@gmail.com',
     }),
   ),
+
+  /**
+   * VRMS spec 0035, AC-23: the Expo access token (a robot user's) that sends phone pushes. Blank
+   * turns push off: no PUSH deliveries are queued and the Push switches hide.
+   */
+  EXPO_ACCESS_TOKEN: optional(z.string().trim()),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -330,6 +336,11 @@ export function envWarnings(
   if (!get('NOTIFY_SMTP_HOST')) {
     lines.push(
       'Notification email is off: NOTIFY_SMTP_HOST is not set, so notifications reach the bell only',
+    );
+  }
+  if (!get('EXPO_ACCESS_TOKEN')) {
+    lines.push(
+      'Phone push is off: EXPO_ACCESS_TOKEN is not set, so notifications reach no phone',
     );
   }
   return lines;

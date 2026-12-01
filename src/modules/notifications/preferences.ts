@@ -3,6 +3,7 @@ import type { SettingsService } from '../../settings/settings.service';
 import {
   emailSettingKey,
   NOTIFICATION_CATALOG,
+  pushSettingKey,
   type NotificationType,
 } from './notification-catalog';
 
@@ -11,11 +12,20 @@ import {
 // really happens.
 
 /** A stored choice: null (or no row) follows the default. */
-export type StoredChoice = { inApp: boolean | null; email: boolean | null };
+export type StoredChoice = {
+  inApp: boolean | null;
+  email: boolean | null;
+  /** VRMS spec 0035, AC-19. Absent on rows read before push existed: follows the default. */
+  push?: boolean | null;
+};
 
-/** Email is on for the server only when the notification sender has a host (AC-26). */
+/**
+ * Email is on for the server only when the notification sender has a host (AC-26); push only
+ * when the Expo access token is set (spec 0035, AC-23).
+ */
 export type EmailContext = {
   emailAvailable: boolean;
+  pushAvailable?: boolean;
   settings: Pick<SettingsService, 'get'>;
 };
 
@@ -25,6 +35,14 @@ export function emailDefaultOf(
   settings: Pick<SettingsService, 'get'>,
 ): boolean {
   return settings.get(emailSettingKey(type));
+}
+
+/** VRMS spec 0035, AC-20: the type's push default from Settings. */
+export function pushDefaultOf(
+  type: NotificationType,
+  settings: Pick<SettingsService, 'get'>,
+): boolean {
+  return settings.get(pushSettingKey(type));
 }
 
 /** A Bell lock as one person sees it. */
@@ -55,7 +73,7 @@ export function receivableLock(
 }
 
 /**
- * The channels one item takes for one recipient. The Bell is locked for every recipient of
+ * The channels one item takes for one recipient (spec 0035 adds Push, AC-19). The Bell is locked for every recipient of
  * `ticket.assigned` and `ticket.sent_back`, and for the assigned mechanics of `ticket.overdue`
  * (AC-18); otherwise a stored choice wins over the default (AC-19). Email also needs the sender.
  */
@@ -64,11 +82,14 @@ export function channelsFor(
   stored: StoredChoice | undefined,
   viaAssigned: boolean,
   ctx: EmailContext,
-): { inApp: boolean; email: boolean } {
+): { inApp: boolean; email: boolean; push: boolean } {
   const lock = NOTIFICATION_CATALOG[type].bellLocked;
   const locked = lock === 'all' || (lock === 'assigned' && viaAssigned);
   const inApp = locked ? true : (stored?.inApp ?? true);
   const email =
     ctx.emailAvailable && (stored?.email ?? emailDefaultOf(type, ctx.settings));
-  return { inApp, email };
+  // Spec 0035, AC-19: Push is never locked and never changes the Bell or Email outcome
+  const push =
+    !!ctx.pushAvailable && (stored?.push ?? pushDefaultOf(type, ctx.settings));
+  return { inApp, email, push };
 }
