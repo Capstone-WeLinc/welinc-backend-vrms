@@ -4927,6 +4927,148 @@
         ]
       }
     },
+    "/vrms/notifications/push-devices": {
+      "put": {
+        "operationId": "NotificationsController_registerPushDevice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPushDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushDeviceReply"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`PUSH_DEVICE_RATE_LIMITED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "PUSH_DEVICE_RATE_LIMITED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
+    "/vrms/notifications/push-devices/unregister": {
+      "post": {
+        "operationId": "NotificationsController_unregisterPushDevice",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnregisterPushDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Notifications"
+        ]
+      }
+    },
     "/vrms/notifications/stream": {
       "get": {
         "operationId": "NotificationsController_stream",
@@ -10729,6 +10871,11 @@
           "email": {
             "type": "boolean",
             "nullable": true
+          },
+          "push": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "VRMS spec 0035, AC-19: the phone push choice. Never locked"
           }
         },
         "required": [
@@ -10742,6 +10889,14 @@
             "type": "boolean",
             "description": "False when the server has no notification sender (AC-26): the Email switches are disabled"
           },
+          "pushAvailable": {
+            "type": "boolean",
+            "description": "VRMS spec 0035, AC-23: false when the server sends no phone push; the Push switches hide"
+          },
+          "hasPushDevice": {
+            "type": "boolean",
+            "description": "VRMS spec 0035, AC-23a: you have at least one phone that takes pushes, so the web shows the Push column"
+          },
           "types": {
             "description": "Only the types your roles can receive (AC-18); empty when nothing in VRMS notifies you",
             "type": "array",
@@ -10752,6 +10907,8 @@
         },
         "required": [
           "emailAvailable",
+          "pushAvailable",
+          "hasPushDevice",
           "types"
         ]
       },
@@ -10797,9 +10954,12 @@
             "type": "boolean",
             "description": "The Settings default for this type (AC-20)"
           },
+          "push": {
+            "$ref": "#/components/schemas/PushChoiceReply"
+          },
           "customized": {
             "type": "boolean",
-            "description": "True when you have set either switch yourself"
+            "description": "True when you have set any switch yourself"
           }
         },
         "required": [
@@ -10810,7 +10970,42 @@
           "bellLocked",
           "email",
           "emailDefault",
+          "push",
           "customized"
+        ]
+      },
+      "PushChoiceReply": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "boolean",
+            "description": "Your choice, else the Settings default"
+          },
+          "default": {
+            "type": "boolean",
+            "description": "The `notifications.push.<type>` setting (AC-20)"
+          }
+        },
+        "required": [
+          "value",
+          "default"
+        ]
+      },
+      "PushDeviceReply": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pushAvailable": {
+            "type": "boolean",
+            "description": "False when the server sends no push (no Expo access token, AC-23); the phone is registered anyway"
+          }
+        },
+        "required": [
+          "id",
+          "pushAvailable"
         ]
       },
       "ReferralAcceptedView": {
@@ -10878,6 +11073,37 @@
         "required": [
           "description",
           "categoryId"
+        ]
+      },
+      "RegisterPushDeviceDto": {
+        "type": "object",
+        "properties": {
+          "expoToken": {
+            "type": "string",
+            "maxLength": 255,
+            "example": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"
+          },
+          "platform": {
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "type": "string"
+          },
+          "appVersion": {
+            "type": "string",
+            "maxLength": 30,
+            "example": "1.0.0"
+          },
+          "deviceName": {
+            "type": "string",
+            "maxLength": 100,
+            "example": "Pixel 7"
+          }
+        },
+        "required": [
+          "expoToken",
+          "platform"
         ]
       },
       "RejectReferralDto": {
@@ -12936,6 +13162,19 @@
         "required": [
           "unlockReason",
           "lastUpdatedAt"
+        ]
+      },
+      "UnregisterPushDeviceDto": {
+        "type": "object",
+        "properties": {
+          "expoToken": {
+            "type": "string",
+            "maxLength": 255,
+            "example": "ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]"
+          }
+        },
+        "required": [
+          "expoToken"
         ]
       },
       "UpcomingTripsResponse": {

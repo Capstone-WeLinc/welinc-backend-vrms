@@ -160,6 +160,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'ticket.assign' }],
     bellLocked: 'none',
     emailDefault: true,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Transfer requested on ${s(d, 'repairNumber')}`,
@@ -174,6 +175,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'changed' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Transfer approved on ${s(d, 'repairNumber')}`,
@@ -190,6 +192,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'changed' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Transfer rejected on ${s(d, 'repairNumber')}`,
@@ -410,7 +413,7 @@ export function pushSettingKey(type: NotificationType): PushSettingKey {
   return `notifications.push.${type.replace('.', '_')}` as PushSettingKey;
 }
 
-/** The 14 push default keys (VRMS spec 0035, AC-20). */
+/** The 17 push default keys (VRMS spec 0035, AC-20). */
 export type PushSettingKey = Extract<
   SettingKey,
   `notifications.push.${string}`

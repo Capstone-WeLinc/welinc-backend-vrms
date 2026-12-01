@@ -63,6 +63,9 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.expedite_received',
       'notifications.push.ticket_assigned',
       'notifications.push.ticket_unassigned',
+      'notifications.push.transfer_requested',
+      'notifications.push.transfer_approved',
+      'notifications.push.transfer_rejected',
       'notifications.push.ticket_sent_back',
       'notifications.push.ticket_verify_requested',
       'notifications.push.ticket_verified',
@@ -96,7 +99,7 @@ describe('SETTINGS_CATALOG', () => {
     ]);
   });
 
-  it('has one push default per notification type, on for the work and deadline alerts (0035 AC-20)', () => {
+  it('has one push default per notification type, on for the work, transfer and deadline alerts (0035 AC-20)', () => {
     for (const type of NOTIFICATION_TYPES) {
       expect(settingEntry(pushSettingKey(type))?.type).toBe('boolean');
     }
@@ -106,6 +109,9 @@ describe('SETTINGS_CATALOG', () => {
     expect(on).toEqual([
       'notifications.push.ticket_assigned',
       'notifications.push.ticket_unassigned',
+      'notifications.push.transfer_requested',
+      'notifications.push.transfer_approved',
+      'notifications.push.transfer_rejected',
       'notifications.push.ticket_sent_back',
       'notifications.push.ticket_verify_requested',
       'notifications.push.ticket_cancelled',
