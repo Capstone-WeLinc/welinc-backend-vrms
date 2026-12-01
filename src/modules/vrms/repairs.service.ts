@@ -1184,7 +1184,7 @@ export class RepairsService {
     // Child 0005, AC-28: a close as beyond repair, with its reason, on a truck VMMS knows
     const beyondRepair =
       move.to === RepairStatus.CLOSED && dto.closeOutcome === 'BEYOND_REPAIR'
-        ? await this.beyondRepairCheck(ticket, dto.beyondRepairReason)
+        ? await this.beyondRepairCheck(ticket, dto.beyondRepairReason, ability)
         : null;
     // Spec 0007, AC-31 kept exactly (AC-11): "What fixed it" for every issue, while the
     // knowledge base is on (spec 0012, AC-15)
@@ -1320,7 +1320,13 @@ export class RepairsService {
   private async beyondRepairCheck(
     ticket: { id: string; vehicleId: string },
     rawReason: string | undefined,
+    ability: AppAbility,
   ): Promise<{ reason: string }> {
+    // Asking VMMS to retire a truck answers to another system, so it takes the same key as the
+    // referral and expedite answers (the Admin's)
+    if (!ability.can('integration.respond', 'Permission')) {
+      throw new ForbiddenException(DENIED);
+    }
     const reason = rawReason?.trim() ?? '';
     if (reason.length < 5 || reason.length > 500) {
       throw new BadRequestException(
