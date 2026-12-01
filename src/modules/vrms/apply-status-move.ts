@@ -96,7 +96,7 @@ export type MoveOptions = {
    * Spec 0029 (child 0005), AC-28: a close as beyond repair. It sends no COMPLETED; it asks VMMS
    * to retire the truck instead (audit row 1 ms after the move's).
    */
-  beyondRepair?: { reason: string };
+  beyondRepair?: { reason: string; estimatedRepairCost: number | null };
 };
 
 /** Spec 0033, AC-3: the open statuses whose issues lose their resolvedAt on the way in. */
@@ -265,7 +265,7 @@ export async function applyStatusMove(
     await requestRetirement(
       tx,
       ticket.id,
-      beyondRepair.reason,
+      beyondRepair,
       actor,
       new Date(auditAt.getTime() + 1),
     );

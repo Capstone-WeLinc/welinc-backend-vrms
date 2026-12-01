@@ -323,6 +323,7 @@ export const ticketInclude = {
     select: {
       status: true,
       reason: true,
+      estimatedRepairCost: true,
       decisionReason: true,
       decidedAt: true,
     },
@@ -1184,7 +1185,12 @@ export class RepairsService {
     // Child 0005, AC-28: a close as beyond repair, with its reason, on a truck VMMS knows
     const beyondRepair =
       move.to === RepairStatus.CLOSED && dto.closeOutcome === 'BEYOND_REPAIR'
-        ? await this.beyondRepairCheck(ticket, dto.beyondRepairReason, ability)
+        ? await this.beyondRepairCheck(
+            ticket,
+            dto.beyondRepairReason,
+            ability,
+            dto.estimatedRepairCost,
+          )
         : null;
     // Spec 0007, AC-31 kept exactly (AC-11): "What fixed it" for every issue, while the
     // knowledge base is on (spec 0012, AC-15)
@@ -1321,7 +1327,8 @@ export class RepairsService {
     ticket: { id: string; vehicleId: string },
     rawReason: string | undefined,
     ability: AppAbility,
-  ): Promise<{ reason: string }> {
+    estimatedRepairCost?: number,
+  ): Promise<{ reason: string; estimatedRepairCost: number | null }> {
     // Spec 0029 (child 0005), AC-28: whoever verifies the repair (Chief Mechanic or Admin) may
     // close it as beyond repair; the close move itself already takes the verify right
     if (!ability.can('ticket.verify', 'Permission')) {
@@ -1357,7 +1364,7 @@ export class RepairsService {
         message: 'VMMS was already asked to retire the truck for this ticket.',
       });
     }
-    return { reason };
+    return { reason, estimatedRepairCost: estimatedRepairCost ?? null };
   }
 
   /** Spec 0029 (child 0005), AC-29: the repeat repair settings, read at each close. */
@@ -2108,6 +2115,10 @@ export class RepairsService {
       retirement: ticket.retirementRequest
         ? {
             ...ticket.retirementRequest,
+            estimatedRepairCost:
+              ticket.retirementRequest.estimatedRepairCost === null
+                ? null
+                : Number(ticket.retirementRequest.estimatedRepairCost),
             decidedAt:
               ticket.retirementRequest.decidedAt?.toISOString() ?? null,
           }

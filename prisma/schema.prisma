@@ -969,6 +969,8 @@ model RetirementRequest {
   repairTicketId      String           @unique @map("repair_ticket_id") @db.Uuid
   vehicleId           String           @map("vehicle_id") @db.Uuid
   reason              String           @db.Text
+  // Optional, pesos: what fixing the truck would cost, for VMMS to weigh against retiring it
+  estimatedRepairCost Decimal?         @map("estimated_repair_cost") @db.Decimal(10, 2)
   status              RetirementStatus @default(WAITING)
   requestedByUserId   String?          @map("requested_by_user_id") @db.Uuid // welinc-auth User.id, no FK
   requestedByName     String?          @map("requested_by_name") @db.VarChar(100)

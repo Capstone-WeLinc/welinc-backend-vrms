@@ -43,16 +43,21 @@ function setup(opts: { vmmsVehicleId?: string | null; asked?: boolean } = {}) {
     new FakeFleet().asClient(),
     fakeNotifications(),
   );
-  const check = (reason: string | undefined, ability: AppAbility) =>
+  const check = (
+    reason: string | undefined,
+    ability: AppAbility,
+    cost?: number,
+  ) =>
     (
       service as unknown as {
         beyondRepairCheck: (
           t: typeof ticket,
           r: string | undefined,
           a: AppAbility,
-        ) => Promise<{ reason: string }>;
+          c?: number,
+        ) => Promise<{ reason: string; estimatedRepairCost: number | null }>;
       }
-    ).beyondRepairCheck(ticket, reason, ability);
+    ).beyondRepairCheck(ticket, reason, ability, cost);
   return { check };
 }
 
@@ -61,12 +66,23 @@ describe('RepairsService beyond repair close', () => {
     const { check } = setup();
     await expect(check('  Chassis cracked  ', admin)).resolves.toEqual({
       reason: 'Chassis cracked',
+      estimatedRepairCost: null,
     });
     await expect(check('Chassis cracked', chief)).resolves.toEqual({
       reason: 'Chassis cracked',
+      estimatedRepairCost: null,
     });
     await expect(check('Chassis cracked', mechanic)).rejects.toMatchObject({
       status: 403,
+    });
+  });
+
+  it('carries the optional estimated repair cost', async () => {
+    await expect(
+      setup().check('Chassis cracked', admin, 420000),
+    ).resolves.toEqual({
+      reason: 'Chassis cracked',
+      estimatedRepairCost: 420000,
     });
   });
 

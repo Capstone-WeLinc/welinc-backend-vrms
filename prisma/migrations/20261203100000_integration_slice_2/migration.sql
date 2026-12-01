@@ -45,6 +45,7 @@ CREATE TABLE "retirement_requests" (
     "repair_ticket_id" UUID NOT NULL,
     "vehicle_id" UUID NOT NULL,
     "reason" TEXT NOT NULL,
+    "estimated_repair_cost" DECIMAL(10,2),
     "status" "RetirementStatus" NOT NULL DEFAULT 'WAITING',
     "requested_by_user_id" UUID,
     "requested_by_name" VARCHAR(100),

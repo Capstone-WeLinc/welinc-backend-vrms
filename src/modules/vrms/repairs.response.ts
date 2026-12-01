@@ -187,8 +187,15 @@ export class TicketRetirementView {
   @ApiProperty({ enum: ['WAITING', 'APPROVED', 'DECLINED'] })
   status!: 'WAITING' | 'APPROVED' | 'DECLINED';
 
-  @ApiProperty({ description: 'Why the Admin closed it as beyond repair' })
+  @ApiProperty({ description: 'Why the verifier closed it as beyond repair' })
   reason!: string;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'What fixing the truck would cost, in pesos, when given',
+  })
+  estimatedRepairCost!: number | null;
 
   @ApiProperty({
     type: String,

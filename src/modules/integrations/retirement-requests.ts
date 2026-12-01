@@ -40,6 +40,7 @@ export function retirementRequestPayload(input: {
   repairTicketId: string;
   repairTicketNumber: string;
   reason: string;
+  estimatedRepairCost?: number | null;
   occurredAt: Date;
 }): Record<string, unknown> {
   return {
@@ -48,6 +49,10 @@ export function retirementRequestPayload(input: {
     repairTicketId: input.repairTicketId,
     repairTicketNumber: input.repairTicketNumber,
     reason: input.reason,
+    // Optional, pesos; left out when the closer gave none
+    ...(input.estimatedRepairCost != null && {
+      estimatedRepairCost: input.estimatedRepairCost,
+    }),
     occurredAt: input.occurredAt.toISOString(),
   };
 }
@@ -60,7 +65,7 @@ export function retirementRequestPayload(input: {
 export async function requestRetirement(
   tx: Prisma.TransactionClient,
   ticketId: string,
-  reason: string,
+  ask: { reason: string; estimatedRepairCost?: number | null },
   actor: RowActor,
   at: Date,
 ): Promise<string> {
@@ -83,7 +88,8 @@ export async function requestRetirement(
       id: requestId,
       repairTicketId: ticketId,
       vehicleId: ticket.vehicleId,
-      reason,
+      reason: ask.reason,
+      estimatedRepairCost: ask.estimatedRepairCost ?? null,
       requestedByUserId: person?.sub ?? null,
       requestedByName: person ? whoName(person) : null,
       createdAt: at,
@@ -92,7 +98,7 @@ export async function requestRetirement(
   await tx.auditLog.create({
     data: {
       repairTicketId: ticketId,
-      ...auditData(actor, retirementRequestedEvent(reason), at),
+      ...auditData(actor, retirementRequestedEvent(ask.reason), at),
     },
   });
   await enqueueDelivery(tx, {
@@ -104,7 +110,8 @@ export async function requestRetirement(
       vmmsVehicleId,
       repairTicketId: ticketId,
       repairTicketNumber: ticket.repairNumber,
-      reason,
+      reason: ask.reason,
+      estimatedRepairCost: ask.estimatedRepairCost,
       occurredAt: at,
     }),
   });

@@ -73,7 +73,7 @@ describe('requestRetirement', () => {
     const id = await requestRetirement(
       client,
       't1',
-      'Chassis cracked',
+      { reason: 'Chassis cracked', estimatedRepairCost: 385000 },
       admin,
       AT,
     );
@@ -82,6 +82,7 @@ describe('requestRetirement', () => {
       repairTicketId: 't1',
       vehicleId: 'v1',
       reason: 'Chassis cracked',
+      estimatedRepairCost: 385000,
       requestedByUserId: admin.sub,
       requestedByName: 'Victor Ramos',
     });
@@ -100,15 +101,35 @@ describe('requestRetirement', () => {
         vmmsVehicleId: 'vm-1',
         repairTicketNumber: 'REP-20261203-AB12',
         reason: 'Chassis cracked',
+        estimatedRepairCost: 385000,
         occurredAt: AT.toISOString(),
       },
+    });
+  });
+
+  it('leaves the cost out of the payload when none was given', async () => {
+    const { tx, client } = fakeTx({});
+    await requestRetirement(
+      client,
+      't1',
+      { reason: 'Chassis cracked' },
+      admin,
+      AT,
+    );
+    const payload = firstData(tx.delivery.create).payload as Record<
+      string,
+      unknown
+    >;
+    expect(payload).not.toHaveProperty('estimatedRepairCost');
+    expect(firstData(tx.retirementRequest.create)).toMatchObject({
+      estimatedRepairCost: null,
     });
   });
 
   it('never asks for a truck VMMS does not know', async () => {
     const { tx, client } = fakeTx({ vmmsVehicleId: null });
     await expect(
-      requestRetirement(client, 't1', 'Chassis cracked', admin, AT),
+      requestRetirement(client, 't1', { reason: 'Chassis cracked' }, admin, AT),
     ).rejects.toThrow('A retirement request needs a VMMS truck');
     expect(tx.delivery.create).not.toHaveBeenCalled();
   });

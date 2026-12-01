@@ -183,6 +183,7 @@ async function seedRetirements(prisma: PrismaClient, now: number) {
   const ask = async (
     ticket: (typeof tickets)[number],
     reason: string,
+    estimatedRepairCost: number,
     decision?: {
       at: number;
       reason: string;
@@ -201,6 +202,7 @@ async function seedRetirements(prisma: PrismaClient, now: number) {
         repairTicketId: ticket.id,
         vehicleId: ticket.vehicleId,
         reason,
+        estimatedRepairCost,
         status: decision ? 'DECLINED' : 'WAITING',
         requestedByUserId: VRMS_ADMIN.id,
         requestedByName: VRMS_ADMIN.name,
@@ -228,6 +230,7 @@ async function seedRetirements(prisma: PrismaClient, now: number) {
           repairTicketId: ticket.id,
           repairTicketNumber: ticket.repairNumber,
           reason,
+          estimatedRepairCost,
           occurredAt: new Date(at),
         }),
         at,
@@ -258,6 +261,8 @@ async function seedRetirements(prisma: PrismaClient, now: number) {
     await ask(
       waiting,
       'Frame rail cracked behind the cab on both sides; the welder says a repair would not pass the LTO inspection',
+      // A new chassis section, fitted, at an outside body shop
+      420_000,
     );
   }
   if (declinedPair) {
@@ -267,6 +272,8 @@ async function seedRetirements(prisma: PrismaClient, now: number) {
     await ask(
       old,
       'Engine block scored after the overheating; a rebuild costs more than the truck is worth',
+      // A full rebuild with new liners and pistons; VMMS chose a surplus engine instead
+      385_000,
       {
         at: Math.max(at, +old.closedAt! + 2),
         reason:

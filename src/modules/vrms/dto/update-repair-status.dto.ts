@@ -89,6 +89,13 @@ export class UpdateRepairStatusDto {
   @MaxLength(500)
   beyondRepairReason?: string;
 
+  // Optional with BEYOND_REPAIR: what fixing the truck would cost, in pesos, sent to VMMS
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(99_999_999.99)
+  estimatedRepairCost?: number;
+
   // Only read on In progress to For verification (spec 0007, AC-31)
   @IsOptional()
   @IsArray()
