@@ -6093,6 +6093,14 @@
             }
           },
           {
+            "name": "withChanged",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "view",
             "required": false,
             "in": "query",
@@ -7809,6 +7817,88 @@
                       ]
                     }
                   ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Repair Tickets"
+        ]
+      }
+    },
+    "/vrms/repairs/{id}/seen": {
+      "put": {
+        "operationId": "RepairsController_markSeen",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TicketSeenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "`VALIDATION_FAILED` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "VALIDATION_FAILED"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
                 }
               }
             }
@@ -12397,6 +12487,10 @@
             "type": "boolean",
             "description": "A transfer request waits on it (spec 0034, AC-4)"
           },
+          "changedSinceSeen": {
+            "type": "boolean",
+            "description": "Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)"
+          },
           "can": {
             "$ref": "#/components/schemas/TicketAbilitiesView"
           },
@@ -12836,6 +12930,10 @@
           "transferPending": {
             "type": "boolean",
             "description": "A transfer request waits on it (spec 0034, AC-4)"
+          },
+          "changedSinceSeen": {
+            "type": "boolean",
+            "description": "Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)"
           },
           "can": {
             "$ref": "#/components/schemas/TicketAbilitiesView"
@@ -13382,6 +13480,19 @@
           "decidedAt"
         ]
       },
+      "TicketSeenDto": {
+        "type": "object",
+        "properties": {
+          "upTo": {
+            "format": "date-time",
+            "type": "string",
+            "description": "The time of the newest timeline entry the page has loaded. More than 5 s ahead of the server clock answers 400."
+          }
+        },
+        "required": [
+          "upTo"
+        ]
+      },
       "TicketStepView": {
         "type": "object",
         "properties": {
@@ -13687,6 +13798,10 @@
           "transferPending": {
             "type": "boolean",
             "description": "A transfer request waits on it (spec 0034, AC-4)"
+          },
+          "changedSinceSeen": {
+            "type": "boolean",
+            "description": "Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)"
           },
           "can": {
             "$ref": "#/components/schemas/TicketAbilitiesView"

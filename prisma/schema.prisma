@@ -354,23 +354,7 @@ model RepairTicket {
   previousTicket    RepairTicket?      @relation("FollowUpTicket", fields: [previousTicketId], references: [id], onDelete: SetNull)
   followUpTickets   RepairTicket[]     @relation("FollowUpTicket")
   retirementRequest RetirementRequest?
-
-  vehicle          Vehicle            @relation(fields: [vehicleId], references: [id])
-  driver           Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  garage           Garage             @relation(fields: [garageId], references: [id])
-  issues           RepairIssue[]
-  assignments      TicketAssignment[]
-  repairParts      RepairPart[]
-  auditLogs        AuditLog[]
-  aiDiagnoses      AiDiagnosis[]
-  attachments      Attachment[]
-  vehicleChanges   VehicleChange[]
-  referrals        Referral[]
-  deliveries       Delivery[]
-  expediteRequests ExpediteRequest[]
-  notifications    Notification[]
-  transferRequests TransferRequest[]
-  views            TicketView[]
+  views             TicketView[]
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])

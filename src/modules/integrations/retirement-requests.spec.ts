@@ -18,6 +18,7 @@ const admin = {
 
 function fakeTx(opts: { waiting?: boolean; vmmsVehicleId?: string | null }) {
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     retirementRequest: {
       findFirst: jest
         .fn()
