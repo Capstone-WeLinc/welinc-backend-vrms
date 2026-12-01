@@ -74,6 +74,11 @@ export class NotificationBus
       case 'unread':
         send(message.u);
         return;
+      case 'ticket':
+      case 'queue':
+        // Spec 0037, AC-4: ids and queue names only, so every open stream may hear them
+        this.byUser.forEach((set) => set.forEach((listen) => listen(message)));
+        return;
       case 'perm':
         if (message.u === '*') {
           this.byUser.forEach((set) =>

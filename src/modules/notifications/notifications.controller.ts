@@ -216,7 +216,7 @@ export class NotificationsController {
   @ApiProduces('text/event-stream')
   @ApiOkResponse({
     description:
-      'Server sent events: `notification` ({ item, counts }), `read` ({ ids | ticketId | all | resync, counts }), `unread` ({ id, counts }), `permissions` ({}), and `ping` ({}) every 25 s. Ends after 150 to 180 s or at token expiry; reconnect at once.',
+      'Server sent events: `notification` ({ item, counts }), `read` ({ ids | ticketId | all | resync, counts }), `unread` ({ id, counts }), `permissions` ({}), `ticket` ({ ids } or { all }, ids only), `queue` ({ q }), and `ping` ({}) every 25 s. Ends after 150 to 180 s or at token expiry; reconnect at once.',
   })
   @ApiErrors(429, ['STREAM_LIMIT'])
   @Authenticated()

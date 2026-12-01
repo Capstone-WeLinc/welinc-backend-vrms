@@ -5257,7 +5257,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "Server sent events: `notification` ({ item, counts }), `read` ({ ids | ticketId | all | resync, counts }), `unread` ({ id, counts }), `permissions` ({}), and `ping` ({}) every 25 s. Ends after 150 to 180 s or at token expiry; reconnect at once."
+            "description": "Server sent events: `notification` ({ item, counts }), `read` ({ ids | ticketId | all | resync, counts }), `unread` ({ id, counts }), `permissions` ({}), `ticket` ({ ids } or { all }, ids only), `queue` ({ q }), and `ping` ({}) every 25 s. Ends after 150 to 180 s or at token expiry; reconnect at once."
           },
           "401": {
             "description": "No valid credentials",

@@ -270,6 +270,21 @@ model Driver {
   @@map("drivers")
 }
 
+// Spec 0037: when a person last looked at a ticket, for the list's "changed since you last opened it"
+// dot. The trigger "audit_logs_ticket_signal" on audit_logs is raw SQL in the live_ticket_updates
+// migration; Prisma can't describe it, and src/shared/triggers.spec.ts fails if a later migration drops it.
+model TicketView {
+  userId         String       @map("user_id") @db.Uuid // welinc-auth User.id, no foreign key
+  repairTicketId String       @map("repair_ticket_id") @db.Uuid
+  lastSeenAt     DateTime     @map("last_seen_at") @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  repairTicket   RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+
+  @@id([userId, repairTicketId])
+  @@index([repairTicketId])
+  @@map("ticket_views")
+}
+
 model RepairTicket {
   id                 String             @id @default(uuid()) @db.Uuid
   repairNumber       String             @unique @map("repair_number") @db.VarChar(50) // REP-YYYYMMDD-XXXX
@@ -339,6 +354,23 @@ model RepairTicket {
   previousTicket    RepairTicket?      @relation("FollowUpTicket", fields: [previousTicketId], references: [id], onDelete: SetNull)
   followUpTickets   RepairTicket[]     @relation("FollowUpTicket")
   retirementRequest RetirementRequest?
+
+  vehicle          Vehicle            @relation(fields: [vehicleId], references: [id])
+  driver           Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  garage           Garage             @relation(fields: [garageId], references: [id])
+  issues           RepairIssue[]
+  assignments      TicketAssignment[]
+  repairParts      RepairPart[]
+  auditLogs        AuditLog[]
+  aiDiagnoses      AiDiagnosis[]
+  attachments      Attachment[]
+  vehicleChanges   VehicleChange[]
+  referrals        Referral[]
+  deliveries       Delivery[]
+  expediteRequests ExpediteRequest[]
+  notifications    Notification[]
+  transferRequests TransferRequest[]
+  views            TicketView[]
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])

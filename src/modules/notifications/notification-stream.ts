@@ -96,6 +96,16 @@ export function openStream(deps: {
             data: event.r ? { roles: true } : {},
           });
           return;
+        case 'ticket':
+          // Spec 0037, AC-4: ids only, no ticket data and no bell item
+          sub.next({
+            type: 'ticket',
+            data: 'all' in event ? { all: true } : { ids: event.t },
+          });
+          return;
+        case 'queue':
+          sub.next({ type: 'queue', data: { q: event.q } });
+          return;
         case 'resync':
           // The LISTEN connection came back: anything sent meanwhile was lost, so refetch
           sub.next({

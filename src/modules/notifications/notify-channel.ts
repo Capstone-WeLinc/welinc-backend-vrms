@@ -13,7 +13,19 @@ export type ChannelMessage =
   | { k: 'new'; u: Record<string, string[]> }
   | { k: 'read'; u: string; ids?: string[]; ticketId?: string; all?: true }
   | { k: 'unread'; u: string; id: string }
-  | { k: 'perm'; u: '*' | string[]; r?: true };
+  | { k: 'perm'; u: '*' | string[]; r?: true }
+  // Spec 0037: ids only, for every open stream. `t` lists changed tickets, `all` says too many to list
+  | { k: 'ticket'; t: string[] }
+  | { k: 'ticket'; all: true }
+  | { k: 'queue'; q: QueueName };
+
+/** Spec 0037, AC-3: the three queues whose rows pages list. */
+export type QueueName = 'referrals' | 'expedite' | 'deliveries';
+
+/** AC-3: tells every open page that a queue changed. */
+export function queueMessage(q: QueueName): ChannelMessage {
+  return { k: 'queue', q };
+}
 
 /**
  * AC-16: tells open streams to refetch permissions. `'*'` is everyone (a new matrix or settings
