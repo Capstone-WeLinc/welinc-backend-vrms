@@ -23,7 +23,7 @@ export type TimelineEvent = AuditEvent & { file?: TimelineFile };
 export type TicketTimeline = {
   data: TimelineEvent[];
   nextCursor: string | null;
-  /** Spec 0037's per person seen time; null until that store exists or on a first visit. */
+  /** Spec 0037's per person seen time, read before this visit's seen call; null on a first visit. */
   lastSeenAt: string | null;
   isRepeatRepair: boolean;
 };
@@ -68,6 +68,7 @@ export class TicketTimelineService {
     ticketId: string,
     query: TimelineQueryDto,
     ability: AppAbility,
+    userId: string,
   ): Promise<TicketTimeline> {
     // findAuditEvents has no ticket scope of its own, so check read access first (spec 0011)
     const scope = readableTickets(ability);
@@ -79,20 +80,27 @@ export class TicketTimelineService {
       : null;
     if (!ticket) throw new NotFoundException('Repair ticket not found');
 
-    const page = await this.repairs.findAuditEvents(
-      {
-        ticketId,
-        categories: query.categories,
-        cursor: query.cursor,
-        limit: query.limit,
-      },
-      ability,
-    );
+    const [page, view] = await Promise.all([
+      this.repairs.findAuditEvents(
+        {
+          ticketId,
+          categories: query.categories,
+          cursor: query.cursor,
+          limit: query.limit,
+        },
+        ability,
+      ),
+      // AC-5: the divider's position; the web keeps the value its first load returned
+      this.prisma.ticketView.findUnique({
+        where: { userId_repairTicketId: { userId, repairTicketId: ticketId } },
+        select: { lastSeenAt: true },
+      }),
+    ]);
 
     return {
       data: await this.withFiles(page.data),
       nextCursor: page.nextCursor,
-      lastSeenAt: null,
+      lastSeenAt: view?.lastSeenAt.toISOString() ?? null,
       isRepeatRepair: ticket.isRepeatRepair,
     };
   }

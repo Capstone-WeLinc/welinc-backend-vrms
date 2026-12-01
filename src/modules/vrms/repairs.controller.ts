@@ -173,8 +173,9 @@ export class RepairsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Query() query: TimelineQueryDto,
     @CurrentAbility() ability: AppAbility,
+    @Req() req: AuthRequest,
   ) {
-    return this.timeline.timeline(id, query, ability);
+    return this.timeline.timeline(id, query, ability, req.user.sub);
   }
 
   // Spec 0029 (child 0003), AC-16: the truck's upcoming trips, read live from BMS for the new

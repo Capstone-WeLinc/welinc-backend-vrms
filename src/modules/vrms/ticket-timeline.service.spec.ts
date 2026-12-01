@@ -49,6 +49,7 @@ function setup(
     repairTicket: { findFirst: jest.fn().mockResolvedValue(ticket) },
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     attachment: { findMany: jest.fn().mockResolvedValue([]) },
+    ticketView: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const repairs = new RepairsService(
     prisma as unknown as PrismaService,
@@ -77,7 +78,7 @@ function auditFilters(mock: jest.Mock): Prisma.AuditLogWhereInput[] {
 describe('TicketTimelineService.timeline (spec 0036)', () => {
   it('answers 404 to a mechanic not on the ticket, checking the ticket within their scope', async () => {
     const { service, prisma } = setup(null);
-    await expect(service.timeline(TICKET, {}, asMechanic)).rejects.toThrow(
+    await expect(service.timeline(TICKET, {}, asMechanic, 'u')).rejects.toThrow(
       NotFoundException,
     );
     const [args] = prisma.repairTicket.findFirst.mock.calls[0] as [
@@ -91,28 +92,28 @@ describe('TicketTimelineService.timeline (spec 0036)', () => {
 
   it('answers 404 without a query when the caller reads no tickets', async () => {
     const { service, prisma } = setup();
-    await expect(service.timeline(TICKET, {}, readsNothing)).rejects.toThrow(
-      NotFoundException,
-    );
+    await expect(
+      service.timeline(TICKET, {}, readsNothing, 'u'),
+    ).rejects.toThrow(NotFoundException);
     expect(prisma.repairTicket.findFirst).not.toHaveBeenCalled();
   });
 
   it('hides cost and document events from a mechanic, never from an Admin (AC-2)', async () => {
     const mech = setup();
-    await mech.service.timeline(TICKET, {}, asMechanic);
+    await mech.service.timeline(TICKET, {}, asMechanic, 'u');
     expect(auditFilters(mech.prisma.auditLog.findMany)).toContainEqual(
       hiddenAuditEvents(false),
     );
 
     const adm = setup();
-    await adm.service.timeline(TICKET, {}, asAdmin);
+    await adm.service.timeline(TICKET, {}, asAdmin, 'u');
     const filters = auditFilters(adm.prisma.auditLog.findMany);
     expect(filters).toEqual([{ repairTicketId: TICKET }]);
   });
 
   it('filters by category, forced to this ticket (AC-4)', async () => {
     const { service, prisma } = setup();
-    await service.timeline(TICKET, { categories: ['CHECKLIST'] }, asAdmin);
+    await service.timeline(TICKET, { categories: ['CHECKLIST'] }, asAdmin, 'u');
     const filters = auditFilters(prisma.auditLog.findMany);
     expect(filters).toContainEqual({ repairTicketId: TICKET });
     const kind = filters.find((f) => 'action' in f) as {
@@ -128,20 +129,36 @@ describe('TicketTimelineService.timeline (spec 0036)', () => {
       row('44444444-4444-4444-8444-444444444441', 'CREATED'),
       row('44444444-4444-4444-8444-444444444442', 'LOCKED'),
     ]);
-    const page = await service.timeline(TICKET, { limit: 1 }, asAdmin);
+    const page = await service.timeline(TICKET, { limit: 1 }, asAdmin, 'u');
     expect(page.data).toHaveLength(1);
     expect(page.nextCursor).toEqual(expect.any(String));
 
     await expect(
-      service.timeline(TICKET, { cursor: 'not-a-cursor' }, asAdmin),
+      service.timeline(TICKET, { cursor: 'not-a-cursor' }, asAdmin, 'u'),
     ).rejects.toThrow(BadRequestException);
   });
 
-  it('returns the recurring mark and no seen time yet (AC-5, AC-6)', async () => {
+  it('returns the recurring mark, and no seen time on a first visit (AC-5, AC-6)', async () => {
     const { service } = setup({ isRepeatRepair: true });
-    const page = await service.timeline(TICKET, {}, asAdmin);
+    const page = await service.timeline(TICKET, {}, asAdmin, 'u');
     expect(page.isRepeatRepair).toBe(true);
     expect(page.lastSeenAt).toBeNull();
+  });
+
+  it("returns the caller's own seen time for this ticket (AC-5)", async () => {
+    const { service, prisma } = setup();
+    prisma.ticketView.findUnique.mockResolvedValue({
+      lastSeenAt: new Date('2026-11-30T09:00:00Z'),
+    });
+    const page = await service.timeline(TICKET, {}, asAdmin, 'u');
+    expect(page.lastSeenAt).toBe('2026-11-30T09:00:00.000Z');
+    expect(prisma.ticketView.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId_repairTicketId: { userId: 'u', repairTicketId: TICKET },
+        },
+      }),
+    );
   });
 
   it('adds the file to attachment events, marking removed and missing ones (AC-3)', async () => {
@@ -168,7 +185,7 @@ describe('TicketTimelineService.timeline (spec 0036)', () => {
       },
     ]);
 
-    const { data } = await service.timeline(TICKET, {}, asAdmin);
+    const { data } = await service.timeline(TICKET, {}, asAdmin, 'u');
     expect(data[0].file).toEqual({
       id: FILE,
       kind: 'VEHICLE_PHOTO',
