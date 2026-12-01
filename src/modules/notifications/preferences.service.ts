@@ -20,9 +20,11 @@ import {
 import { NotificationsService } from './notifications.service';
 import {
   emailDefaultOf,
+  pushDefaultOf,
   receivableLock,
   type StoredChoice,
 } from './preferences';
+import { PushDevicesService } from './push/push-devices.service';
 
 type Caller = Pick<AuthUser, 'sub' | 'roles'>;
 
@@ -40,6 +42,7 @@ export class PreferencesService {
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
     private readonly permissions: PermissionsService,
+    private readonly devices: PushDevicesService,
   ) {}
 
   /**
@@ -50,19 +53,25 @@ export class PreferencesService {
     const keys = this.permissions.keysFor(user.roles.map((r) => r.role));
     const rows = await this.prisma.notificationPreference.findMany({
       where: { authUserId: user.sub },
-      select: { type: true, inApp: true, email: true },
+      select: { type: true, inApp: true, email: true, push: true },
     });
     const stored = new Map<string, StoredChoice>(
-      rows.map((r) => [r.type, { inApp: r.inApp, email: r.email }]),
+      rows.map((r) => [
+        r.type,
+        { inApp: r.inApp, email: r.email, push: r.push },
+      ]),
     );
     return {
       emailAvailable: this.notifications.emailAvailable,
+      pushAvailable: this.notifications.pushAvailable,
+      hasPushDevice: await this.devices.hasDevice(user.sub),
       types: NOTIFICATION_TYPES.flatMap((type) => {
         const lock = receivableLock(type, keys);
         if (lock === null) return [];
         const entry = NOTIFICATION_CATALOG[type];
         const choice = stored.get(type);
         const emailDefault = emailDefaultOf(type, this.settings);
+        const pushDefault = pushDefaultOf(type, this.settings);
         return {
           type,
           label: entry.label,
@@ -72,7 +81,11 @@ export class PreferencesService {
           bellLocked: lock,
           email: choice?.email ?? emailDefault,
           emailDefault,
-          customized: choice?.inApp != null || choice?.email != null,
+          push: { value: choice?.push ?? pushDefault, default: pushDefault },
+          customized:
+            choice?.inApp != null ||
+            choice?.email != null ||
+            choice?.push != null,
         };
       }),
     };
@@ -80,7 +93,7 @@ export class PreferencesService {
 
   /**
    * Applies every change in one transaction, or none (a bad entry refuses the whole body). A row
-   * whose two choices end up null is deleted, so "Reset to defaults" leaves no rows (AC-19). Any
+   * whose choices all end up null is deleted, so "Reset to defaults" leaves no rows (AC-19). Any
    * catalog type is accepted, also one the caller can't receive today, so a role change while the
    * view is open never fails a save (AC-18).
    */
@@ -115,13 +128,20 @@ export class PreferencesService {
       const next = { ...merged.get(change.type) };
       if (change.bell !== undefined) next.inApp = change.bell;
       if (change.email !== undefined) next.email = change.email;
+      if (change.push !== undefined) next.push = change.push;
       merged.set(change.type, next);
     }
 
     const userId = user.sub;
     await this.prisma.$transaction(async (tx) => {
       for (const [type, change] of merged) {
-        if (!('inApp' in change) && !('email' in change)) continue;
+        if (
+          !('inApp' in change) &&
+          !('email' in change) &&
+          !('push' in change)
+        ) {
+          continue;
+        }
         const row = await tx.notificationPreference.upsert({
           where: { authUserId_type: { authUserId: userId, type } },
           create: {
@@ -129,11 +149,12 @@ export class PreferencesService {
             type,
             inApp: change.inApp ?? null,
             email: change.email ?? null,
+            push: change.push ?? null,
           },
           update: change,
-          select: { inApp: true, email: true },
+          select: { inApp: true, email: true, push: true },
         });
-        if (row.inApp === null && row.email === null) {
+        if (row.inApp === null && row.email === null && row.push === null) {
           await tx.notificationPreference.delete({
             where: { authUserId_type: { authUserId: userId, type } },
           });

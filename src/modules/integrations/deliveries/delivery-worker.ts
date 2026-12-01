@@ -9,6 +9,10 @@ import {
   NotificationEmailSender,
   smtpRetryable,
 } from '../../notifications/email/notification-email.sender';
+import {
+  NO_PUSH_TO_SEND,
+  PushSender,
+} from '../../notifications/push/push.sender';
 import { ServiceTokens } from '../service-tokens';
 import { isHttpKind, KIND_ROUTES, type KindRoute } from './delivery-kinds';
 import {
@@ -65,6 +69,7 @@ export class DeliveryWorker {
     private readonly tokens: ServiceTokens,
     private readonly settings: SettingsService,
     private readonly email: NotificationEmailSender,
+    private readonly push: PushSender,
     config: ConfigService<Env, true>,
     @Optional() @Inject(DELIVERY_FETCH) fetchFn?: typeof fetch,
   ) {
@@ -100,6 +105,11 @@ export class DeliveryWorker {
     for (const row of claimed) {
       if (isHttpKind(row.kind)) {
         jobs.push(async () => [await this.deliver(row, now)]);
+        continue;
+      }
+      // Spec 0035, AC-19: a push goes out at once, on its own
+      if (row.kind === 'NOTIFICATION_PUSH') {
+        jobs.push(async () => [await this.deliverPush(row, now)]);
         continue;
       }
       const recipient = emailRecipient(row);
@@ -176,6 +186,35 @@ export class DeliveryWorker {
       );
     }
     return statuses;
+  }
+
+  /**
+   * Spec 0035, AC-19 and AC-22: one item's push to the person's phones. Nothing left to send
+   * (read, turned off, inactive, no phone) dismisses the row; otherwise the retry rule applies.
+   */
+  private async deliverPush(
+    row: ClaimedDelivery,
+    now: () => Date,
+  ): Promise<DeliveryStatus> {
+    const outcome = await this.push.send(row.id, row.payload);
+    if (outcome.kind === 'nothing') {
+      await this.store.dismissClaimed([row.id], NO_PUSH_TO_SEND);
+      return 'DISMISSED';
+    }
+    const at = now();
+    const update = nextState(
+      outcome,
+      row,
+      at,
+      this.settings.get('integration.retryWindowHours'),
+    );
+    await this.store.settle(row.id, update, at);
+    if (update.status !== 'SENT') {
+      this.logger.warn(
+        `Push ${row.id} not sent: ${update.lastStatusCode ?? 'no answer'} ${update.lastError}`,
+      );
+    }
+    return update.status;
   }
 
   private async deliver(row: ClaimedDelivery, now: () => Date) {

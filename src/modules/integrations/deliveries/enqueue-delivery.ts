@@ -70,3 +70,25 @@ export async function enqueueNotificationEmails(
     })),
   });
 }
+
+/**
+ * VRMS spec 0035, AC-19: one `PUSH` delivery per notification, in the transaction that wrote it,
+ * due at once. Ids only in the payload; the worker reads the item's text at send time.
+ */
+export async function enqueueNotificationPushes(
+  tx: Prisma.TransactionClient,
+  pushes: QueuedEmail[],
+): Promise<void> {
+  if (!pushes.length) return;
+  await tx.delivery.createMany({
+    data: pushes.map((p) => ({
+      id: randomUUID(),
+      target: 'PUSH' as const,
+      kind: 'NOTIFICATION_PUSH' as const,
+      payload: {
+        notificationId: p.notificationId,
+        recipientUserId: p.recipientUserId,
+      },
+    })),
+  });
+}

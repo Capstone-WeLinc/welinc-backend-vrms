@@ -38,8 +38,8 @@ export class DeliveryListQueryDto {
   status?: 'PENDING' | 'SENT' | 'FAILED' | 'DISMISSED';
 
   @IsOptional()
-  @IsEnum(['VMMS', 'BMS', 'EMAIL'])
-  target?: 'VMMS' | 'BMS' | 'EMAIL';
+  @IsEnum(['VMMS', 'BMS', 'EMAIL', 'PUSH'])
+  target?: 'VMMS' | 'BMS' | 'EMAIL' | 'PUSH';
 
   @IsOptional()
   @IsEnum([
@@ -51,6 +51,7 @@ export class DeliveryListQueryDto {
     'RETIREMENT_REQUEST',
     'REPEAT_REPAIR',
     'REGISTER_REQUEST',
+    'NOTIFICATION_PUSH',
   ])
   kind?:
     | 'REPAIR_EVENT'
@@ -60,7 +61,8 @@ export class DeliveryListQueryDto {
     | 'NOTIFICATION_EMAIL'
     | 'RETIREMENT_REQUEST'
     | 'REPEAT_REPAIR'
-    | 'REGISTER_REQUEST';
+    | 'REGISTER_REQUEST'
+    | 'NOTIFICATION_PUSH';
 
   @IsOptional()
   @IsString()

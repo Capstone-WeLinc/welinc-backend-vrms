@@ -30,6 +30,26 @@ export class PreferenceChangeDto {
   @ValidateIf((_, v) => v !== null)
   @IsBoolean()
   email?: boolean | null;
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    nullable: true,
+    description: 'VRMS spec 0035, AC-19: the phone push choice. Never locked',
+  })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsBoolean()
+  push?: boolean | null;
+}
+
+/** VRMS spec 0035, AC-17: what the Push switch shows and its Settings default. */
+export class PushChoiceReply {
+  @ApiProperty({ description: 'Your choice, else the Settings default' })
+  value!: boolean;
+  @ApiProperty({
+    description: 'The `notifications.push.<type>` setting (AC-20)',
+  })
+  default!: boolean;
 }
 
 export class PreferenceTypeReply {
@@ -60,8 +80,10 @@ export class PreferenceTypeReply {
   email!: boolean;
   @ApiProperty({ description: 'The Settings default for this type (AC-20)' })
   emailDefault!: boolean;
+  @ApiProperty({ type: PushChoiceReply })
+  push!: PushChoiceReply;
   @ApiProperty({
-    description: 'True when you have set either switch yourself',
+    description: 'True when you have set any switch yourself',
   })
   customized!: boolean;
 }
@@ -72,6 +94,16 @@ export class PreferencesReply {
       'False when the server has no notification sender (AC-26): the Email switches are disabled',
   })
   emailAvailable!: boolean;
+  @ApiProperty({
+    description:
+      'VRMS spec 0035, AC-23: false when the server sends no phone push; the Push switches hide',
+  })
+  pushAvailable!: boolean;
+  @ApiProperty({
+    description:
+      'VRMS spec 0035, AC-23a: you have at least one phone that takes pushes, so the web shows the Push column',
+  })
+  hasPushDevice!: boolean;
   @ApiProperty({
     type: [PreferenceTypeReply],
     description:

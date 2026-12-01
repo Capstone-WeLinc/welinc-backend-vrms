@@ -16,17 +16,19 @@ describe('channelsFor', () => {
     expect(channelsFor('ticket.assigned', undefined, true, on)).toEqual({
       inApp: true,
       email: true,
+      push: false,
     });
     expect(channelsFor('ticket.verified', undefined, true, on)).toEqual({
       inApp: true,
       email: false,
+      push: false,
     });
   });
 
   it('keeps a stored choice even when it matches the default (AC-19)', () => {
     expect(
       channelsFor('ticket.verified', { inApp: false, email: true }, true, on),
-    ).toEqual({ inApp: false, email: true });
+    ).toEqual({ inApp: false, email: true, push: false });
   });
 
   it('never lets the Bell off for your own assignments and send backs (AC-18)', () => {
@@ -62,6 +64,61 @@ describe('channelsFor', () => {
         settings: new FakeSettings(),
       }).email,
     ).toBe(false);
+  });
+});
+
+// VRMS spec 0035, AC-19, AC-20 and AC-23: the Push channel
+describe('channelsFor, push', () => {
+  const pushOn = { ...on, pushAvailable: true };
+
+  it('follows the push default from Settings with no stored choice (AC-20)', () => {
+    expect(channelsFor('ticket.assigned', undefined, true, pushOn).push).toBe(
+      true,
+    );
+    expect(channelsFor('ticket.verified', undefined, true, pushOn).push).toBe(
+      false,
+    );
+  });
+
+  it('keeps a stored push choice and never locks it', () => {
+    const off = { inApp: null, email: null, push: false };
+    expect(channelsFor('ticket.assigned', off, true, pushOn)).toEqual({
+      inApp: true,
+      email: true,
+      push: false,
+    });
+    expect(
+      channelsFor(
+        'ticket.verified',
+        { inApp: null, email: null, push: true },
+        true,
+        pushOn,
+      ).push,
+    ).toBe(true);
+  });
+
+  it('sends no push without the Expo access token, whatever the choice (AC-23)', () => {
+    expect(
+      channelsFor(
+        'ticket.assigned',
+        { inApp: null, email: null, push: true },
+        true,
+        on,
+      ).push,
+    ).toBe(false);
+  });
+
+  it('reads a changed push default', () => {
+    const settings = new FakeSettings({
+      'notifications.push.ticket_verified': true,
+    });
+    expect(
+      channelsFor('ticket.verified', undefined, true, {
+        emailAvailable: false,
+        pushAvailable: true,
+        settings,
+      }).push,
+    ).toBe(true);
   });
 });
 
@@ -118,7 +175,9 @@ describe('PreferencesService', () => {
       type: string;
       inApp: boolean | null;
       email: boolean | null;
+      push?: boolean | null;
     }[] = [],
+    hasDevice = false,
   ) {
     const rows = new Map(stored.map((r) => [r.type, { ...r }]));
     const pref = {
@@ -132,16 +191,30 @@ describe('PreferencesService', () => {
             type: string;
             inApp: boolean | null;
             email: boolean | null;
+            push: boolean | null;
           };
-          update: Partial<{ inApp: boolean | null; email: boolean | null }>;
+          update: Partial<{
+            inApp: boolean | null;
+            email: boolean | null;
+            push: boolean | null;
+          }>;
         }) => {
           const type = args.where.authUserId_type.type;
           const had = rows.get(type);
           const next = had
             ? { ...had, ...args.update }
-            : { type, inApp: args.create.inApp, email: args.create.email };
+            : {
+                type,
+                inApp: args.create.inApp,
+                email: args.create.email,
+                push: args.create.push,
+              };
           rows.set(type, next);
-          return Promise.resolve({ inApp: next.inApp, email: next.email });
+          return Promise.resolve({
+            inApp: next.inApp,
+            email: next.email,
+            push: next.push ?? null,
+          });
         },
       ),
       delete: jest.fn(
@@ -156,7 +229,11 @@ describe('PreferencesService', () => {
       $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
         fn({ notificationPreference: pref }),
     } as unknown as PrismaService;
-    const notifications = { emailAvailable: true } as NotificationsService;
+    const notifications = {
+      emailAvailable: true,
+      pushAvailable: true,
+    } as NotificationsService;
+    const devices = { hasDevice: jest.fn(() => Promise.resolve(hasDevice)) };
     return {
       rows,
       pref,
@@ -165,6 +242,7 @@ describe('PreferencesService', () => {
         new FakeSettings(),
         notifications,
         new FakePermissions() as never,
+        devices as never,
       ),
     };
   }
@@ -278,5 +356,44 @@ describe('PreferencesService', () => {
         { type: 'ticket.assigned', bell: null, email: null },
       ]),
     ).resolves.toBeDefined();
+  });
+
+  // VRMS spec 0035, AC-17, AC-23 and AC-23a
+  it("answers push availability, the phone flag and each type's push choice", async () => {
+    const { service } = build([], true);
+    const view = await service.view(user);
+    expect(view).toMatchObject({ pushAvailable: true, hasPushDevice: true });
+    expect(view.types.find((t) => t.type === 'ticket.assigned')?.push).toEqual({
+      value: true,
+      default: true,
+    });
+    expect(view.types.find((t) => t.type === 'ticket.verified')?.push).toEqual({
+      value: false,
+      default: false,
+    });
+  });
+
+  it('stores a push choice, also for a locked Bell type, and counts it as customized', async () => {
+    const { service, rows } = build();
+    const view = await service.update(user, [
+      { type: 'ticket.assigned', push: false },
+    ]);
+    expect(rows.get('ticket.assigned')).toMatchObject({
+      inApp: null,
+      email: null,
+      push: false,
+    });
+    expect(view.types.find((t) => t.type === 'ticket.assigned')).toMatchObject({
+      push: { value: false, default: true },
+      customized: true,
+    });
+  });
+
+  it('keeps a row whose only choice left is push', async () => {
+    const { service, rows } = build([
+      { type: 'ticket.verified', inApp: false, email: null, push: true },
+    ]);
+    await service.update(user, [{ type: 'ticket.verified', bell: null }]);
+    expect(rows.has('ticket.verified')).toBe(true);
   });
 });

@@ -17,11 +17,17 @@ export type KindRoute = {
   versionColumn?: VersionColumn;
 };
 
-/** The kinds sent over HTTP to another system; notification email has its own branch (spec 0031). */
-export type HttpKind = Exclude<DeliveryKind, 'NOTIFICATION_EMAIL'>;
+/**
+ * The kinds sent over HTTP to another system. Notification email (spec 0031) and phone push
+ * (spec 0035) have their own branches.
+ */
+export type HttpKind = Exclude<
+  DeliveryKind,
+  'NOTIFICATION_EMAIL' | 'NOTIFICATION_PUSH'
+>;
 
 export function isHttpKind(kind: DeliveryKind): kind is HttpKind {
-  return kind !== 'NOTIFICATION_EMAIL';
+  return kind !== 'NOTIFICATION_EMAIL' && kind !== 'NOTIFICATION_PUSH';
 }
 
 export const KIND_ROUTES: Record<HttpKind, KindRoute> = {

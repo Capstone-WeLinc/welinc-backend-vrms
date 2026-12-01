@@ -8,6 +8,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** AC-28: rows kept only for email (Bell off) go after this many days, read or not. */
 export const EMAIL_ONLY_RETENTION_DAYS = 7;
+/** Spec 0035: push send records go after a week, phones disabled for a month go too. */
+export const PUSH_SEND_RETENTION_DAYS = 7;
+export const DISABLED_DEVICE_RETENTION_DAYS = 30;
 
 /**
  * Spec 0031, AC-28: every night, deletes read bell items older than
@@ -56,6 +59,17 @@ export class NotificationRetentionJob {
         },
       });
       if (count > 0) this.logger.log(`Deleted ${count} old notifications`);
+      const sends = await this.prisma.pushSend.deleteMany({
+        where: { createdAt: { lt: before(PUSH_SEND_RETENTION_DAYS) } },
+      });
+      const devices = await this.prisma.pushDevice.deleteMany({
+        where: { disabledAt: { lt: before(DISABLED_DEVICE_RETENTION_DAYS) } },
+      });
+      if (sends.count + devices.count > 0) {
+        this.logger.log(
+          `Deleted ${sends.count} old push sends and ${devices.count} disabled phones`,
+        );
+      }
       return count;
     } catch (error) {
       this.logger.error('Notification retention failed', error as Error);

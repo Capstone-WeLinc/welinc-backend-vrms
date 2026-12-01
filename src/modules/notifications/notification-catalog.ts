@@ -71,6 +71,8 @@ export type CatalogEntry = {
   bellLocked: 'all' | 'assigned' | 'none';
   /** The starting `notifications.email.<type>` setting (AC-20). */
   emailDefault: boolean;
+  /** VRMS spec 0035, AC-20: the starting value of its "Push by default" switch. */
+  pushDefault: boolean;
   target: NotificationTargetType;
   /** Keys the caller or the ticket snapshot must give. */
   text: (data: NotificationData, actor: string) => Text;
@@ -129,6 +131,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'changed' }],
     bellLocked: 'all',
     emailDefault: true,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Assigned to ${s(d, 'repairNumber')}`,
@@ -145,6 +148,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'changed' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Removed from ${s(d, 'repairNumber')}`,
@@ -160,6 +164,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'ticket.assign' }],
     bellLocked: 'none',
     emailDefault: true,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Transfer requested on ${s(d, 'repairNumber')}`,
@@ -174,6 +179,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'changed' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Transfer approved on ${s(d, 'repairNumber')}`,
@@ -190,6 +196,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'changed' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `Transfer rejected on ${s(d, 'repairNumber')}`,
@@ -204,6 +211,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'assigned' }],
     bellLocked: 'all',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `${s(d, 'repairNumber')} sent back`,
@@ -220,6 +228,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'ticket.verify' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d) => ({
       title: `${s(d, 'repairNumber')} waits for verification`,
@@ -236,6 +245,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'assigned' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `${s(d, 'repairNumber')} closed`,
@@ -250,6 +260,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'assigned' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `${s(d, 'repairNumber')} cancelled`,
@@ -268,6 +279,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'assigned' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: overrideText,
   },
@@ -279,6 +291,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'ticket.verify' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REPAIR_TICKET',
     text: overrideText,
   },
@@ -294,6 +307,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'assigned' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `${s(d, 'repairNumber')} is now ${priorityWord(d.priority)}`,
@@ -315,6 +329,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'assigned' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REPAIR_TICKET',
     text: (d) => ({
       title: `${s(d, 'repairNumber')} due date changed`,
@@ -329,6 +344,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'assigned' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d) => ({
       title: `${s(d, 'repairNumber')} due soon`,
@@ -346,6 +362,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     ],
     bellLocked: 'assigned',
     emailDefault: true,
+    pushDefault: true,
     target: 'REPAIR_TICKET',
     text: (d) => ({
       title: `${s(d, 'repairNumber')} is overdue`,
@@ -360,6 +377,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'integration.respond' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REFERRAL',
     text: (d) => ({
       title: 'New referral from VMMS',
@@ -374,6 +392,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'integration.respond' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REPAIR_TICKET',
     text: (d) => ({
       title: `Expedite request for ${s(d, 'repairNumber')}`,
@@ -391,6 +410,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'integration.respond' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
       title: `VMMS is asked to retire ${s(d, 'plate')}`,
@@ -410,6 +430,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     recipients: [{ kind: 'permission', key: 'integration.respond' }],
     bellLocked: 'none',
     emailDefault: false,
+    pushDefault: false,
     target: 'REPAIR_TICKET',
     text: (d) =>
       d.decision === 'DECLINED'
@@ -434,6 +455,17 @@ export function isNotificationType(value: string): value is NotificationType {
 export function emailSettingKey(type: NotificationType): EmailSettingKey {
   return `notifications.email.${type.replace('.', '_')}` as EmailSettingKey;
 }
+
+/** The settings key of a type's push default: `notifications.push.ticket_assigned`. */
+export function pushSettingKey(type: NotificationType): PushSettingKey {
+  return `notifications.push.${type.replace('.', '_')}` as PushSettingKey;
+}
+
+/** The push default keys (VRMS spec 0035, AC-20; 17 there, plus the two retirement types). */
+export type PushSettingKey = Extract<
+  SettingKey,
+  `notifications.push.${string}`
+>;
 
 /** The email default keys (type only import: the settings catalog imports this file). */
 export type EmailSettingKey = Extract<
