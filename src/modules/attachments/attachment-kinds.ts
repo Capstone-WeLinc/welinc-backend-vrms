@@ -46,6 +46,15 @@ export const KIND_RULES: Record<AttachmentKind, KindRule> = {
     addAction: 'addDocuments',
     costsOnly: true,
   },
+  // Spec 0038, 0002 AC-24 and AC-28: the job order PDF the server makes at a send. Never uploaded
+  // (not in UPLOAD_KINDS), never removed (canRemove), and money paperwork like a receipt.
+  JOB_ORDER: {
+    label: 'Job order',
+    accepts: ['application/pdf'],
+    acceptsLabel: 'PDF files',
+    addAction: 'addDocuments',
+    costsOnly: true,
+  },
 };
 
 export const ATTACHMENT_KINDS = Object.keys(KIND_RULES) as AttachmentKind[];

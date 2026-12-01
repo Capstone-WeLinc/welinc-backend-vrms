@@ -472,6 +472,34 @@ export const SETTINGS_CATALOG = [
     max: 365,
     unit: 'days',
   },
+  {
+    // Spec 0038, 0004 AC-41
+    key: 'outsource.approvalThreshold',
+    kind: 'value',
+    group: 'Outsourcing',
+    label: 'Approval needed from',
+    description:
+      'An outside shop job whose final cost is at least this much waits for approval before the ticket closes. 0 makes every shop job need approval.',
+    type: 'int',
+    default: 20000,
+    min: 0,
+    max: 1000000,
+    unit: 'pesos',
+  },
+  {
+    // Spec 0038, 0004 AC-41
+    key: 'outsource.overAuthorizedPercent',
+    kind: 'value',
+    group: 'Outsourcing',
+    label: 'Approval needed when over the authorized amount by',
+    description:
+      'An outside shop job whose final cost is more than this share over its authorized amount waits for approval.',
+    type: 'int',
+    default: 10,
+    min: 0,
+    max: 100,
+    unit: 'percent',
+  },
   // VRMS spec 0031, AC-20, in the notification catalog's order
   emailDefault('ticket.assigned'),
   emailDefault('ticket.unassigned'),

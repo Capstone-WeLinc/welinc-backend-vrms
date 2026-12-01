@@ -61,6 +61,7 @@ import {
   statusEvent,
   unlockEvent,
 } from '../../src/modules/vrms/audit-events';
+import { ticketTotal } from '../../src/modules/vrms/ticket-total';
 import {
   DAY,
   HOUR,
@@ -388,7 +389,7 @@ export async function seedRepairs(
     });
 
   // ── Edits a person makes after create, each writing the rows the API writes ──
-  type DueSource = 'PRIORITY' | 'ISSUE_TYPE' | 'MANUAL';
+  type DueSource = 'PRIORITY' | 'ISSUE_TYPE' | 'MANUAL' | 'OUTSOURCE';
   type Edit = { at: number; email: string };
   const editStamp = (edit: Edit) => ({
     editedAt: new Date(edit.at),
@@ -1153,10 +1154,17 @@ export async function seedRepairs(
           {
             partsCost: null,
             laborCost: null,
+            outsourcedCost: null,
             totalCost: null,
             isLumpSum: false,
           },
-          { partsCost, laborCost, totalCost: partsCost + laborCost, isLumpSum },
+          {
+            partsCost,
+            laborCost,
+            outsourcedCost: null,
+            totalCost: ticketTotal(partsCost, laborCost, null),
+            isLumpSum,
+          },
         ),
       );
       lastChange = costAt;
@@ -1200,7 +1208,8 @@ export async function seedRepairs(
       const before = {
         partsCost,
         laborCost,
-        totalCost: partsCost + laborCost,
+        outsourcedCost: null,
+        totalCost: ticketTotal(partsCost, laborCost, null),
         isLumpSum,
       };
       if (unlockReason.startsWith('Labor cost was encoded twice'))
@@ -1222,7 +1231,8 @@ export async function seedRepairs(
         costEvent(before, {
           partsCost,
           laborCost,
-          totalCost: partsCost + laborCost,
+          outsourcedCost: null,
+          totalCost: ticketTotal(partsCost, laborCost, null),
           isLumpSum,
         }),
       );
@@ -1323,8 +1333,8 @@ export async function seedRepairs(
       }),
       partsCost,
       laborCost,
-      totalCost:
-        partsCost != null && laborCost != null ? partsCost + laborCost : null,
+      // Spec 0038, AC-6 (shop jobs come with AC-8)
+      totalCost: ticketTotal(partsCost, laborCost, null),
       isLumpSum,
       cancellationReason,
       remarks,

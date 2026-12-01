@@ -1502,6 +1502,7 @@ describe('AttachmentsService.list (AC-16, Value sourcing)', () => {
       'PHOTO',
       'RECEIPT',
       'OTHER_DOCUMENT',
+      'JOB_ORDER',
     ]);
   });
 

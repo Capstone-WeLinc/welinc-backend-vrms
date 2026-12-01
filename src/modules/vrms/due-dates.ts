@@ -46,7 +46,7 @@ export type DueIssueHours = {
 
 export type DueResult = {
   dueAt: Date;
-  source: Exclude<DueAtSource, 'MANUAL'>;
+  source: Exclude<DueAtSource, 'MANUAL' | 'OUTSOURCE'>;
   priority: RepairPriority;
   priorityHours: number;
   issueHours: number;

@@ -16,7 +16,7 @@ import {
 // Spec 0012, AC-1: the one definition of settings
 
 describe('SETTINGS_CATALOG', () => {
-  it('holds exactly the 44 entries of the specs, in order (0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
+  it('holds exactly the 46 entries of the specs, in order (0038 AC-41, 0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
     expect(SETTINGS_CATALOG.map((entry) => entry.key)).toEqual([
       'module.ai',
       'module.analytics',
@@ -46,6 +46,8 @@ describe('SETTINGS_CATALOG', () => {
       'fleet.reconcileMinutes',
       'repairs.repeatCount',
       'repairs.repeatWindowDays',
+      'outsource.approvalThreshold',
+      'outsource.overAuthorizedPercent',
       'notifications.email.ticket_assigned',
       'notifications.email.ticket_unassigned',
       'notifications.email.transfer_requested',

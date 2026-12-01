@@ -275,6 +275,7 @@ describe('visibleKinds (AC-16)', () => {
       'PROOF',
       'RECEIPT',
       'OTHER_DOCUMENT',
+      'JOB_ORDER',
     ]);
   });
 });

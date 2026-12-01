@@ -48,7 +48,13 @@ describe('KIND_RULES (AC-4)', () => {
 
   it('has a rule, a label and a human readable accepts text for every kind', () => {
     expect(ATTACHMENT_KINDS.sort()).toEqual(
-      ['OTHER_DOCUMENT', 'PROOF', 'RECEIPT', 'VEHICLE_PHOTO'].sort(),
+      [
+        'JOB_ORDER',
+        'OTHER_DOCUMENT',
+        'PROOF',
+        'RECEIPT',
+        'VEHICLE_PHOTO',
+      ].sort(),
     );
     for (const kind of ATTACHMENT_KINDS) {
       expect(KIND_RULES[kind].label).not.toBe('');
@@ -67,7 +73,11 @@ describe('add rights and visibility (AC-15, AC-16)', () => {
 
   it('marks exactly the cost paperwork as costs only', () => {
     const costsOnly = ATTACHMENT_KINDS.filter((k) => KIND_RULES[k].costsOnly);
-    expect(costsOnly.sort()).toEqual(['OTHER_DOCUMENT', 'RECEIPT']);
+    expect(costsOnly.sort()).toEqual([
+      'JOB_ORDER',
+      'OTHER_DOCUMENT',
+      'RECEIPT',
+    ]);
   });
 
   it('counts receipts and other documents against the document cap (AC-9)', () => {

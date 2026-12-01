@@ -325,7 +325,7 @@ export class TicketView {
   dueAt!: string | null;
 
   @ApiProperty({
-    enum: ['PRIORITY', 'ISSUE_TYPE', 'MANUAL'],
+    enum: ['PRIORITY', 'ISSUE_TYPE', 'MANUAL', 'OUTSOURCE'],
     nullable: true,
   })
   dueAtSource!: string | null;

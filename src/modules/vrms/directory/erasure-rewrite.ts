@@ -54,6 +54,22 @@ export const ERASURE_COPY_COLUMNS: readonly {
     idColumn: 'assigned_by_user_id',
     nameColumn: 'assigned_by_name',
   },
+  // Spec 0038: who sent, closed and approved an outside shop job
+  {
+    table: 'outsourced_jobs',
+    idColumn: 'sent_by_user_id',
+    nameColumn: 'sent_by_name',
+  },
+  {
+    table: 'outsourced_jobs',
+    idColumn: 'closed_by_user_id',
+    nameColumn: 'closed_by_name',
+  },
+  {
+    table: 'outsourced_jobs',
+    idColumn: 'approved_by_user_id',
+    nameColumn: 'approved_by_name',
+  },
   {
     table: 'attachments',
     idColumn: 'uploaded_by_user_id',

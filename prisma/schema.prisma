@@ -19,6 +19,17 @@ enum AttachmentKind {
   PROOF
   RECEIPT
   OTHER_DOCUMENT
+  JOB_ORDER // spec 0038: the job order PDF the server makes at a send; nobody uploads one
+}
+
+// Spec 0038: an outside shop job's life. AT_SHOP and AWAITING_APPROVAL are open; at most one open
+// job per ticket (the partial unique index outsourced_jobs_one_open, raw SQL in its migration).
+enum OutsourcedJobState {
+  AT_SHOP
+  AWAITING_APPROVAL
+  CLOSED
+  PULLED_BACK
+  CANCELLED
 }
 
 // Spec 0034: a transfer request's state. Only PENDING ever moves, and only once.
@@ -127,6 +138,7 @@ enum DueAtSource {
   PRIORITY
   ISSUE_TYPE
   MANUAL
+  OUTSOURCE // spec 0038: the shop's expected return date
 }
 
 enum RepairPriority {
@@ -303,7 +315,8 @@ model RepairTicket {
   dueAtSource        DueAtSource?       @map("due_at_source")
   partsCost          Decimal?           @map("parts_cost") @db.Decimal(10, 2)
   laborCost          Decimal?           @map("labor_cost") @db.Decimal(10, 2)
-  totalCost          Decimal?           @map("total_cost") @db.Decimal(10, 2)
+  totalCost          Decimal?           @map("total_cost") @db.Decimal(10, 2) // always ticketTotal() (spec 0038, AC-6)
+  outsourcedCost     Decimal?           @map("outsourced_cost") @db.Decimal(10, 2) // sum of the CLOSED shop jobs' final costs (spec 0038)
   isLumpSum          Boolean            @default(false) @map("is_lump_sum")
   cancellationReason String?            @map("cancellation_reason") @db.Text
   remarks            String?            @db.Text
@@ -351,6 +364,7 @@ model RepairTicket {
   expediteRequests  ExpediteRequest[]
   notifications     Notification[]
   transferRequests  TransferRequest[]
+  outsourcedJobs    OutsourcedJob[]
   previousTicket    RepairTicket?      @relation("FollowUpTicket", fields: [previousTicketId], references: [id], onDelete: SetNull)
   followUpTickets   RepairTicket[]     @relation("FollowUpTicket")
   retirementRequest RetirementRequest?
@@ -530,13 +544,63 @@ model Attachment {
   deletedByUserId  String?        @map("deleted_by_user_id") @db.Uuid
   deletedByName    String?        @map("deleted_by_name") @db.VarChar(100)
   purgedAt         DateTime?      @map("purged_at") @db.Timestamptz(6)
+  outsourcedJobId  String?        @map("outsourced_job_id") @db.Uuid // spec 0038: a RECEIPT or JOB_ORDER of this shop job
 
-  repairTicket RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Restrict)
-  issue        RepairIssue? @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  repairTicket  RepairTicket   @relation(fields: [repairTicketId], references: [id], onDelete: Restrict)
+  issue         RepairIssue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  outsourcedJob OutsourcedJob? @relation(fields: [outsourcedJobId], references: [id], onDelete: SetNull)
 
   @@index([repairTicketId, kind])
   @@index([issueId])
+  @@index([outsourcedJobId])
   @@map("attachments")
+}
+
+// Spec 0038: one trip of a ticket to an outside shop. VMMS owns the shop; the name is a snapshot.
+// The partial unique index outsourced_jobs_one_open lives only in its migration (Prisma can't
+// describe it); src/shared/partial-indexes.spec.ts fails when a migration drops it.
+model OutsourcedJob {
+  id                  String             @id @default(uuid()) @db.Uuid
+  repairTicketId      String             @map("repair_ticket_id") @db.Uuid
+  sequence            Int // 1, 2, 3 per ticket; the job order number is <repairNumber>-S<sequence>
+  vmmsProviderId      String             @map("vmms_provider_id") @db.Uuid
+  shopName            String             @map("shop_name") @db.VarChar(150)
+  reasonId            String             @map("reason_id") @db.Uuid // lookup list outsource_reason
+  reasonName          String             @map("reason_name") @db.VarChar(100)
+  reasonNote          String?            @map("reason_note") @db.Text
+  freeMechanicsAtSend Int                @map("free_mechanics_at_send")
+  workRequested       String             @map("work_requested") @db.Text
+  sentAt              DateTime           @map("sent_at") @db.Timestamptz(6)
+  expectedAt          DateTime           @map("expected_at") @db.Timestamptz(6)
+  authorizedAmount    Decimal?           @map("authorized_amount") @db.Decimal(10, 2)
+  state               OutsourcedJobState @default(AT_SHOP)
+  sentByUserId        String             @map("sent_by_user_id") @db.Uuid // welinc-auth id, no FK
+  sentByName          String             @map("sent_by_name") @db.VarChar(100)
+  returnedAt          DateTime?          @map("returned_at") @db.Timestamptz(6)
+  finalCost           Decimal?           @map("final_cost") @db.Decimal(10, 2)
+  inspectionNote      String?            @map("inspection_note") @db.Text
+  closedByUserId      String?            @map("closed_by_user_id") @db.Uuid
+  closedByName        String?            @map("closed_by_name") @db.VarChar(100)
+  closeSubmittedAt    DateTime?          @map("close_submitted_at") @db.Timestamptz(6)
+  approvalRule        String?            @map("approval_rule") @db.VarChar(20) // THRESHOLD, OVER_AUTHORIZED or BOTH
+  approvedByUserId    String?            @map("approved_by_user_id") @db.Uuid
+  approvedByName      String?            @map("approved_by_name") @db.VarChar(100)
+  approvedAt          DateTime?          @map("approved_at") @db.Timestamptz(6)
+  returnedCount       Int                @default(0) @map("returned_count")
+  lastReturnReason    String?            @map("last_return_reason") @db.Text
+  endedAt             DateTime?          @map("ended_at") @db.Timestamptz(6)
+  endReason           String?            @map("end_reason") @db.Text
+  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repairTicket RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  reason       LookupValue  @relation(fields: [reasonId], references: [id])
+  attachments  Attachment[]
+
+  @@unique([repairTicketId, sequence])
+  @@index([vmmsProviderId, sentAt])
+  @@index([state, expectedAt])
+  @@map("outsourced_jobs")
 }
 
 // ==========================================
@@ -829,6 +893,7 @@ model LookupValue {
   vehicles         Vehicle[]
   changes          LookupValueChange[]
   transferRequests TransferRequest[]
+  outsourcedJobs   OutsourcedJob[]
 
   @@unique([list, nameKey])
   @@index([list, isActive])

@@ -395,6 +395,8 @@ export function statusOverrideEvent(
 export type CostValues = {
   partsCost: number | null;
   laborCost: number | null;
+  /** Spec 0038, AC-5: the sum of the ticket's closed shop jobs. */
+  outsourcedCost: number | null;
   totalCost: number | null;
   isLumpSum: boolean;
 };
@@ -407,6 +409,7 @@ function money(value: number | null) {
 export function storedCosts(ticket: {
   partsCost: unknown;
   laborCost: unknown;
+  outsourcedCost: unknown;
   totalCost: unknown;
   isLumpSum: boolean;
 }): CostValues {
@@ -414,6 +417,7 @@ export function storedCosts(ticket: {
   return {
     partsCost: num(ticket.partsCost),
     laborCost: num(ticket.laborCost),
+    outsourcedCost: num(ticket.outsourcedCost),
     totalCost: num(ticket.totalCost),
     isLumpSum: ticket.isLumpSum,
   };
@@ -431,6 +435,11 @@ export function costEvent(
   const pairs: [keyof CostValues, string | null, string | null][] = [
     ['partsCost', money(before.partsCost), money(after.partsCost)],
     ['laborCost', money(before.laborCost), money(after.laborCost)],
+    [
+      'outsourcedCost',
+      money(before.outsourcedCost),
+      money(after.outsourcedCost),
+    ],
     ['totalCost', money(before.totalCost), money(after.totalCost)],
     ['isLumpSum', String(before.isLumpSum), String(after.isLumpSum)],
   ];

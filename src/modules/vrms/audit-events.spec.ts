@@ -176,21 +176,46 @@ describe('event builders (spec 0010, Audit events)', () => {
 
   it('puts every changed cost field in one event, as raw strings', () => {
     const event = costEvent(
-      { partsCost: 3000, laborCost: 1000, totalCost: 4000, isLumpSum: false },
-      { partsCost: 3500, laborCost: 1700, totalCost: 5200, isLumpSum: false },
+      {
+        partsCost: 3000,
+        laborCost: 1000,
+        outsourcedCost: null,
+        totalCost: 4000,
+        isLumpSum: false,
+      },
+      {
+        partsCost: 3500,
+        laborCost: 1700,
+        outsourcedCost: 8000,
+        totalCost: 5200,
+        isLumpSum: false,
+      },
     );
     expect(event.action).toBe('COST_UPDATE');
     expect(event.changes).toEqual([
       { field: 'partsCost', before: '3000.00', after: '3500.00' },
       { field: 'laborCost', before: '1000.00', after: '1700.00' },
+      { field: 'outsourcedCost', before: null, after: '8000.00' },
       { field: 'totalCost', before: '4000.00', after: '5200.00' },
     ]);
   });
 
   it('leaves unchanged cost fields out, and an empty amount as null', () => {
     const event = costEvent(
-      { partsCost: null, laborCost: 500, totalCost: 500, isLumpSum: false },
-      { partsCost: 0, laborCost: 500, totalCost: 500, isLumpSum: true },
+      {
+        partsCost: null,
+        laborCost: 500,
+        outsourcedCost: null,
+        totalCost: 500,
+        isLumpSum: false,
+      },
+      {
+        partsCost: 0,
+        laborCost: 500,
+        outsourcedCost: null,
+        totalCost: 500,
+        isLumpSum: true,
+      },
     );
     expect(event.changes).toEqual([
       { field: 'partsCost', before: null, after: '0.00' },
@@ -465,6 +490,7 @@ describe('cost, locked and closed ticket text events (spec 0021, AC-1 to AC-3)',
   const costs = {
     partsCost: null,
     laborCost: null,
+    outsourcedCost: null,
     totalCost: null,
     isLumpSum: false,
   };
@@ -474,12 +500,14 @@ describe('cost, locked and closed ticket text events (spec 0021, AC-1 to AC-3)',
       storedCosts({
         partsCost: '1000.50',
         laborCost: null,
+        outsourcedCost: null,
         totalCost: 1000.5,
         isLumpSum: true,
       }),
     ).toEqual({
       partsCost: 1000.5,
       laborCost: null,
+      outsourcedCost: null,
       totalCost: 1000.5,
       isLumpSum: true,
     });

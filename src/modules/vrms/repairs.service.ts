@@ -75,6 +75,7 @@ import {
   unlockEvent,
   whoName,
 } from './audit-events';
+import { ticketTotal } from './ticket-total';
 import {
   FINISHED_STATUSES,
   isFinished,
@@ -1386,12 +1387,13 @@ export class RepairsService {
   ): Prisma.RepairTicketUpdateManyMutationInput {
     if (!ability.can('editCosts', subject('RepairTicket', ticket))) return {};
     if (dto.partsCost === undefined && dto.laborCost === undefined) return {};
-    const parts = dto.partsCost ?? Number(ticket.partsCost ?? 0);
-    const labor = dto.laborCost ?? Number(ticket.laborCost ?? 0);
+    const parts = dto.partsCost ?? ticket.partsCost;
+    const labor = dto.laborCost ?? ticket.laborCost;
     return {
       ...(dto.partsCost !== undefined && { partsCost: dto.partsCost }),
       ...(dto.laborCost !== undefined && { laborCost: dto.laborCost }),
-      totalCost: parts + labor,
+      // Spec 0038, AC-6: the shop cost stays in the total
+      totalCost: ticketTotal(parts, labor, ticket.outsourcedCost),
     };
   }
 
@@ -1424,6 +1426,7 @@ export class RepairsService {
             costs.laborCost !== undefined
               ? Number(costs.laborCost)
               : before.laborCost,
+          outsourcedCost: before.outsourcedCost,
           totalCost:
             costs.totalCost !== undefined
               ? Number(costs.totalCost)
@@ -1735,14 +1738,21 @@ export class RepairsService {
       partsCost = partsData.reduce((sum, p) => sum + Number(p.subtotal), 0);
     }
 
-    const totalCost = partsCost + laborCost;
+    // Spec 0038, AC-6 and 0003 AC-39: parts and labour only; the shop cost stays as it is
+    const totalCost = ticketTotal(partsCost, laborCost, ticket.outsourcedCost);
     // One COST_UPDATE row for the whole save, with every field that changed (spec 0010, AC-6),
     // then LOCKED when the save relocks an unlocked ticket (spec 0021, AC-1, AC-3, AC-3b)
     const note = ticket.isUnlocked ? ticket.unlockReason : null;
     const events = [
       costEvent(
         storedCosts(ticket),
-        { partsCost, laborCost, totalCost, isLumpSum: dto.isLumpSum },
+        {
+          partsCost,
+          laborCost,
+          outsourcedCost: storedCosts(ticket).outsourcedCost,
+          totalCost,
+          isLumpSum: dto.isLumpSum,
+        },
         note,
       ),
       ...(ticket.isUnlocked ? [lockedEvent()] : []),
