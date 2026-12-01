@@ -263,3 +263,120 @@ export class BringBackResponse {
   @ApiProperty({ type: TicketDetailResponse })
   ticket!: TicketDetailResponse;
 }
+
+// ── Outside shops section (0001 AC-9 to AC-12) ─────────────────────────────
+
+export class ShopContactView {
+  @ApiProperty({ type: String, nullable: true })
+  contactPerson!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  phone!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  address!: string | null;
+}
+
+export class ShopNumbersView {
+  @ApiProperty({ format: 'uuid' })
+  vmmsProviderId!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ description: "In VMMS's active list (0001 AC-9)" })
+  listed!: boolean;
+
+  @ApiProperty({ type: ShopContactView, nullable: true })
+  contact!: ShopContactView | null;
+
+  @ApiProperty()
+  jobsSent!: number;
+
+  @ApiProperty({ description: 'Open jobs, whatever the period' })
+  atShopNow!: number;
+
+  @ApiProperty()
+  closedJobs!: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  avgDaysAtShop!: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  avgDaysPromised!: number | null;
+
+  @ApiProperty({ type: Number, nullable: true, description: '0 to 1' })
+  onTimeShare!: number | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'PHP; null without ticket.outsource.costs or ticket.costs.view',
+  })
+  spend!: number | null;
+
+  @ApiProperty()
+  sentBack!: number;
+}
+
+export class OutsideShopsResponse {
+  @ApiProperty({ enum: ['month', 'quarter', 'year', 'all'] })
+  period!: string;
+
+  @ApiProperty({
+    description: "VMMS's list is a kept copy, or VMMS can't be reached",
+  })
+  stale!: boolean;
+
+  @ApiProperty()
+  vmmsReached!: boolean;
+
+  @ApiProperty({ type: [ShopNumbersView] })
+  shops!: ShopNumbersView[];
+}
+
+export class ShopJobRowView {
+  @ApiProperty({ format: 'uuid' })
+  jobId!: string;
+
+  @ApiProperty()
+  jobOrderNumber!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  ticketId!: string;
+
+  @ApiProperty()
+  plate!: string;
+
+  @ApiProperty({
+    enum: [
+      'AT_SHOP',
+      'AWAITING_APPROVAL',
+      'CLOSED',
+      'PULLED_BACK',
+      'CANCELLED',
+    ],
+  })
+  state!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  sentAt!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  expectedAt!: string;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  returnedAt!: string | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  finalCost!: number | null;
+}
+
+export class ShopJobsResponse {
+  @ApiProperty({ type: [ShopJobRowView] })
+  data!: ShopJobRowView[];
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  nextCursor!: string | null;
+}

@@ -30,6 +30,8 @@ import { TransferRequestsService } from './transfers/transfer-requests.service';
 import { AttachmentsModule } from '../attachments/attachments.module';
 import { OutsourcingController } from './outsourcing/outsourcing.controller';
 import { OutsourcingService } from './outsourcing/outsourcing.service';
+import { OutsideShopsController } from './outsourcing/outside-shops.controller';
+import { OutsideShopsDirectoryService } from './outsourcing/outside-shops-directory.service';
 import { ReferralDecisionsController } from './referral-decisions.controller';
 import { ReferralDecisionsService } from './referral-decisions.service';
 
@@ -47,6 +49,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     ExpediteDecisionsController,
     TransferRequestsController,
     OutsourcingController,
+    OutsideShopsController,
   ],
   providers: [
     NavCountsService,
@@ -67,6 +70,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     ExpediteDecisionsService,
     TransferRequestsService,
     OutsourcingService,
+    OutsideShopsDirectoryService,
     TicketViewsService,
     TicketViewsRetentionJob,
   ],

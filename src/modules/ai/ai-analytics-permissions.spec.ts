@@ -68,12 +68,14 @@ describe('AnalyticsController route permissions', () => {
   const proto = AnalyticsController.prototype;
   const handlers = handlersOf(proto);
 
-  it('serves the eight analytics routes', () => {
+  // Spec 0038, 0001 AC-14 adds outsourcing
+  it('serves the nine analytics routes', () => {
     expect([...handlers].sort()).toEqual([
       'aging',
       'costTrends',
       'garageCosts',
       'issueFrequency',
+      'outsourcing',
       'statusBreakdown',
       'summary',
       'vehicleKpis',

@@ -437,6 +437,55 @@
         ]
       }
     },
+    "/vrms/analytics/outsourcing": {
+      "get": {
+        "operationId": "AnalyticsController_outsourcing",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Analytics"
+        ]
+      }
+    },
     "/vrms/analytics/status-breakdown": {
       "get": {
         "operationId": "AnalyticsController_statusBreakdown",
@@ -5314,6 +5363,156 @@
         ],
         "tags": [
           "Notifications"
+        ]
+      }
+    },
+    "/vrms/outside-shops": {
+      "get": {
+        "operationId": "OutsideShopsController_list",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": [
+                "month",
+                "quarter",
+                "year",
+                "all"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsideShopsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
+    "/vrms/outside-shops/{vmmsProviderId}/jobs": {
+      "get": {
+        "operationId": "OutsideShopsController_jobs",
+        "parameters": [
+          {
+            "name": "vmmsProviderId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopJobsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
         ]
       }
     },
@@ -12419,6 +12618,39 @@
           "error"
         ]
       },
+      "OutsideShopsResponse": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": [
+              "month",
+              "quarter",
+              "year",
+              "all"
+            ]
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "VMMS's list is a kept copy, or VMMS can't be reached"
+          },
+          "vmmsReached": {
+            "type": "boolean"
+          },
+          "shops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopNumbersView"
+            }
+          }
+        },
+        "required": [
+          "period",
+          "stale",
+          "vmmsReached",
+          "shops"
+        ]
+      },
       "OutsideShopView": {
         "type": "object",
         "properties": {
@@ -13577,6 +13809,28 @@
           "key"
         ]
       },
+      "ShopContactView": {
+        "type": "object",
+        "properties": {
+          "contactPerson": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "contactPerson",
+          "phone",
+          "address"
+        ]
+      },
       "ShopJobDecisionResponse": {
         "type": "object",
         "properties": {
@@ -13590,6 +13844,153 @@
         "required": [
           "ticket",
           "job"
+        ]
+      },
+      "ShopJobRowView": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "jobOrderNumber": {
+            "type": "string"
+          },
+          "ticketId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plate": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "AT_SHOP",
+              "AWAITING_APPROVAL",
+              "CLOSED",
+              "PULLED_BACK",
+              "CANCELLED"
+            ]
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expectedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "returnedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "finalCost": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "jobId",
+          "jobOrderNumber",
+          "ticketId",
+          "plate",
+          "state",
+          "sentAt",
+          "expectedAt",
+          "returnedAt",
+          "finalCost"
+        ]
+      },
+      "ShopJobsResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShopJobRowView"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "data",
+          "nextCursor"
+        ]
+      },
+      "ShopNumbersView": {
+        "type": "object",
+        "properties": {
+          "vmmsProviderId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "listed": {
+            "type": "boolean",
+            "description": "In VMMS's active list (0001 AC-9)"
+          },
+          "contact": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ShopContactView"
+              }
+            ]
+          },
+          "jobsSent": {
+            "type": "number"
+          },
+          "atShopNow": {
+            "type": "number",
+            "description": "Open jobs, whatever the period"
+          },
+          "closedJobs": {
+            "type": "number"
+          },
+          "avgDaysAtShop": {
+            "type": "number",
+            "nullable": true
+          },
+          "avgDaysPromised": {
+            "type": "number",
+            "nullable": true
+          },
+          "onTimeShare": {
+            "type": "number",
+            "nullable": true,
+            "description": "0 to 1"
+          },
+          "spend": {
+            "type": "number",
+            "nullable": true,
+            "description": "PHP; null without ticket.outsource.costs or ticket.costs.view"
+          },
+          "sentBack": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "vmmsProviderId",
+          "name",
+          "listed",
+          "contact",
+          "jobsSent",
+          "atShopNow",
+          "closedJobs",
+          "avgDaysAtShop",
+          "avgDaysPromised",
+          "onTimeShare",
+          "spend",
+          "sentBack"
         ]
       },
       "StatusOverrideDto": {
