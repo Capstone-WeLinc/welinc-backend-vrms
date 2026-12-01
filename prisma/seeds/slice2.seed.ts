@@ -122,7 +122,7 @@ async function seedRepeatRepairs(prisma: PrismaClient) {
   await prisma.repeatAlert.createMany({ data: alerts });
   await prisma.delivery.createMany({ data: deliveries });
   console.log(
-    `  Repeat repairs: ${marked.length} ticket(s) marked, ${alerts.length} alert(s) sent to VMMS`,
+    `  Recurring issues: ${marked.length} ticket(s) marked, ${alerts.length} alert(s) sent to VMMS`,
   );
 }
 

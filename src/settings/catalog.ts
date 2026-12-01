@@ -432,9 +432,9 @@ export const SETTINGS_CATALOG = [
     key: 'repairs.repeatCount',
     kind: 'value',
     group: 'Integration',
-    label: 'Repeat repair after',
+    label: 'Recurring issue after',
     description:
-      'How many closed tickets on one truck that share an issue category mark a repeat repair and alert VMMS.',
+      'How many closed tickets on one truck that share an issue category mark a recurring issue and alert VMMS.',
     type: 'int',
     default: 3,
     min: 2,
@@ -446,9 +446,9 @@ export const SETTINGS_CATALOG = [
     key: 'repairs.repeatWindowDays',
     kind: 'value',
     group: 'Integration',
-    label: 'Count repeat repairs within',
+    label: 'Count recurring issues within',
     description:
-      'How far back VRMS looks when it counts a truck’s closed tickets for a repeat repair. VMMS hears of each category once in this window.',
+      'How far back VRMS looks when it counts a truck’s closed tickets for a recurring issue. VMMS hears of each category once in this window.',
     type: 'int',
     default: 90,
     min: 7,
