@@ -85,11 +85,12 @@ export async function seedTransfers(prisma: PrismaClient, now: number) {
     orderBy: { id: 'asc' },
   });
   const used = new Set<string>();
+  let waitingTicket: string | undefined;
   const counts = { PENDING: 0, APPROVED: 0, REJECTED: 0 };
 
   for (const plan of PLANS) {
     const reason = reasons.find((r) => r.name === plan.reason);
-    const t = tickets.find(
+    let t = tickets.find(
       (x) =>
         !used.has(x.id) &&
         x.assignments.length > 0 &&
@@ -99,13 +100,20 @@ export async function seedTransfers(prisma: PrismaClient, now: number) {
             (m) => !x.assignments.some((a) => a.mechanicId === m.id),
           )),
     );
+    // A small fleet may have too few open tickets: an earlier rejected request can sit on the
+    // ticket that has the waiting one now (only one request waits at a time)
+    const reused = !t && plan.outcome === 'REJECTED';
+    if (reused) t = tickets.find((x) => x.id === waitingTicket);
     if (!reason || !t) continue;
     used.add(t.id);
+    if (plan.outcome === 'PENDING') waitingTicket = t.id;
     const slot = t.assignments[0];
     const from = Math.max(+t.createdAt, +slot.assignedAt) + HOUR;
     const to = now - 2 * HOUR;
     if (to <= from) continue;
-    const requestedAt = Math.round(from + plan.at * (to - from));
+    const requestedAt = Math.round(
+      from + (reused ? 0.2 : plan.at) * (to - from),
+    );
     const decidedAt =
       plan.outcome === 'PENDING' ? null : requestedAt + 3 * HOUR;
     if (decidedAt && decidedAt > now) continue;
