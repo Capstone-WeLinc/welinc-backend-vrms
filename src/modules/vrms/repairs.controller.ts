@@ -36,6 +36,8 @@ import {
   TicketEditDto,
 } from './dto/edit-ticket.dto';
 import { AuditEventsQueryDto } from './dto/audit-events-query.dto';
+import { TimelineQueryDto } from './dto/timeline-query.dto';
+import { TicketTimelineService } from './ticket-timeline.service';
 import { ChangeDueDateDto, ResetDueDateDto } from './dto/due-date.dto';
 import { CreateRepairDto } from './dto/create-repair.dto';
 import { FindRepairsQueryDto } from './dto/find-repairs-query.dto';
@@ -76,6 +78,7 @@ export class RepairsController {
     private readonly checklistEdits: ChecklistEditsService,
     private readonly upcomingTrips: UpcomingTripsService,
     private readonly views: TicketViewsService,
+    private readonly timeline: TicketTimelineService,
   ) {}
 
   @ApiCreatedResponse({ type: TicketCreatedResponse })
@@ -154,6 +157,24 @@ export class RepairsController {
   @Get('audit-logs/actors')
   findAuditActors() {
     return this.repairsService.findAuditActors();
+  }
+
+  // Spec 0036, AC-4: the timeline's category chips, for anyone who can open a ticket (before :id)
+  @RequirePermission('ticket.view', 'ticket.view_all')
+  @Get('timeline/catalog')
+  findTimelineCatalog(@CurrentAbility() ability: AppAbility) {
+    return this.timeline.catalog(ability);
+  }
+
+  // Spec 0036, AC-1 to AC-6: one ticket's timeline; 404 when the caller can't read the ticket
+  @RequirePermission('ticket.view', 'ticket.view_all')
+  @Get(':id/timeline')
+  findTimeline(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: TimelineQueryDto,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.timeline.timeline(id, query, ability);
   }
 
   // Spec 0029 (child 0003), AC-16: the truck's upcoming trips, read live from BMS for the new

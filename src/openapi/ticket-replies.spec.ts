@@ -8,6 +8,7 @@ import { ChecklistEditsService } from '../modules/vrms/checklist-edits.service';
 import { RepairsController } from '../modules/vrms/repairs.controller';
 import { RepairsService } from '../modules/vrms/repairs.service';
 import { TicketEditsService } from '../modules/vrms/ticket-edits.service';
+import { TicketTimelineService } from '../modules/vrms/ticket-timeline.service';
 import { UpcomingTripsService } from '../modules/integrations/bms/upcoming-trips.service';
 import { TicketViewsService } from '../modules/vrms/ticket-views.service';
 import { expectReplyMatches } from './expect-reply';
@@ -262,6 +263,7 @@ async function start(
       { provide: ChecklistEditsService, useValue: {} },
       { provide: UpcomingTripsService, useValue: {} },
       { provide: TicketViewsService, useValue: {} },
+      { provide: TicketTimelineService, useValue: {} },
     ],
   }).compile();
   const nest = moduleRef.createNestApplication<NestExpressApplication>();

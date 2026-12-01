@@ -7,6 +7,7 @@ import { TicketViewsRetentionJob } from './ticket-views-retention.job';
 import { RepairsController } from './repairs.controller';
 import { NavCountsController } from './nav-counts.controller';
 import { NavCountsService } from './nav-counts.service';
+import { TicketTimelineService } from './ticket-timeline.service';
 import { RepairsService } from './repairs.service';
 import { TicketEditsService } from './ticket-edits.service';
 import { ChecklistEditsService } from './checklist-edits.service';
@@ -45,6 +46,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
   providers: [
     NavCountsService,
     RepairsService,
+    TicketTimelineService,
     TicketEditsService,
     ChecklistEditsService,
     ConfigService,
