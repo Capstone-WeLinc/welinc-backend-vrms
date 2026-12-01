@@ -163,6 +163,7 @@ describe('view presets', () => {
       'active',
       'sentBack',
       'done',
+      'atShop',
     ]);
     expect(OPEN_STATUSES).not.toContain(RepairStatus.CLOSED);
   });
