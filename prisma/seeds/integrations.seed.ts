@@ -131,7 +131,7 @@ export const REFERRALS: ReferralSpec[] = [
     // Child 0005, AC-30: VMMS flagged a refuel far above the truck's usual litres per 100 km
     n: 106,
     woSuffix: '9006',
-    plate: 'PLX 6182',
+    plate: 'PXW 382',
     daysAgo: 0,
     outcome: 'WAITING',
     source: 'FUEL_ANOMALY',

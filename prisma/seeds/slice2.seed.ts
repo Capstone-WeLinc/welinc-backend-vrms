@@ -133,7 +133,14 @@ async function seedRepeatRepairs(prisma: PrismaClient) {
  */
 async function seedRetirements(prisma: PrismaClient, now: number) {
   const tickets = await prisma.repairTicket.findMany({
-    where: { vehicle: { vmmsVehicleId: { not: null }, isActive: true } },
+    where: {
+      vehicle: {
+        vmmsVehicleId: { not: null },
+        isActive: true,
+        // A truck with a waiting referral stays free to open a ticket from it in the demo
+        referrals: { none: { status: 'WAITING' } },
+      },
+    },
     orderBy: { createdAt: 'desc' },
     select: {
       id: true,
