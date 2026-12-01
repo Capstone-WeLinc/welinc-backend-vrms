@@ -97,7 +97,7 @@ suite('audit_logs ticket signal trigger', () => {
     await wait();
     const signals = heard.map((h) => parse(h)).filter((m) => m.k === 'ticket');
     expect(signals.length).toBeGreaterThanOrEqual(1);
-    expect(signals.every((s) => s.t.length === 1 && s.t[0] === a)).toBe(true);
+    expect(signals.every((s) => s.t?.length === 1 && s.t[0] === a)).toBe(true);
   });
 
   it('sends nothing for a rolled back change', async () => {
@@ -116,7 +116,7 @@ suite('audit_logs ticket signal trigger', () => {
   });
 
   it('sends all, and still commits, when a statement touches more than 100 tickets', async () => {
-    const many = [];
+    const many: string[] = [];
     for (let i = 0; i < 101; i++) many.push(await ticket());
     await writer.query(
       `INSERT INTO audit_logs (id, repair_ticket_id, action, changes, actor_name)

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import SharedModule from '../../shared/shared.module';
 import { AiModule } from '../ai/ai.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { TicketViewsService } from './ticket-views.service';
+import { TicketViewsRetentionJob } from './ticket-views-retention.job';
 import { RepairsController } from './repairs.controller';
 import { NavCountsController } from './nav-counts.controller';
 import { NavCountsService } from './nav-counts.service';
@@ -57,6 +59,8 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     ReferralDecisionsService,
     ExpediteDecisionsService,
     TransferRequestsService,
+    TicketViewsService,
+    TicketViewsRetentionJob,
   ],
 })
 export class VrmsModule {}

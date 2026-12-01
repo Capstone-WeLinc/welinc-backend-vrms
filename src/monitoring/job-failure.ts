@@ -11,7 +11,8 @@ export type JobName =
   | 'delivery-retention'
   | 'due-alerts'
   | 'notification-retention'
-  | 'push-receipts';
+  | 'push-receipts'
+  | 'ticket-views-retention';
 
 /**
  * Reports a scheduled job's failure as a Sentry issue tagged with the job name. Never throws and
