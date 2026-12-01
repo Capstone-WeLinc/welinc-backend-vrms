@@ -1115,8 +1115,10 @@ describe('AttachmentsService.remove (AC-17, AC-18)', () => {
       .remove(TICKET, ATT, ME, abilityOf(MECHANIC_KEYS))
       .catch(() => undefined);
     const [{ where }] = s.prisma.attachment.findFirst.mock
-      .calls[0] as unknown as [{ where: { kind: { in: string[] } } }];
-    expect(where.kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
+      .calls[0] as unknown as [
+      { where: { AND: [{ kind: { in: string[] } }] } },
+    ];
+    expect(where.AND[0].kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
   });
 
   it('answers 204 again for an already removed file, with no second audit row', async () => {
@@ -1486,23 +1488,24 @@ describe('AttachmentsService.list (AC-16, Value sourcing)', () => {
     const s = listSetup([]);
     await s.service.list(TICKET, ME, abilityOf(MECHANIC_KEYS));
     const [{ where }] = s.prisma.attachment.findMany.mock
-      .calls[0] as unknown as [{ where: { kind: { in: string[] } } }];
+      .calls[0] as unknown as [
+      { where: { AND: [{ kind: { in: string[] } }] } },
+    ];
     expect(where).toMatchObject({
       repairTicketId: TICKET,
       deletedAt: null,
       purgedAt: null,
     });
-    expect(where.kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
+    expect(where.AND[0].kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
   });
 
-  it('shows a Chief receipts and other documents too', async () => {
+  it('shows a Chief receipts and other documents too, never a job order to upload', async () => {
     const s = listSetup([]);
     const result = await s.service.list(TICKET, ME, abilityOf(CHIEF_KEYS));
     expect(result.kinds.map((k) => k.kind)).toEqual([
       'PHOTO',
       'RECEIPT',
       'OTHER_DOCUMENT',
-      'JOB_ORDER',
     ]);
   });
 

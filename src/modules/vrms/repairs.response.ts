@@ -171,6 +171,18 @@ export class TicketAbilitiesView {
       'Spec 0030: may change or reset the due date (open tickets only).',
   })
   editDueDate!: boolean;
+
+  @ApiProperty({
+    description:
+      'Spec 0038, 0002 AC-15: may send it to an outside shop (ticket.outsource, a sendable status).',
+  })
+  outsource!: boolean;
+
+  @ApiProperty({
+    description:
+      'Spec 0038, 0002 AC-29: may bring it back in house (ticket.outsource, status Outsourced).',
+  })
+  bringBack!: boolean;
 }
 
 /** One ticket as a list row. */

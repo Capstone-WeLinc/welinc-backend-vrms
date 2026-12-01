@@ -118,6 +118,8 @@ const ROW = {
     edit: false,
     editChecklist: true,
     editDueDate: true,
+    outsource: false,
+    bringBack: false,
   },
 };
 

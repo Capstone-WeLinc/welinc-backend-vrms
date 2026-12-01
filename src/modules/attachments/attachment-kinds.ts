@@ -1,4 +1,4 @@
-import { AttachmentKind } from '@prisma/client';
+import { AttachmentKind, Prisma } from '@prisma/client';
 import type { SniffedType } from './file-sniff';
 
 // Spec 0017: per kind, its label, the types it accepts (AC-4) and which add right it needs (AC-15).
@@ -108,4 +108,42 @@ export function visibleKinds(canViewCosts: boolean): AttachmentKind[] {
   return ATTACHMENT_KINDS.filter(
     (k) => canViewCosts || !KIND_RULES[k].costsOnly,
   );
+}
+
+/** What a caller holds for shop job paperwork (spec 0038, AC-3 and 0002 AC-28). */
+export type JobFileRights = {
+  canViewCosts: boolean;
+  outsource: boolean;
+  outsourceCosts: boolean;
+  outsourceApprove: boolean;
+};
+
+/** Spec 0038, AC-3: the kinds a shop job's own money paperwork comes in. */
+export const JOB_FILE_KINDS: AttachmentKind[] = ['RECEIPT', 'JOB_ORDER'];
+
+/**
+ * AC-16 widened by spec 0038 (AC-3, 0002 AC-28): a receipt or job order linked to a shop job is
+ * visible to ticket.outsource.costs, to approvers while the job awaits approval, and a job order
+ * with no authorized amount to ticket.outsource. Nothing else that is cost only.
+ */
+export function visibleAttachmentWhere(
+  rights: JobFileRights,
+): Prisma.AttachmentWhereInput {
+  const or: Prisma.AttachmentWhereInput[] = [
+    { kind: { in: visibleKinds(rights.canViewCosts) } },
+  ];
+  if (rights.canViewCosts) return or[0];
+  if (rights.outsourceCosts) {
+    or.push({ kind: { in: JOB_FILE_KINDS }, outsourcedJobId: { not: null } });
+  }
+  if (rights.outsourceApprove) {
+    or.push({
+      kind: { in: JOB_FILE_KINDS },
+      outsourcedJob: { state: 'AWAITING_APPROVAL' },
+    });
+  }
+  if (rights.outsource) {
+    or.push({ kind: 'JOB_ORDER', outsourcedJob: { authorizedAmount: null } });
+  }
+  return or.length === 1 ? or[0] : { OR: or };
 }

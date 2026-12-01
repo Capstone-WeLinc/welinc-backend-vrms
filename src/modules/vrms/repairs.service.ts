@@ -76,7 +76,11 @@ import {
   whoName,
 } from './audit-events';
 import { ticketTotal } from './ticket-total';
-import { OPEN_JOB_STATES, presentJob } from './outsourcing/outsource-rules';
+import {
+  OPEN_JOB_STATES,
+  presentJob,
+  SENDABLE_STATUSES,
+} from './outsourcing/outsource-rules';
 import {
   FINISHED_STATUSES,
   isFinished,
@@ -2245,6 +2249,13 @@ export class RepairsService {
         editChecklist: ability.can('editChecklist', target),
         // Spec 0030, AC-8 and AC-14: the Change control on the Due row, open tickets only
         editDueDate: open && ability.can('editDueDate', target),
+        // Spec 0038, 0002 AC-15 and AC-29: Send to outside shop and Bring back in house
+        outsource:
+          SENDABLE_STATUSES.includes(ticket.repairStatus) &&
+          ability.can('ticket.outsource', 'Permission'),
+        bringBack:
+          ticket.repairStatus === RepairStatus.OUTSOURCED &&
+          ability.can('ticket.outsource', 'Permission'),
       },
     };
 

@@ -37,6 +37,8 @@ import {
   PHOTO_RULE,
   photoKindFor,
   photoKindForGroup,
+  type JobFileRights,
+  visibleAttachmentWhere,
   visibleKinds,
 } from './attachment-kinds';
 import {
@@ -308,6 +310,16 @@ export function cleanFileName(original: string, ext: string, forceExt = false) {
   return name;
 }
 
+/** Spec 0038: the rights that widen who sees shop job paperwork. */
+export function jobFileRights(ability: AppAbility): JobFileRights {
+  return {
+    canViewCosts: canViewCosts(ability),
+    outsource: ability.can('ticket.outsource', 'Permission'),
+    outsourceCosts: ability.can('ticket.outsource.costs', 'Permission'),
+    outsourceApprove: ability.can('ticket.outsource.approve', 'Permission'),
+  };
+}
+
 /** A server made file with no person behind it; never reached today (sends always have one). */
 const SYSTEM_UPLOADER_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -378,7 +390,7 @@ export class AttachmentsService {
   async list(ticketId: string, user: AuthUser, ability: AppAbility) {
     this.requireStore();
     const ticket = await this.findVisibleTicket(ability, ticketId);
-    const kinds = visibleKinds(canViewCosts(ability));
+    const visible = visibleAttachmentWhere(jobFileRights(ability));
     const now = new Date();
 
     const [
@@ -393,7 +405,7 @@ export class AttachmentsService {
       this.prisma.attachment.findMany({
         where: {
           repairTicketId: ticketId,
-          kind: { in: kinds },
+          AND: [visible],
           deletedAt: null,
           purgedAt: null,
         },
@@ -432,8 +444,9 @@ export class AttachmentsService {
       // Spec 0018: the web uploads photos as PHOTO, so the two photo kinds show as one entry
       kinds: [
         { kind: 'PHOTO' as const, ...PHOTO_RULE },
-        ...kinds
-          .filter((kind) => !isPhotoKind(kind))
+        // The kinds one may upload: a job order is server made (spec 0038, 0002 AC-24)
+        ...visibleKinds(canViewCosts(ability))
+          .filter((kind) => !isPhotoKind(kind) && kind !== 'JOB_ORDER')
           .map((kind) => ({
             kind,
             label: KIND_RULES[kind].label,
@@ -863,8 +876,9 @@ export class AttachmentsService {
       where: {
         id: attachmentId,
         repairTicketId: ticketId,
-        // A receipt or other document is 404 without ticket.costs.view (AC-16)
-        kind: { in: visibleKinds(canViewCosts(ability)) },
+        // A receipt or other document is 404 without ticket.costs.view (AC-16), shop job
+        // paperwork aside (spec 0038, AC-3 and 0002 AC-28)
+        AND: [visibleAttachmentWhere(jobFileRights(ability))],
       },
     });
     if (!row) throw attachmentNotFound();
