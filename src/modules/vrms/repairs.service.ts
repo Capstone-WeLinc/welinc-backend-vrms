@@ -77,6 +77,7 @@ import {
 } from './audit-events';
 import { ticketTotal } from './ticket-total';
 import {
+  type ApprovalPolicy,
   OPEN_JOB_STATES,
   presentJob,
   SENDABLE_STATUSES,
@@ -1376,8 +1377,18 @@ export class RepairsService {
     return { reason, estimatedRepairCost: estimatedRepairCost ?? null };
   }
 
+  /** Spec 0038, 0004 AC-41: the approval settings, read at each close and for its preview. */
+  outsourceApprovalPolicy(): ApprovalPolicy {
+    return {
+      threshold: this.settings.get('outsource.approvalThreshold'),
+      overAuthorizedPercent: this.settings.get(
+        'outsource.overAuthorizedPercent',
+      ),
+    };
+  }
+
   /** Spec 0029 (child 0005), AC-29: the repeat repair settings, read at each close. */
-  private repeatRule(): RepeatRule {
+  repeatRule(): RepeatRule {
     return {
       count: this.settings.get('repairs.repeatCount'),
       windowDays: this.settings.get('repairs.repeatWindowDays'),
@@ -2048,6 +2059,7 @@ export class RepairsService {
             ticket.repairNumber,
             ability,
             jobOrder?.id ?? null,
+            this.outsourceApprovalPolicy(),
           )
         : null,
       outsourceJobCount: outsourceJobs.length,

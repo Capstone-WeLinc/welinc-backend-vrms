@@ -13,11 +13,15 @@ import { AttachmentsService } from '../../attachments/attachments.service';
 import { applyStatusMove } from '../apply-status-move';
 import {
   type Actor,
+  auditData,
+  costEvent,
+  type CostValues,
   outsourceEvent,
   stampedAt,
   whoName,
 } from '../audit-events';
-import type { SendToShopDto } from '../dto/outsourcing.dto';
+import type { CloseShopJobDto, SendToShopDto } from '../dto/outsourcing.dto';
+import { ticketTotal } from '../ticket-total';
 import { OUTSOURCE_REASON_LIST } from '../lookups/lookup-lists';
 import { vehicleOdometerFloor } from '../odometer';
 import { releaseMechanics } from '../release-mechanics';
@@ -29,11 +33,15 @@ import {
   OPEN_JOB_STATES,
   SENDABLE_STATUSES,
   amountNeedsMoneyRight,
+  approvalRuleFor,
   badOutsource,
   canHandleJobMoney,
+  jobNotAtShop,
   jobOpen,
   jobOrderNumber,
+  noOpenJob,
   presentJob,
+  returnDateProblem,
   sendDatesProblem,
   shopNotListed,
   workRequestedDraft,
@@ -66,6 +74,24 @@ async function nextSequence(db: Db, ticketId: string): Promise<number> {
     _max: { sequence: true },
   });
   return (_max.sequence ?? 0) + 1;
+}
+
+/** The ticket's cost record before a change, for the COST_UPDATE row (0038 AC-5). */
+function costValues(ticket: {
+  partsCost: Prisma.Decimal | null;
+  laborCost: Prisma.Decimal | null;
+  outsourcedCost: Prisma.Decimal | null;
+  totalCost: Prisma.Decimal | null;
+  isLumpSum: boolean;
+}): CostValues {
+  const n = (v: Prisma.Decimal | null) => (v == null ? null : Number(v));
+  return {
+    partsCost: n(ticket.partsCost),
+    laborCost: n(ticket.laborCost),
+    outsourcedCost: n(ticket.outsourcedCost),
+    totalCost: n(ticket.totalCost),
+    isLumpSum: ticket.isLumpSum,
+  };
 }
 
 const isUniqueViolation = (error: unknown) =>
@@ -253,6 +279,162 @@ export class OutsourcingService {
     return {
       job: presentJob(job, ticket.repairNumber, ability, jobOrderId),
       ticket: await this.presented(id, ability),
+    };
+  }
+
+  // ── Close (0003 AC-32 to AC-40) ─────────────────────────────────────────────
+
+  /**
+   * 0003 AC-35: close the job with its receipts and final cost. No approval needed: the job
+   * closes, its cost joins the ticket's total and the ticket closes (M11). Approval needed: the
+   * job and the ticket wait (M10); the cost joins the total at the approval (0004 AC-43).
+   */
+  async close(
+    id: string,
+    dto: CloseShopJobDto,
+    user: Actor,
+    ability: AppAbility,
+  ) {
+    const ticket = await this.readable(id, ability);
+    if (ticket.repairStatus !== RepairStatus.OUTSOURCED) {
+      throw wrongStatus(ticket.repairStatus, 'closed as a shop job');
+    }
+    assertFresh(ticket, dto.lastUpdatedAt);
+    const now = new Date();
+    const returnedAt = new Date(dto.returnedAt);
+    const receiptIds = [...new Set(dto.receiptIds)];
+    const inspectionNote = dto.inspectionNote?.trim() || null;
+    const policy = this.repairs.outsourceApprovalPolicy();
+
+    const { job, rule } = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM repair_tickets WHERE id = ${id}::uuid FOR UPDATE`;
+      const open = await tx.outsourcedJob.findFirst({
+        where: { repairTicketId: id, state: { in: OPEN_JOB_STATES } },
+      });
+      if (!open) throw noOpenJob();
+      if (open.state !== 'AT_SHOP') throw jobNotAtShop();
+      const dateProblem = returnDateProblem(returnedAt, open.sentAt, now);
+      if (dateProblem) throw badOutsource(dateProblem);
+      // AC-35: every receipt is a live RECEIPT already linked to this job
+      const linked = await tx.attachment.count({
+        where: {
+          id: { in: receiptIds },
+          repairTicketId: id,
+          kind: 'RECEIPT',
+          outsourcedJobId: open.id,
+          deletedAt: null,
+        },
+      });
+      if (linked !== receiptIds.length) {
+        throw badOutsource(
+          "A receipt isn't on this shop job. Reload and try again.",
+        );
+      }
+
+      const authorized =
+        open.authorizedAmount == null ? null : Number(open.authorizedAmount);
+      const approval = approvalRuleFor(dto.finalCost, authorized, policy);
+      const to = approval ? RepairStatus.PENDING_APPROVAL : RepairStatus.CLOSED;
+      const move = findMove(RepairStatus.OUTSOURCED, to)!;
+      const number = jobOrderNumber(ticket.repairNumber, open.sequence);
+
+      // AC-35, 0038 AC-6: a close with no approval adds the cost to the ticket's total now
+      const before = costValues(ticket);
+      let after = before;
+      if (!approval) {
+        const { _sum } = await tx.outsourcedJob.aggregate({
+          where: { repairTicketId: id, state: 'CLOSED' },
+          _sum: { finalCost: true },
+        });
+        const outsourcedCost =
+          Math.round((Number(_sum.finalCost ?? 0) + dto.finalCost) * 100) / 100;
+        after = {
+          ...before,
+          outsourcedCost,
+          totalCost: ticketTotal(
+            before.partsCost,
+            before.laborCost,
+            outsourcedCost,
+          ),
+        };
+      }
+      const costAt = stampedAt(now, 2);
+
+      // The move first (its guarded update is the stale check), then the job (0038, Concurrency)
+      await applyStatusMove(tx, ticket, move, user, null, now, {
+        data: approval
+          ? {}
+          : {
+              outsourcedCost: after.outsourcedCost,
+              totalCost: after.totalCost,
+            },
+        audit: outsourceEvent(
+          'OUTSOURCE_CLOSE_SUBMITTED',
+          { from: ticket.repairStatus, to },
+          [
+            ['shop', open.shopName],
+            ['jobOrder', number],
+            ['returnedAt', returnedAt.toISOString()],
+            ['approvalRule', approval],
+            ['outsourcedJobId', open.id],
+          ],
+          inspectionNote,
+        ),
+        auditAt: now,
+        activityAt: costAt,
+        // AC-37: the recurring issue check runs as on any close
+        repeatRule: approval ? undefined : this.repairs.repeatRule(),
+      });
+
+      const { count } = await tx.outsourcedJob.updateMany({
+        where: { id: open.id, state: 'AT_SHOP' },
+        data: {
+          returnedAt,
+          finalCost: dto.finalCost,
+          inspectionNote,
+          closedByUserId: user.sub,
+          closedByName: whoName(user),
+          closeSubmittedAt: now,
+          approvalRule: approval,
+          state: approval ? 'AWAITING_APPROVAL' : 'CLOSED',
+          endedAt: approval ? null : now,
+          endReason: approval ? null : 'Closed',
+        },
+      });
+      if (count === 0) throw jobNotAtShop();
+
+      // 0038 AC-5: the amounts in their own COST_UPDATE row, never on the status row
+      const shopCost = {
+        field: 'shopFinalCost',
+        before:
+          open.finalCost == null ? null : Number(open.finalCost).toFixed(2),
+        after: dto.finalCost.toFixed(2),
+      };
+      const costs = costEvent(before, after, number);
+      await tx.auditLog.create({
+        data: {
+          repairTicketId: id,
+          ...auditData(
+            user,
+            { ...costs, changes: [shopCost, ...costs.changes] },
+            costAt,
+          ),
+        },
+      });
+      await this.notifications.notify(tx, personActor(user), []);
+      const updated = await tx.outsourcedJob.findUniqueOrThrow({
+        where: { id: open.id },
+      });
+      return { job: updated, rule: approval };
+    });
+
+    this.logger.log(
+      `Shop job ${jobOrderNumber(ticket.repairNumber, job.sequence)} closed by ${user.email}${rule ? ` (needs approval: ${rule})` : ''}`,
+    );
+    return {
+      ticket: await this.presented(id, ability),
+      job: presentJob(job, ticket.repairNumber, ability, null, policy),
+      approvalNeeded: rule !== null,
     };
   }
 

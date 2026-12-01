@@ -19,6 +19,8 @@ import {
   ApiUserToken,
 } from '../../../openapi/decorators';
 import {
+  CloseShopJobDto,
+  CloseShopJobResponse,
   JobOrderResponse,
   OutsourceContextResponse,
   SendToShopDto,
@@ -84,5 +86,23 @@ export class OutsourcingController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.outsourcing.jobOrder(id, req.user, ability);
+  }
+
+  // 0003 AC-32 and AC-35: close the job with its receipts and final cost
+  @ApiOkResponse({ type: CloseShopJobResponse })
+  @ApiErrors(400, [null])
+  @ApiErrors(404, [null])
+  @ApiErrors(409, [null])
+  @ApiErrors(422, ['WRONG_STATUS', 'WRONG_JOB_STATE', 'NO_OPEN_JOB'])
+  @RequirePermission('ticket.outsource.costs')
+  @HttpCode(200)
+  @Post(':id/outsource/close')
+  close(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CloseShopJobDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.outsourcing.close(id, dto, req.user, ability);
   }
 }

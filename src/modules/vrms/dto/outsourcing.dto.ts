@@ -1,6 +1,9 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsISO8601,
   IsNumber,
   IsOptional,
@@ -156,4 +159,59 @@ export class JobOrderAttachmentView {
 export class JobOrderResponse {
   @ApiProperty({ type: JobOrderAttachmentView })
   attachment!: JobOrderAttachmentView;
+}
+
+/** POST /vrms/repairs/:id/outsource/close (0003 AC-32, AC-35). */
+export class CloseShopJobDto {
+  @ApiProperty({
+    type: [String],
+    format: 'uuid',
+    minItems: 1,
+    maxItems: 10,
+    description: 'Live RECEIPT attachments already linked to the open job',
+  })
+  @IsArray()
+  @ArrayMinSize(1, { message: "Add the shop's receipt." })
+  @ArrayMaxSize(10)
+  @IsUUID('all', { each: true })
+  receiptIds: string[];
+
+  @ApiProperty({ minimum: 0.01, maximum: MAX_SHOP_AMOUNT, description: 'PHP' })
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'Enter the final cost from the receipt.' },
+  )
+  @IsPositive({ message: 'Enter the final cost from the receipt.' })
+  @Max(MAX_SHOP_AMOUNT)
+  finalCost: number;
+
+  @ApiProperty({
+    format: 'date-time',
+    description: 'Not before the send, not in the future',
+  })
+  @IsISO8601()
+  returnedAt: string;
+
+  @ApiProperty({ required: false, maxLength: 500 })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500, { message: 'Keep the inspection note to 500 characters.' })
+  inspectionNote?: string;
+
+  @ApiProperty({ format: 'date-time' })
+  @IsISO8601()
+  lastUpdatedAt: string;
+}
+
+/** 200 from a close: the ticket, the job, and whether it now waits for approval. */
+export class CloseShopJobResponse {
+  @ApiProperty({ type: TicketDetailResponse })
+  ticket!: TicketDetailResponse;
+
+  @ApiProperty({ type: OutsourcedJobView })
+  job!: OutsourcedJobView;
+
+  @ApiProperty()
+  approvalNeeded!: boolean;
 }

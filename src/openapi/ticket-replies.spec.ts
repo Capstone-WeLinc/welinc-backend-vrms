@@ -228,6 +228,7 @@ const DETAIL = {
     moneyVisible: true,
     authorizedAmount: 20000,
     finalCost: null,
+    approvalPolicy: { threshold: 20000, overAuthorizedPercent: 10 },
     returnedAt: null,
     inspectionNote: null,
     closedByUserId: null,

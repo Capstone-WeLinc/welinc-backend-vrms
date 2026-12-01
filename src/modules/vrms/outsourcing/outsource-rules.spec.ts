@@ -4,6 +4,8 @@ import type { PermissionKey } from '../../../auth/permissions/catalog';
 import { defaultKeys } from '../../../auth/permissions/permissions.fake';
 import {
   SENDABLE_STATUSES,
+  approvalRuleFor,
+  returnDateProblem,
   canHandleJobMoney,
   canSeeJobMoney,
   jobOrderNumber,
@@ -97,5 +99,42 @@ describe('who sees a shop job’s money (0038 AC-3)', () => {
     expect(canSeeJobMoney(approver, waiting)).toBe(true);
     expect(canSeeJobMoney(approver, atShop)).toBe(false);
     expect(canHandleJobMoney(approver)).toBe(false);
+  });
+});
+
+describe('approvalRuleFor (0004 AC-41)', () => {
+  const policy = { threshold: 20000, overAuthorizedPercent: 10 };
+
+  it('needs approval at the threshold and above, not below', () => {
+    expect(approvalRuleFor(20000, null, policy)).toBe('THRESHOLD');
+    expect(approvalRuleFor(19999.99, null, policy)).toBeNull();
+  });
+
+  it('needs approval more than the percent over the authorized amount, not at it', () => {
+    expect(approvalRuleFor(11500, 10000, policy)).toBe('OVER_AUTHORIZED');
+    expect(approvalRuleFor(11000, 10000, policy)).toBeNull();
+    expect(approvalRuleFor(10900, 10000, policy)).toBeNull();
+  });
+
+  it('gives BOTH when both rules hold, and every close with a threshold of 0', () => {
+    expect(approvalRuleFor(30000, 20000, policy)).toBe('BOTH');
+    expect(approvalRuleFor(1, null, { ...policy, threshold: 0 })).toBe(
+      'THRESHOLD',
+    );
+  });
+});
+
+describe('returnDateProblem (0003 AC-32, AC-40)', () => {
+  const sent = new Date('2026-12-03T01:00:00.000Z');
+  const now = new Date('2026-12-05T01:00:00.000Z');
+
+  it('refuses a return before the send or in the future', () => {
+    expect(
+      returnDateProblem(new Date('2026-12-02T23:00:00.000Z'), sent, now),
+    ).toBe("The truck can't return before it was sent.");
+    expect(
+      returnDateProblem(new Date('2026-12-06T01:00:00.000Z'), sent, now),
+    ).toMatch(/future/);
+    expect(returnDateProblem(now, sent, now)).toBeNull();
   });
 });

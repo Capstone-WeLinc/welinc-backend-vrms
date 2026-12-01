@@ -54,6 +54,9 @@ import {
   pdfTooManyPages,
   pdfUnreadable,
   forbiddenKind,
+  jobNotTakingReceipts,
+  jobReceiptKept,
+  jobReceiptOnly,
   issueNotOnTicket,
   noFile,
   notYourFile,
@@ -103,6 +106,8 @@ export type AttachmentView = {
   canMove: boolean;
   /** Spec 0018, AC-14: an After photo added after the ticket's latest Return to mechanic. */
   returnedAfter: boolean;
+  /** Spec 0038, 0003 AC-33: the outside shop job a receipt or job order belongs to. */
+  outsourcedJobId: string | null;
   /** Spec 0018, AC-13: verifiers only; the key is absent for everyone else. */
   takenAt?: Date | null;
   /** Spec 0018, AC-13: verifiers only; the key is absent for everyone else. */
@@ -483,8 +488,14 @@ export class AttachmentsService {
     const rule = photo ? PHOTO_RULE : KIND_RULES[earlyKind];
     const limits = this.limits();
 
+    // Spec 0038, 0003 AC-33: a shop job's receipt, for the job's money right too
+    const jobId = dto.outsourcedJobId ?? null;
+    if (jobId && dto.kind !== 'RECEIPT') throw jobReceiptOnly();
+    const forJob =
+      jobId !== null && ability.can('ticket.outsource.costs', 'Permission');
+
     // AC-12b: the first failing check wins, in this order
-    if (!(await this.canAdd(ability, ticketId, earlyKind))) {
+    if (!forJob && !(await this.canAdd(ability, ticketId, earlyKind))) {
       throw forbiddenKind();
     }
     if (isFinished(ticket.repairStatus)) {
@@ -523,7 +534,7 @@ export class AttachmentsService {
           userId: user.sub,
           open: true,
           removeAny: ability.can('removeAny', 'RepairTicket'),
-          add: { addFiles: photo, addDocuments: !photo },
+          add: { addFiles: photo, addDocuments: !photo || forJob },
           workStartedAt: startedAt,
           protectBefore: this.settings.get('tickets.protect_before_photos'),
         },
@@ -588,6 +599,13 @@ export class AttachmentsService {
           );
           if (duplicate) return { row: duplicate, duplicate: true };
           await this.checkCaps(tx, ticketId, kind, limits);
+          if (jobId) {
+            const job = await tx.outsourcedJob.findFirst({
+              where: { id: jobId, repairTicketId: ticketId },
+              select: { state: true },
+            });
+            if (job?.state !== 'AT_SHOP') throw jobNotTakingReceipts();
+          }
 
           const now = new Date();
           const row = await tx.attachment.create({
@@ -596,6 +614,7 @@ export class AttachmentsService {
               createdAt: now,
               repairTicketId: ticketId,
               issueId: null,
+              outsourcedJobId: jobId,
               kind,
               storageKey: keys.storageKey,
               thumbnailKey: keys.thumbnailKey,
@@ -735,7 +754,22 @@ export class AttachmentsService {
     if (row.deletedAt) return;
 
     // Spec 0018, AC-10: 403 NOT_YOUR_FILE, then 403 BEFORE_PHOTO_PROTECTED, then 409
-    const rights = await this.changeRights(user, ability, ticketId, row.kind);
+    let rights = await this.changeRights(user, ability, ticketId, row.kind);
+    // Spec 0038, 0003 AC-33: a shop job's receipts are the job's paperwork: its money right
+    // removes any of them until the job closes, and then they stay
+    if (row.kind === 'RECEIPT' && row.outsourcedJobId) {
+      const job = await this.prisma.outsourcedJob.findUnique({
+        where: { id: row.outsourcedJobId },
+        select: { state: true },
+      });
+      if (job?.state === 'CLOSED' && !rights.removeAny) throw jobReceiptKept();
+      if (
+        job?.state !== 'CLOSED' &&
+        ability.can('ticket.outsource.costs', 'Permission')
+      ) {
+        rights = { ...rights, removeAny: true };
+      }
+    }
     this.checkChange(row, ticket, rights, 'remove');
 
     const now = new Date();
@@ -1107,6 +1141,7 @@ export class AttachmentsService {
       canRemove: canRemove(row, rights),
       canMove: canMove(row, rights),
       returnedAfter: isReturnedAfter(row, evidence.returnedAt),
+      outsourcedJobId: row.outsourcedJobId,
       // Spec 0024, AC-22: shown to everyone who sees the photo, unlike takenBeforeWork
       addedAfterWorkStarted: isAddedAfterWorkStarted(
         row,

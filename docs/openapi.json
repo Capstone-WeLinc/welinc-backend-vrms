@@ -7997,6 +7997,130 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/outsource/close": {
+      "post": {
+        "operationId": "OutsourcingController_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseShopJobDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloseShopJobResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`WRONG_STATUS`, `WRONG_JOB_STATE` or `NO_OPEN_JOB`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "WRONG_STATUS",
+                            "WRONG_JOB_STATE",
+                            "NO_OPEN_JOB"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/outsource/context": {
       "get": {
         "operationId": "OutsourcingController_context",
@@ -10736,6 +10860,23 @@
           "updatedAt"
         ]
       },
+      "ApprovalPolicyView": {
+        "type": "object",
+        "properties": {
+          "threshold": {
+            "type": "number",
+            "description": "outsource.approvalThreshold, PHP"
+          },
+          "overAuthorizedPercent": {
+            "type": "number",
+            "description": "outsource.overAuthorizedPercent"
+          }
+        },
+        "required": [
+          "threshold",
+          "overAuthorizedPercent"
+        ]
+      },
       "ApproveTransferDto": {
         "type": "object",
         "properties": {
@@ -10827,6 +10968,65 @@
         },
         "required": [
           "text"
+        ]
+      },
+      "CloseShopJobDto": {
+        "type": "object",
+        "properties": {
+          "receiptIds": {
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "Live RECEIPT attachments already linked to the open job",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "finalCost": {
+            "type": "number",
+            "maximum": 10000000,
+            "minimum": 0.01,
+            "description": "PHP"
+          },
+          "returnedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Not before the send, not in the future"
+          },
+          "inspectionNote": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "receiptIds",
+          "finalCost",
+          "returnedAt",
+          "lastUpdatedAt"
+        ]
+      },
+      "CloseShopJobResponse": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "$ref": "#/components/schemas/TicketDetailResponse"
+          },
+          "job": {
+            "$ref": "#/components/schemas/OutsourcedJobView"
+          },
+          "approvalNeeded": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ticket",
+          "job",
+          "approvalNeeded"
         ]
       },
       "CodedError": {
@@ -12115,6 +12315,16 @@
             "type": "number",
             "nullable": true
           },
+          "approvalPolicy": {
+            "nullable": true,
+            "description": "With the money only (0003 AC-34)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalPolicyView"
+              }
+            ]
+          },
           "returnedAt": {
             "type": "string",
             "nullable": true,
@@ -12192,6 +12402,7 @@
           "moneyVisible",
           "authorizedAmount",
           "finalCost",
+          "approvalPolicy",
           "returnedAt",
           "inspectionNote",
           "closedByUserId",
@@ -15454,6 +15665,11 @@
           "takenAt": {
             "type": "object",
             "description": "Spec 0018, AC-12: when the phone took the photo. Allowed through the global pipe with no\nvalidation, so a bad value is dropped by the service (parseTakenAt) instead of failing the upload."
+          },
+          "outsourcedJobId": {
+            "type": "string",
+            "description": "Spec 0038, 0003 AC-33: a receipt for the ticket's open outside shop job. Allowed with\nticket.outsource.costs while the job is at the shop.",
+            "format": "uuid"
           }
         },
         "required": [

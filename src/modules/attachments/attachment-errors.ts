@@ -143,3 +143,25 @@ export const pdfTooManyPages = (max: number, pageCount: number) =>
     'PDF_TOO_MANY_PAGES',
     `PDFs can have 1 to ${max} pages. This one has ${pageCount}.`,
   );
+
+// Spec 0038, 0003 AC-33: receipts linked to an outside shop job
+export const jobReceiptOnly = () =>
+  attachmentError(
+    HttpStatus.BAD_REQUEST,
+    'JOB_RECEIPT_ONLY',
+    'Only a receipt can be added to a shop job.',
+  );
+
+export const jobNotTakingReceipts = () =>
+  attachmentError(
+    HttpStatus.CONFLICT,
+    'JOB_NOT_OPEN',
+    'This shop job no longer takes receipts. Reload and try again.',
+  );
+
+export const jobReceiptKept = () =>
+  attachmentError(
+    HttpStatus.CONFLICT,
+    'JOB_CLOSED',
+    'This shop job is closed, so its receipts stay.',
+  );

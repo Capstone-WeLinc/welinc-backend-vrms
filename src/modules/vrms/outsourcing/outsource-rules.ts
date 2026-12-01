@@ -87,6 +87,52 @@ export function canHandleJobMoney(ability: AppAbility): boolean {
   return ability.can('ticket.outsource.costs', 'Permission');
 }
 
+export type ApprovalRule = 'THRESHOLD' | 'OVER_AUTHORIZED' | 'BOTH';
+
+/** 0004 AC-41: the two settings behind the approval rule, read at submit time. */
+export type ApprovalPolicy = {
+  /** outsource.approvalThreshold, PHP: a final cost at least this needs approval (0: always). */
+  threshold: number;
+  /** outsource.overAuthorizedPercent: more than this share over the authorized amount needs approval. */
+  overAuthorizedPercent: number;
+};
+
+/**
+ * 0004 AC-41: whether a close needs approval, and why. The web preview (0003 AC-34) mirrors it in
+ * features/repair/lib/outsource.ts. Compared in cents, so 10% over 10,000.00 is exactly 11,000.00.
+ */
+export function approvalRuleFor(
+  finalCost: number,
+  authorizedAmount: number | null,
+  policy: ApprovalPolicy,
+): ApprovalRule | null {
+  const cents = Math.round(finalCost * 100);
+  const threshold = cents >= Math.round(policy.threshold * 100);
+  const over =
+    authorizedAmount != null &&
+    cents * 100 >
+      Math.round(authorizedAmount * 100) * (100 + policy.overAuthorizedPercent);
+  if (threshold && over) return 'BOTH';
+  if (threshold) return 'THRESHOLD';
+  if (over) return 'OVER_AUTHORIZED';
+  return null;
+}
+
+/** 0003 AC-32: the return date, as a plain problem or null. */
+export function returnDateProblem(
+  returnedAt: Date,
+  sentAt: Date,
+  now: Date,
+): string | null {
+  if (returnedAt.getTime() < sentAt.getTime()) {
+    return "The truck can't return before it was sent.";
+  }
+  if (returnedAt.getTime() > now.getTime() + CLOCK_SKEW_MS) {
+    return "The return date can't be in the future.";
+  }
+  return null;
+}
+
 const money = (value: unknown) => (value == null ? null : Number(value));
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 
@@ -97,6 +143,8 @@ export function presentJob(
   ability: AppAbility,
   /** The stored job order PDF, or null while it isn't ready (0002 AC-26). */
   jobOrderId: string | null = null,
+  /** 0003 AC-34: the approval settings for the close preview, shown with the money. */
+  policy: ApprovalPolicy | null = null,
 ) {
   const moneyVisible = canSeeJobMoney(ability, job);
   return {
@@ -118,6 +166,7 @@ export function presentJob(
     moneyVisible,
     authorizedAmount: moneyVisible ? money(job.authorizedAmount) : null,
     finalCost: moneyVisible ? money(job.finalCost) : null,
+    approvalPolicy: moneyVisible ? policy : null,
     returnedAt: iso(job.returnedAt),
     inspectionNote: job.inspectionNote,
     closedByUserId: job.closedByUserId,
@@ -165,4 +214,18 @@ export const amountNeedsMoneyRight = () =>
   new ForbiddenException({
     statusCode: 403,
     message: "You can't set an authorized amount on a shop job.",
+  });
+
+export const jobNotAtShop = () =>
+  new UnprocessableEntityException({
+    statusCode: 422,
+    code: 'WRONG_JOB_STATE',
+    message: 'This shop job is no longer at the shop. Reload and try again.',
+  });
+
+export const noOpenJob = () =>
+  new UnprocessableEntityException({
+    statusCode: 422,
+    code: 'NO_OPEN_JOB',
+    message: 'This ticket has no shop job at the shop.',
   });

@@ -558,6 +558,15 @@ export class TicketOpenRefView {
   repairNumber!: string;
 }
 
+/** Spec 0038, 0004 AC-41: the approval settings, for the close dialog's preview (0003 AC-34). */
+export class ApprovalPolicyView {
+  @ApiProperty({ description: 'outsource.approvalThreshold, PHP' })
+  threshold!: number;
+
+  @ApiProperty({ description: 'outsource.overAuthorizedPercent' })
+  overAuthorizedPercent!: number;
+}
+
 /** Spec 0038: one outside shop job. Money fields are null without the money right (0038 AC-3). */
 export class OutsourcedJobView {
   @ApiProperty({ format: 'uuid' })
@@ -622,6 +631,13 @@ export class OutsourcedJobView {
 
   @ApiProperty({ type: Number, nullable: true })
   finalCost!: number | null;
+
+  @ApiProperty({
+    type: ApprovalPolicyView,
+    nullable: true,
+    description: 'With the money only (0003 AC-34)',
+  })
+  approvalPolicy!: ApprovalPolicyView | null;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   returnedAt!: string | null;
