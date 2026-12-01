@@ -1322,9 +1322,9 @@ export class RepairsService {
     rawReason: string | undefined,
     ability: AppAbility,
   ): Promise<{ reason: string }> {
-    // Asking VMMS to retire a truck answers to another system, so it takes the same key as the
-    // referral and expedite answers (the Admin's)
-    if (!ability.can('integration.respond', 'Permission')) {
+    // Spec 0029 (child 0005), AC-28: whoever verifies the repair (Chief Mechanic or Admin) may
+    // close it as beyond repair; the close move itself already takes the verify right
+    if (!ability.can('ticket.verify', 'Permission')) {
       throw new ForbiddenException(DENIED);
     }
     const reason = rawReason?.trim() ?? '';

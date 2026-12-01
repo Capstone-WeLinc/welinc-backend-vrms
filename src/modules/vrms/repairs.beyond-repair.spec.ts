@@ -18,6 +18,7 @@ const person = (role: string) => ({
   system: 'VRMS',
 });
 const admin = defaultAbility(person(UserRole.ADMIN));
+const chief = defaultAbility(person(UserRole.CHIEF_MECHANIC));
 const mechanic = defaultAbility(person(UserRole.MECHANIC));
 const ticket = { id: 't1', vehicleId: 'v1' };
 
@@ -56,9 +57,12 @@ function setup(opts: { vmmsVehicleId?: string | null; asked?: boolean } = {}) {
 }
 
 describe('RepairsService beyond repair close', () => {
-  it('takes integration.respond (the Admin), and answers the trimmed reason', async () => {
+  it('takes ticket.verify (Chief Mechanic or Admin), and answers the trimmed reason', async () => {
     const { check } = setup();
     await expect(check('  Chassis cracked  ', admin)).resolves.toEqual({
+      reason: 'Chassis cracked',
+    });
+    await expect(check('Chassis cracked', chief)).resolves.toEqual({
       reason: 'Chassis cracked',
     });
     await expect(check('Chassis cracked', mechanic)).rejects.toMatchObject({
