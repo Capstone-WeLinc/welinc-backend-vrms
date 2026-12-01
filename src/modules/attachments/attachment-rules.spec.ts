@@ -118,6 +118,23 @@ describe('canRemove (AC-17)', () => {
     createdAt: BEFORE_START,
   };
 
+  it('never removes a job order, not even with remove_any (spec 0038, 0002 AC-27)', () => {
+    const jobOrder = {
+      kind: 'JOB_ORDER' as const,
+      uploadedByUserId: 'me',
+      createdAt: BEFORE_START,
+    };
+    expect(
+      canRemove(
+        jobOrder,
+        rights({
+          removeAny: true,
+          add: { addFiles: true, addDocuments: true },
+        }),
+      ),
+    ).toBe(false);
+  });
+
   it('lets the uploader remove their own while they hold the add right', () => {
     expect(canRemove(photo, rights())).toBe(true);
     expect(

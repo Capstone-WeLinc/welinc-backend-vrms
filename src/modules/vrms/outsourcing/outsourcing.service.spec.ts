@@ -13,6 +13,12 @@ import { applyStatusMove } from '../apply-status-move';
 import { releaseMechanics } from '../release-mechanics';
 import type { RepairsService } from '../repairs.service';
 import { OutsourcingService } from './outsourcing.service';
+import type { AttachmentsService } from '../../attachments/attachments.service';
+import { vehicleOdometerFloor } from '../odometer';
+
+jest.mock('../odometer', () => ({
+  vehicleOdometerFloor: jest.fn(() => Promise.resolve(182_400)),
+}));
 
 jest.mock('../apply-status-move', () => ({ applyStatusMove: jest.fn() }));
 jest.mock('../../integrations/bms/set-due-at', () => ({ setDueAt: jest.fn() }));
@@ -43,6 +49,27 @@ const REASON = {
   name: 'Specialist work',
 };
 const UPDATED = new Date('2026-12-03T01:00:00.000Z');
+const STORED_JOB = {
+  id: 'j1',
+  sequence: 2,
+  sentAt: new Date('2026-12-03T01:30:00.000Z'),
+  expectedAt: new Date('2026-12-06T09:00:00.000Z'),
+  shopName: SHOP.name,
+  workRequested: 'Issue 1: Worn pads',
+  authorizedAmount: '20000.00',
+  sentByName: 'Ria Santos',
+  repairTicket: {
+    id: 't1',
+    repairNumber: 'REP-20261203-K7Q2',
+    vehicleId: 'v1',
+    garage: { name: 'Valenzuela Garage' },
+    vehicle: {
+      plateNumber: 'NAB 4321',
+      model: 'Isuzu Giga',
+      vehicleType: { name: 'Tractor head' },
+    },
+  },
+};
 
 const refusal = (call: Promise<unknown>): Promise<HttpException> =>
   call.then(
@@ -62,6 +89,8 @@ type Opts = {
   reason?: typeof REASON | null;
   createFails?: boolean;
   maxSequence?: number | null;
+  storageDown?: boolean;
+  storedJobOrder?: boolean;
 };
 
 function setup(opts: Opts = {}) {
@@ -99,6 +128,10 @@ function setup(opts: Opts = {}) {
       ),
       count: jest.fn(() => Promise.resolve(opts.openJobs ?? 0)),
       findMany: jest.fn(() => Promise.resolve([])),
+      findFirst: jest.fn(() =>
+        Promise.resolve({ id: 'j1', vmmsProviderId: SHOP.id }),
+      ),
+      findUniqueOrThrow: jest.fn(() => Promise.resolve(STORED_JOB)),
       create: jest.fn((args: { data: Record<string, unknown> }) => {
         calls.push('job created');
         if (opts.createFails) {
@@ -128,6 +161,20 @@ function setup(opts: Opts = {}) {
           endReason: null,
         });
       }),
+    },
+    attachment: {
+      findFirst: jest.fn(() =>
+        Promise.resolve(
+          opts.storedJobOrder
+            ? {
+                id: 'a0',
+                kind: 'JOB_ORDER',
+                fileName: 'x.pdf',
+                createdAt: new Date(),
+              }
+            : null,
+        ),
+      ),
     },
     $queryRaw: jest.fn(() => {
       calls.push('ticket lock');
@@ -174,13 +221,30 @@ function setup(opts: Opts = {}) {
   const repairs = {
     present: jest.fn(() => Promise.resolve({ id: 't1' })),
   } as unknown as RepairsService;
+  const stored: Record<string, unknown>[] = [];
+  const attachments = {
+    storeGeneratedFile: jest.fn((input: Record<string, unknown>) => {
+      calls.push('job order stored');
+      if (opts.storageDown) {
+        return Promise.reject(new Error('storage down'));
+      }
+      stored.push(input);
+      return Promise.resolve({
+        id: 'a1',
+        kind: 'JOB_ORDER',
+        fileName: input.fileName,
+        createdAt: new Date(),
+      });
+    }),
+  } as unknown as AttachmentsService;
   const service = new OutsourcingService(
     prisma,
     repairs,
     new OutsideShopsService(fleet.asClient()),
     notifications.asService(),
+    attachments,
   );
-  return { service, calls, created, notifications, db };
+  return { service, calls, created, notifications, db, stored };
 }
 
 const now = Date.now();
@@ -212,6 +276,7 @@ describe('OutsourcingService.send (0002 AC-16 to AC-19)', () => {
       'move',
       'job created',
       'due date',
+      'job order stored',
     ]);
     const [, ticket, move, , , , options] =
       jest.mocked(applyStatusMove).mock.calls[0];
@@ -424,5 +489,52 @@ describe('OutsourcingService.context (0002 AC-15)', () => {
     ).resolves.toMatchObject({
       stale: true,
     });
+  });
+});
+
+describe('the job order (0002 AC-24 to AC-27)', () => {
+  it('stores the PDF after the send commits, as JOB_ORDER_CREATED, named by the job order number', async () => {
+    const s = setup();
+    const result = await s.service.send(
+      't1',
+      body(),
+      admin,
+      defaultAbility(admin),
+    );
+    expect(s.calls.slice(-1)).toEqual(['job order stored']);
+    expect(s.stored[0]).toMatchObject({
+      ticketId: 't1',
+      kind: 'JOB_ORDER',
+      outsourcedJobId: 'j1',
+      fileName: 'REP-20261203-K7Q2-S2.pdf',
+      mimeType: 'application/pdf',
+      audit: { action: 'JOB_ORDER_CREATED' },
+    });
+    const pdf = s.stored[0].body as Buffer;
+    expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(vehicleOdometerFloor).toHaveBeenCalled();
+    expect(result.job.jobOrderId).toBe('a1');
+  });
+
+  it('keeps the send when storage fails, with no job order yet (AC-26)', async () => {
+    const s = setup({ storageDown: true });
+    const result = await s.service.send(
+      't1',
+      body(),
+      admin,
+      defaultAbility(admin),
+    );
+    expect(result.job).toMatchObject({ state: 'AT_SHOP', jobOrderId: null });
+  });
+
+  it('answers the stored file on Retry and never builds it again (AC-26, AC-27)', async () => {
+    const s = setup({ storedJobOrder: true });
+    const answer = await s.service.jobOrder('t1', admin, defaultAbility(admin));
+    expect(answer.attachment.id).toBe('a0');
+    expect(s.stored).toEqual([]);
+    const fresh = setup();
+    await expect(
+      fresh.service.jobOrder('t1', admin, defaultAbility(admin)),
+    ).resolves.toMatchObject({ attachment: { id: 'a1' } });
   });
 });

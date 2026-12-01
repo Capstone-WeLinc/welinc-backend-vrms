@@ -554,6 +554,15 @@ export class OutsourcedJobView {
   @ApiProperty({ example: 'REP-20261203-K7Q2-S1' })
   jobOrderNumber!: string;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'The stored job order PDF (an attachment); null while it is not ready, so the panel offers Retry (0002 AC-26)',
+  })
+  jobOrderId!: string | null;
+
   @ApiProperty()
   sequence!: number;
 

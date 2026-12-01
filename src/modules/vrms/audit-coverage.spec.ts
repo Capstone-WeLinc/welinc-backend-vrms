@@ -221,6 +221,13 @@ const COVERAGE: Entry[] = [
     writes: ['OUTSOURCE_SENT'],
     provedBy: 'vrms/outsourcing/outsourcing.service.spec.ts',
   },
+  {
+    // 0002 AC-24: the job order, through AttachmentsService.storeGeneratedFile
+    method: 'storeJobOrder',
+    file: 'vrms/outsourcing/outsourcing.service.ts',
+    writes: ['JOB_ORDER_CREATED'],
+    provedBy: 'vrms/outsourcing/outsourcing.service.spec.ts',
+  },
 ];
 
 /** Types nothing writes today: reserved for features 33 and 30, and spec 0003's backfill. */
@@ -236,7 +243,6 @@ const NOT_WRITTEN: AuditAction[] = [
   'OUTSOURCE_APPROVED',
   'OUTSOURCE_RETURNED',
   'OUTSOURCE_BROUGHT_BACK',
-  'JOB_ORDER_CREATED',
 ];
 
 const read = (file: string) => readFileSync(join(MODULES, file), 'utf8');

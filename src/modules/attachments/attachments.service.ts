@@ -19,8 +19,10 @@ import {
   attachmentMovedEvent,
   attachmentRemovedEvent,
   auditData,
+  type AuditEventData,
   lastReturnAt,
   REJECTION_SCAN_ROWS,
+  type RowActor,
   whoName,
 } from '../vrms/audit-events';
 import { workStarted } from '../vrms/apply-status-move';
@@ -246,6 +248,8 @@ export function canRemove(
   row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'>,
   rights: RemoveRights,
 ): boolean {
+  // Spec 0038 (0002 AC-27): a job order is what was handed over, so nobody removes it
+  if (row.kind === 'JOB_ORDER') return false;
   if (!rights.open) return false;
   if (rights.removeAny) return true;
   return ownsWithRight(row, rights) && !isProtectedBefore(row, rights);
@@ -303,6 +307,9 @@ export function cleanFileName(original: string, ext: string, forceExt = false) {
   }
   return name;
 }
+
+/** A server made file with no person behind it; never reached today (sends always have one). */
+const SYSTEM_UPLOADER_ID = '00000000-0000-0000-0000-000000000000';
 
 export function sha256Hex(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');
@@ -616,6 +623,85 @@ export class AttachmentsService {
         );
         if (row) return answer(row, true);
       }
+      throw error;
+    }
+  }
+
+  /**
+   * Spec 0038 (0002 AC-24, AC-26): a file the server made itself (the job order PDF), stored for a
+   * shop job with no multipart upload and no rebuild pipeline. Blob first, then the row and its
+   * audit row under the ticket row lock. Idempotent per job and kind: a stored file answers as is,
+   * and the blob just written is removed again. Not counted toward uploads.max_documents.
+   */
+  async storeGeneratedFile(input: {
+    ticketId: string;
+    kind: Extract<AttachmentKind, 'JOB_ORDER'>;
+    outsourcedJobId: string;
+    fileName: string;
+    mimeType: string;
+    body: Buffer;
+    actor: RowActor;
+    audit: AuditEventData;
+  }): Promise<Attachment> {
+    this.requireStore();
+    const stored = (db: Prisma.TransactionClient) =>
+      db.attachment.findFirst({
+        where: {
+          repairTicketId: input.ticketId,
+          outsourcedJobId: input.outsourcedJobId,
+          kind: input.kind,
+          deletedAt: null,
+        },
+      });
+    const existing = await stored(this.prisma);
+    if (existing) return existing;
+
+    const id = randomUUID();
+    const { storageKey } = attachmentKeys(input.ticketId, id, 'pdf', false);
+    await this.store.put({
+      key: storageKey,
+      body: input.body,
+      contentType: input.mimeType,
+      fileName: input.fileName,
+    });
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        await this.lockTicket(tx, input.ticketId);
+        const raced = await stored(tx);
+        if (raced) return { row: raced, duplicate: true };
+        const now = new Date();
+        const row = await tx.attachment.create({
+          data: {
+            id,
+            createdAt: now,
+            repairTicketId: input.ticketId,
+            kind: input.kind,
+            outsourcedJobId: input.outsourcedJobId,
+            storageKey,
+            thumbnailKey: null,
+            fileName: input.fileName,
+            mimeType: input.mimeType,
+            sizeBytes: input.body.length,
+            sha256: sha256Hex(input.body),
+            uploadedByUserId:
+              'sub' in input.actor ? input.actor.sub : SYSTEM_UPLOADER_ID,
+            uploadedByName:
+              'sub' in input.actor ? whoName(input.actor) : 'VRMS',
+          },
+        });
+        // In place of ATTACHMENT_ADDED: the caller's own row (JOB_ORDER_CREATED)
+        await tx.auditLog.create({
+          data: {
+            repairTicketId: input.ticketId,
+            ...auditData(input.actor, input.audit, now),
+          },
+        });
+        return { row, duplicate: false };
+      });
+      if (result.duplicate) await this.deleteBlobs([storageKey]);
+      return result.row;
+    } catch (error) {
+      await this.deleteBlobs([storageKey]);
       throw error;
     }
   }

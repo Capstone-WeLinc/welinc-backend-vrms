@@ -8089,6 +8089,98 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/outsource/job-order": {
+      "post": {
+        "operationId": "OutsourcingController_jobOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOrderResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`STORAGE_UNAVAILABLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "STORAGE_UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/seen": {
       "put": {
         "operationId": "RepairsController_markSeen",
@@ -11715,6 +11807,44 @@
           "issueId"
         ]
       },
+      "JobOrderAttachmentView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "example": "JOB_ORDER"
+          },
+          "fileName": {
+            "type": "string",
+            "example": "REP-20261203-K7Q2-S1.pdf"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "fileName",
+          "createdAt"
+        ]
+      },
+      "JobOrderResponse": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "$ref": "#/components/schemas/JobOrderAttachmentView"
+          }
+        },
+        "required": [
+          "attachment"
+        ]
+      },
       "LinkIssueKnowledgeDto": {
         "type": "object",
         "properties": {
@@ -11919,6 +12049,12 @@
             "type": "string",
             "example": "REP-20261203-K7Q2-S1"
           },
+          "jobOrderId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "The stored job order PDF (an attachment); null while it is not ready, so the panel offers Retry (0002 AC-26)"
+          },
           "sequence": {
             "type": "number"
           },
@@ -12040,6 +12176,7 @@
         "required": [
           "id",
           "jobOrderNumber",
+          "jobOrderId",
           "sequence",
           "state",
           "vmmsProviderId",

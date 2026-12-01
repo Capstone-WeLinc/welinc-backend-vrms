@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -18,6 +19,7 @@ import {
   ApiUserToken,
 } from '../../../openapi/decorators';
 import {
+  JobOrderResponse,
   OutsourceContextResponse,
   SendToShopDto,
   SendToShopResponse,
@@ -67,5 +69,20 @@ export class OutsourcingController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.outsourcing.send(id, dto, req.user, ability);
+  }
+
+  // 0002 AC-26: Retry when the job order wasn't stored at the send
+  @ApiOkResponse({ type: JobOrderResponse })
+  @ApiErrors(404, [null])
+  @ApiErrors(503, ['STORAGE_UNAVAILABLE'])
+  @RequirePermission('ticket.outsource')
+  @HttpCode(200)
+  @Post(':id/outsource/job-order')
+  jobOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.outsourcing.jobOrder(id, req.user, ability);
   }
 }

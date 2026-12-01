@@ -95,10 +95,13 @@ export function presentJob(
   job: OutsourcedJob,
   repairNumber: string,
   ability: AppAbility,
+  /** The stored job order PDF, or null while it isn't ready (0002 AC-26). */
+  jobOrderId: string | null = null,
 ) {
   const moneyVisible = canSeeJobMoney(ability, job);
   return {
     id: job.id,
+    jobOrderId,
     jobOrderNumber: jobOrderNumber(repairNumber, job.sequence),
     sequence: job.sequence,
     state: job.state,

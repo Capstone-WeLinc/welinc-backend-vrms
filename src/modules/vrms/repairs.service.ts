@@ -2007,6 +2007,16 @@ export class RepairsService {
     const openJob = outsourceJobs.find((j) =>
       OPEN_JOB_STATES.includes(j.state),
     );
+    const jobOrder = openJob
+      ? await this.prisma.attachment.findFirst({
+          where: {
+            outsourcedJobId: openJob.id,
+            kind: 'JOB_ORDER',
+            deletedAt: null,
+          },
+          select: { id: true },
+        })
+      : null;
     const hours = new Map(
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
     );
@@ -2029,7 +2039,12 @@ export class RepairsService {
       transferRequest: transferView(ticket, ability),
       canRequestTransfer: canRequestTransfer(ticket, ability),
       outsourceJob: openJob
-        ? presentJob(openJob, ticket.repairNumber, ability)
+        ? presentJob(
+            openJob,
+            ticket.repairNumber,
+            ability,
+            jobOrder?.id ?? null,
+          )
         : null,
       outsourceJobCount: outsourceJobs.length,
     };

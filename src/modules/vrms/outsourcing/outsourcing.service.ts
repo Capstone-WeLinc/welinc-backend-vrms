@@ -9,6 +9,7 @@ import {
   NotificationsService,
   personActor,
 } from '../../notifications/notifications.service';
+import { AttachmentsService } from '../../attachments/attachments.service';
 import { applyStatusMove } from '../apply-status-move';
 import {
   type Actor,
@@ -18,6 +19,7 @@ import {
 } from '../audit-events';
 import type { SendToShopDto } from '../dto/outsourcing.dto';
 import { OUTSOURCE_REASON_LIST } from '../lookups/lookup-lists';
+import { vehicleOdometerFloor } from '../odometer';
 import { releaseMechanics } from '../release-mechanics';
 import { RepairsService, ticketInclude } from '../repairs.service';
 import { assertFresh } from '../ticket-edits';
@@ -37,6 +39,7 @@ import {
   workRequestedDraft,
   wrongStatus,
 } from './outsource-rules';
+import { buildJobOrderPdf } from './job-order-pdf';
 
 type Db = Prisma.TransactionClient | PrismaService;
 
@@ -83,6 +86,7 @@ export class OutsourcingService {
     private readonly repairs: RepairsService,
     private readonly shops: OutsideShopsService,
     private readonly notifications: NotificationsService,
+    private readonly attachments: AttachmentsService,
   ) {}
 
   // ── Context (0002 AC-15) ────────────────────────────────────────────────────
@@ -237,10 +241,119 @@ export class OutsourcingService {
     this.logger.log(
       `Ticket ${ticket.repairNumber} sent to ${shop.name} (${jobOrderNumber(ticket.repairNumber, job.sequence)}) by ${user.email}`,
     );
+    // AC-24 and AC-26: the job order after the commit; a failure leaves the send standing
+    let jobOrderId: string | null = null;
+    try {
+      jobOrderId = (await this.storeJobOrder(job.id, user, shop)).id;
+    } catch (error) {
+      this.logger.warn(
+        `Job order for ${jobOrderNumber(ticket.repairNumber, job.sequence)} not stored: ${String(error)}`,
+      );
+    }
     return {
-      job: presentJob(job, ticket.repairNumber, ability),
+      job: presentJob(job, ticket.repairNumber, ability, jobOrderId),
       ticket: await this.presented(id, ability),
     };
+  }
+
+  // ── Job order (0002 AC-24 to AC-27) ─────────────────────────────────────────
+
+  /** AC-26: Retry. Idempotent: the stored file answers as it is, never rebuilt (AC-27). */
+  async jobOrder(id: string, user: Actor, ability: AppAbility) {
+    await this.readable(id, ability);
+    const job = await this.prisma.outsourcedJob.findFirst({
+      where: { repairTicketId: id, state: { in: OPEN_JOB_STATES } },
+      select: { id: true, vmmsProviderId: true },
+    });
+    if (!job) throw new NotFoundException('This ticket has no open shop job.');
+    // The contact lines come from VMMS when it answers; blank lines otherwise
+    const shop = await this.shops
+      .list()
+      .then((l) => l.shops.find((s) => s.id === job.vmmsProviderId) ?? null)
+      .catch(() => null);
+    const row = await this.storeJobOrder(job.id, user, shop);
+    return {
+      attachment: {
+        id: row.id,
+        kind: row.kind,
+        fileName: row.fileName,
+        createdAt: row.createdAt.toISOString(),
+      },
+    };
+  }
+
+  /** Builds the PDF from the job as sent and stores it once (AC-24, AC-25, AC-27). */
+  private async storeJobOrder(
+    jobId: string,
+    user: Actor,
+    shop: {
+      contactPerson?: string | null;
+      phone?: string | null;
+      address?: string | null;
+    } | null,
+  ) {
+    const job = await this.prisma.outsourcedJob.findUniqueOrThrow({
+      where: { id: jobId },
+      include: {
+        repairTicket: {
+          select: {
+            id: true,
+            repairNumber: true,
+            vehicleId: true,
+            garage: { select: { name: true } },
+            vehicle: {
+              select: {
+                plateNumber: true,
+                model: true,
+                vehicleType: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const ticket = job.repairTicket;
+    const number = jobOrderNumber(ticket.repairNumber, job.sequence);
+    const existing = await this.prisma.attachment.findFirst({
+      where: { outsourcedJobId: job.id, kind: 'JOB_ORDER', deletedAt: null },
+    });
+    if (existing) return existing;
+    const body = await buildJobOrderPdf({
+      number,
+      sentAt: job.sentAt,
+      garageName: ticket.garage.name,
+      shop: {
+        name: job.shopName,
+        contactPerson: shop?.contactPerson ?? null,
+        phone: shop?.phone ?? null,
+        address: shop?.address ?? null,
+      },
+      truck: {
+        plate: ticket.vehicle.plateNumber,
+        model: ticket.vehicle.model,
+        type: ticket.vehicle.vehicleType?.name ?? null,
+        odometerKm: await vehicleOdometerFloor(this.prisma, ticket.vehicleId),
+      },
+      repairNumber: ticket.repairNumber,
+      workRequested: job.workRequested,
+      expectedAt: job.expectedAt,
+      authorizedAmount:
+        job.authorizedAmount == null ? null : Number(job.authorizedAmount),
+      sentByName: job.sentByName,
+    });
+    return this.attachments.storeGeneratedFile({
+      ticketId: ticket.id,
+      kind: 'JOB_ORDER',
+      outsourcedJobId: job.id,
+      fileName: `${number}.pdf`,
+      mimeType: 'application/pdf',
+      body,
+      actor: user,
+      audit: outsourceEvent('JOB_ORDER_CREATED', null, [
+        ['jobOrder', number],
+        ['outsourcedJobId', job.id],
+      ]),
+    });
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────

@@ -210,6 +210,7 @@ const DETAIL = {
   outsourceJob: {
     id: ID,
     jobOrderNumber: 'REP-20261116-A1B2-S1',
+    jobOrderId: ID,
     sequence: 1,
     state: 'AT_SHOP',
     vmmsProviderId: ID,

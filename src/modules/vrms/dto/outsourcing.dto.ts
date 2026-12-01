@@ -137,3 +137,23 @@ export class SendToShopResponse {
   @ApiProperty({ type: TicketDetailResponse })
   ticket!: TicketDetailResponse;
 }
+
+export class JobOrderAttachmentView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'JOB_ORDER' })
+  kind!: string;
+
+  @ApiProperty({ example: 'REP-20261203-K7Q2-S1.pdf' })
+  fileName!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  createdAt!: string;
+}
+
+/** POST /vrms/repairs/:id/outsource/job-order (0002 AC-26). */
+export class JobOrderResponse {
+  @ApiProperty({ type: JobOrderAttachmentView })
+  attachment!: JobOrderAttachmentView;
+}
