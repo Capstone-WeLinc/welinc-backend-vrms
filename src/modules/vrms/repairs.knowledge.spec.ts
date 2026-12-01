@@ -127,6 +127,11 @@ function setupLink(
   } = {},
 ) {
   const tx = {
+    // Spec 0029 (child 0005): no retirement waits
+    retirementRequest: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     repairTicket: {
       updateMany: jest
         .fn()
@@ -144,6 +149,11 @@ function setupLink(
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
   const prisma = {
+    // Spec 0029 (child 0005): no retirement waits
+    retirementRequest: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     repairTicket: {
       findUnique: jest.fn().mockResolvedValue({
         id: TICKET,
@@ -344,6 +354,11 @@ describe('RepairsService.create with a common issue', () => {
 
   function setupCreate(entryRows: unknown[] = [entry]) {
     const prisma = {
+      // Spec 0029 (child 0005): no retirement waits
+      retirementRequest: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
       vehicle: {
         findFirst: jest
           .fn()

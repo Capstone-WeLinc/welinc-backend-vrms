@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -51,13 +52,42 @@ export class RepairReferralDto {
   @IsString()
   vehiclePlate!: string;
 
-  @ApiProperty({ format: 'uuid' })
-  @IsUUID()
-  maintenanceScheduleId!: string;
+  @ApiProperty({
+    enum: ['INSPECTION', 'FUEL_ANOMALY'],
+    required: false,
+    description:
+      'Where the referral came from; INSPECTION when left out (spec 0029 child 0005, AC-30)',
+  })
+  @IsOptional()
+  @IsIn(['INSPECTION', 'FUEL_ANOMALY'])
+  source?: 'INSPECTION' | 'FUEL_ANOMALY';
 
-  @ApiProperty({ description: 'Cut to 40 characters' })
+  @ApiProperty({
+    format: 'uuid',
+    required: false,
+    description: 'Required with INSPECTION, left out with FUEL_ANOMALY',
+  })
+  @IsOptional()
+  @IsUUID()
+  maintenanceScheduleId?: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Cut to 40 characters. Required with INSPECTION, optional with FUEL_ANOMALY',
+  })
+  @IsOptional()
   @IsString()
-  workOrderNumber!: string;
+  workOrderNumber?: string;
+
+  @ApiProperty({
+    format: 'uuid',
+    required: false,
+    description: "VMMS's fuel transaction; required with FUEL_ANOMALY only",
+  })
+  @IsOptional()
+  @IsUUID()
+  fuelTransactionId?: string;
 
   @ApiProperty({ minimum: 0 })
   @IsInt()

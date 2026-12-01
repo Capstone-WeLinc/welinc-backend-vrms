@@ -38,6 +38,7 @@ import {
 } from './ticket-transitions';
 import { reopenGuard, sameStatus, statusChanged } from './status-override';
 import { findOpenTicket, openTicketExists } from './open-ticket';
+import { generateRepairNumber, isRepairNumberCollision } from './repair-number';
 import { StatusOverrideDto } from './dto/status-override.dto';
 import { RoleCode } from '../../auth/roles';
 import {
@@ -80,8 +81,16 @@ import {
   OPEN_STATUSES,
 } from './ticket-statuses';
 import { readableTickets } from './ticket-access';
+import type { RepeatRule } from '../integrations/repeat-repairs';
+import { assertNoRetirementWaiting } from '../integrations/retirement-requests';
+import { referralLabel } from '../integrations/referrals/referral-intake';
 import { isInRoster, readView, viewWhere } from './repair-views';
-import { odometerProblem, vehicleOdometerFloor } from './odometer';
+import {
+  belowVmmsProblem,
+  closingOdometerProblem,
+  odometerProblem,
+  vehicleOdometerFloor,
+} from './odometer';
 import {
   activeDriver,
   corporationName,
@@ -284,26 +293,6 @@ const ownerInclude = {
 type OwnedTicket = Prisma.RepairTicketGetPayload<{
   include: { assignments: typeof ownerInclude };
 }>;
-
-/** A unique violation on the repair number column (Prisma P2002), however the driver words it. */
-function isRepairNumberCollision(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  return (
-    error.code === 'P2002' &&
-    /repair_?number/i.test(JSON.stringify(error.meta ?? {}))
-  );
-}
-
-function generateRepairNumber(): string {
-  const now = new Date();
-  const date = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('');
-  const suffix = Math.random().toString(36).slice(-4).toUpperCase();
-  return `REP-${date}-${suffix}`;
-}
 
 // ── Service ───────────────────────────────────────────────────────────────────
 
@@ -579,13 +568,23 @@ export class RepairsService {
         `This truck already has an open repair, ${open.repairNumber}. Add the new issues there.`,
       );
     }
+    // Spec 0029 (child 0005), AC-28: no new ticket (or referral ticket) while VMMS decides
+    // whether to retire the truck. Under the truck's lock, like the open ticket check
+    await assertNoRetirementWaiting(tx, { vehicleId: input.vehicleId });
 
     // Spec 0029, AC-5: the fresh VMMS read is applied under the truck's lock, before the
     // odometer floor reads it. A truck under maintenance no longer blocks a ticket
     if (input.fresh) await applyFleetVehicle(tx, input.fresh, new Date());
+    // Child 0005, AC-31: never below VMMS's reading (the copy just refreshed, or the last one)
+    const truck = await tx.vehicle.findUniqueOrThrow({
+      where: { id: input.vehicleId },
+      select: { odometer: true },
+    });
+    const belowVmms = belowVmmsProblem(dto.odometerReading, truck.odometer);
 
     // Spec 0016, AC-7: the reading may not drop below the truck's last one, and a big jump
-    // must be confirmed
+    // must be confirmed. Below the last answers first (it names the reading), then below VMMS,
+    // then the jump question
     const floor = await vehicleOdometerFloor(tx, input.vehicleId);
     const problem = odometerProblem(
       dto.odometerReading,
@@ -593,6 +592,8 @@ export class RepairsService {
       this.settings.get('tickets.odometer_jump_warn_km'),
       dto.confirmOdometerJump === true,
     );
+    if (dto.odometerReading < floor && problem) throw problem;
+    if (belowVmms) throw belowVmms;
     if (problem) throw problem;
 
     // Spec 0029, AC-8: decided under its lock, so two Admins can't both open a ticket from it
@@ -760,7 +761,7 @@ export class RepairsService {
       });
     }
     if (referral.status !== 'WAITING') throw referralAlreadyDecided();
-    return { id: referral.id, workOrderNumber: referral.workOrderNumber };
+    return { id: referral.id, workOrderNumber: referralLabel(referral) };
   }
 
   private async lockWaitingReferral(
@@ -1160,6 +1161,16 @@ export class RepairsService {
         message: 'Add the costs before closing this ticket.',
       });
     }
+    // Spec 0029 (child 0005), AC-31: the closing reading is at least the opening one
+    const closing =
+      move.to === RepairStatus.CLOSED ? dto.closingOdometer : undefined;
+    const closingProblem = closingOdometerProblem(closing, ticket.odometer);
+    if (closingProblem) throw closingProblem;
+    // Child 0005, AC-28: a close as beyond repair, with its reason, on a truck VMMS knows
+    const beyondRepair =
+      move.to === RepairStatus.CLOSED && dto.closeOutcome === 'BEYOND_REPAIR'
+        ? await this.beyondRepairCheck(ticket, dto.beyondRepairReason)
+        : null;
     // Spec 0007, AC-31 kept exactly (AC-11): "What fixed it" for every issue, while the
     // knowledge base is on (spec 0012, AC-15)
     const resolutions =
@@ -1175,6 +1186,7 @@ export class RepairsService {
       ...(move.to === RepairStatus.CANCELLED && { cancellationReason: reason }),
       // Send back's comment lives only in its audit row (AC-8); other moves keep the latest remark
       ...(remarks && !move.needs?.includes('remarks') && { remarks }),
+      ...(closing !== undefined && { closingOdometer: closing }),
     };
     const issues = resolutions
       ? ticket.issues.map((issue) => ({
@@ -1196,7 +1208,17 @@ export class RepairsService {
         move.to === RepairStatus.CANCELLED ? reason : remarks,
         now,
         // Spec 0018, AC-7: the photo rules run last, under the row lock the move takes
-        { data, issues, photoRules: this.photoSwitches() },
+        {
+          data,
+          issues,
+          photoRules: this.photoSwitches(),
+          repeatRule: this.repeatRule(),
+          // The retirement row sorts 1 ms after the move's own
+          ...(beyondRepair && {
+            beyondRepair,
+            activityAt: new Date(now.getTime() + 1),
+          }),
+        },
       );
       // Spec 0031: the move's notification, queued by applyStatusMove
       await this.notifications.notify(tx, personActor(user));
@@ -1248,6 +1270,10 @@ export class RepairsService {
       // Spec 0033, AC-12: a reopen keeps the truck to one open ticket. It locks the truck before
       // applyStatusMove locks the ticket, create's order, so the two can't both pass
       await reopenGuard(tx, ticket, dto.status);
+      // Spec 0029 (child 0005), AC-28: a ticket waiting on VMMS's retirement decision can't reopen
+      if (isFinished(from) && !isFinished(dto.status)) {
+        await assertNoRetirementWaiting(tx, { repairTicketId: ticket.id });
+      }
       await applyStatusMove(
         tx,
         ticket,
@@ -1255,7 +1281,7 @@ export class RepairsService {
         user,
         reason,
         now,
-        { override: { reason } },
+        { override: { reason }, repeatRule: this.repeatRule() },
       );
       // Spec 0033, AC-7: the override's notices, queued by applyStatusMove
       await this.notifications.notify(tx, personActor(user));
@@ -1270,6 +1296,55 @@ export class RepairsService {
     );
 
     return this.present(updated, ability);
+  }
+
+  /**
+   * Spec 0029 (child 0005), AC-28: the reason (5 to 500), a truck linked to VMMS, and no earlier
+   * retirement request on this ticket (one per ticket; a reopened one closes as repaired).
+   */
+  private async beyondRepairCheck(
+    ticket: { id: string; vehicleId: string },
+    rawReason: string | undefined,
+  ): Promise<{ reason: string }> {
+    const reason = rawReason?.trim() ?? '';
+    if (reason.length < 5 || reason.length > 500) {
+      throw new BadRequestException(
+        'Say why the truck is beyond repair, in 5 to 500 characters.',
+      );
+    }
+    const [truck, asked] = await Promise.all([
+      this.prisma.vehicle.findUniqueOrThrow({
+        where: { id: ticket.vehicleId },
+        select: { vmmsVehicleId: true },
+      }),
+      this.prisma.retirementRequest.findUnique({
+        where: { repairTicketId: ticket.id },
+        select: { status: true },
+      }),
+    ]);
+    if (!truck.vmmsVehicleId) {
+      throw new UnprocessableEntityException({
+        statusCode: 422,
+        code: 'TRUCK_NOT_IN_VMMS',
+        message: "VMMS doesn't know this truck, so it can't retire it.",
+      });
+    }
+    if (asked) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'RETIREMENT_ALREADY_ASKED',
+        message: 'VMMS was already asked to retire the truck for this ticket.',
+      });
+    }
+    return { reason };
+  }
+
+  /** Spec 0029 (child 0005), AC-29: the repeat repair settings, read at each close. */
+  private repeatRule(): RepeatRule {
+    return {
+      count: this.settings.get('repairs.repeatCount'),
+      windowDays: this.settings.get('repairs.repeatWindowDays'),
+    };
   }
 
   /** Cost fields sent with a status body; ignored without ticket.costs.edit (spec 0011, AC-11). */
@@ -2020,6 +2095,10 @@ export class RepairsService {
       driverId: ticket.driverId,
       garageLocation: ticket.garage.name,
       odometerReading: ticket.odometer,
+      // Spec 0029 (child 0005), AC-28, AC-29 and AC-31
+      closingOdometer: ticket.closingOdometer,
+      closeOutcome: ticket.closeOutcome,
+      isRepeatRepair: ticket.isRepeatRepair,
       priority: ticket.priority,
       dueAt: ticket.dueAt?.toISOString() ?? null,
       dueAtSource: ticket.dueAtSource,

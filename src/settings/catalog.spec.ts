@@ -43,6 +43,8 @@ describe('SETTINGS_CATALOG', () => {
       'integration.retryWindowHours',
       'integration.deliveryRetentionDays',
       'fleet.reconcileMinutes',
+      'repairs.repeatCount',
+      'repairs.repeatWindowDays',
       'notifications.email.ticket_assigned',
       'notifications.email.ticket_unassigned',
       'notifications.email.transfer_requested',

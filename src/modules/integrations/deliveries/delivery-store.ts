@@ -37,7 +37,7 @@ export class DeliveryStore {
    * Claims up to 50 due rows in one transaction. For rows with a ticket, only the head of each
    * (target, ticket) line is eligible: the oldest row still `PENDING` or `FAILED`, so a failed
    * row blocks its line until it is retried or dismissed (AC-21). Rows with no ticket are claimed
-   * when due. Each claimed row is leased for 60 s and its attempt is counted now, with
+   * when due. A row with `waitsForId` also waits until that row is sent or dismissed (child 0005). Each claimed row is leased for 60 s and its attempt is counted now, with
    * `lease_expired` as its error until the send's answer overwrites it, so a worker that dies
    * mid send leaves a counted attempt and the row comes back after the lease.
    */
@@ -60,6 +60,11 @@ export class DeliveryStore {
         WHERE d.status = 'PENDING'
           AND d.next_attempt_at <= ${now}
           AND (d.repair_ticket_id IS NULL OR d.id IN (SELECT id FROM heads))
+          -- Child 0005, AC-28: a row that waits for another goes once that one is sent or dismissed
+          AND (d.waits_for_id IS NULL OR EXISTS (
+            SELECT 1 FROM deliveries w
+            WHERE w.id = d.waits_for_id AND w.status IN ('SENT', 'DISMISSED')
+          ))
         ORDER BY d.seq
         LIMIT ${CLAIM_LIMIT}
         FOR UPDATE OF d SKIP LOCKED

@@ -3,10 +3,12 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsISO8601,
   IsOptional,
   IsString,
   IsNumber,
+  IsInt,
   IsUUID,
   Max,
   MaxLength,
@@ -67,6 +69,25 @@ export class UpdateRepairStatusDto {
   // Required, so every move runs the stale check (spec 0014, AC-12)
   @IsISO8601()
   lastUpdatedAt: string;
+
+  // Spec 0029 (child 0005), AC-31: the closing odometer, only read on the close (at least the
+  // opening reading). VMMS gets it on COMPLETED
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(9_999_999)
+  closingOdometer?: number;
+
+  // Spec 0029 (child 0005), AC-28: a close as beyond repair asks VMMS to retire the truck
+  @IsOptional()
+  @IsIn(['REPAIRED', 'BEYOND_REPAIR'])
+  closeOutcome?: 'REPAIRED' | 'BEYOND_REPAIR';
+
+  // Required (5 to 500) with BEYOND_REPAIR; the service checks it
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  beyondRepairReason?: string;
 
   // Only read on In progress to For verification (spec 0007, AC-31)
   @IsOptional()

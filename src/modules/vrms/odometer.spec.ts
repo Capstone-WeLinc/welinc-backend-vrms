@@ -1,7 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import { RepairStatus } from '@prisma/client';
 import {
+  belowVmmsProblem,
+  closingOdometerProblem,
   correctedOdometerProblem,
+  serviceOdometer,
   odometerProblem,
   ticketOdometerBounds,
   vehicleOdometerFloor,
@@ -176,5 +179,32 @@ describe('correctedOdometerProblem', () => {
     expect((jump?.getResponse() as { code: string }).code).toBe(
       'ODOMETER_JUMP_UNCONFIRMED',
     );
+  });
+});
+
+// Spec 0029 (child 0005), AC-31: VMMS's reading is the floor, the close reads at least the open
+describe('slice 2 odometer rules', () => {
+  it('refuses a reading below VMMS with 422 ODOMETER_BELOW_VMMS', () => {
+    expect(belowVmmsProblem(120000, 120000)).toBeNull();
+    const problem = belowVmmsProblem(119999, 120000);
+    expect(problem?.getStatus()).toBe(422);
+    expect(problem?.getResponse()).toMatchObject({
+      code: 'ODOMETER_BELOW_VMMS',
+      last: 120000,
+    });
+  });
+
+  it('refuses a closing reading below the opening one, and allows none', () => {
+    expect(closingOdometerProblem(undefined, 5000)).toBeNull();
+    expect(closingOdometerProblem(5000, 5000)).toBeNull();
+    expect(closingOdometerProblem(4999, 5000)?.getResponse()).toMatchObject({
+      code: 'CLOSING_ODOMETER_BELOW_OPENING',
+    });
+  });
+
+  it('sends 1 or more only', () => {
+    expect(serviceOdometer(0)).toBeUndefined();
+    expect(serviceOdometer(null)).toBeUndefined();
+    expect(serviceOdometer(1)).toBe(1);
   });
 });

@@ -63,6 +63,34 @@ enum DeliveryKind {
   REPAIR_UPDATE
   EXPEDITE_ANSWER
   NOTIFICATION_EMAIL
+  RETIREMENT_REQUEST // spec 0029 child 0005, flow 4
+  REPEAT_REPAIR // flow 5
+  REGISTER_REQUEST // the register request
+}
+
+// Spec 0029 (child 0005): where a VMMS referral came from (flow 6).
+enum ReferralSource {
+  INSPECTION
+  FUEL_ANOMALY
+}
+
+// Spec 0029 (child 0005), AC-28: how a closed ticket ended.
+enum CloseOutcome {
+  REPAIRED
+  BEYOND_REPAIR
+}
+
+// Spec 0029 (child 0005), AC-28: a retirement request leaves WAITING exactly once.
+enum RetirementStatus {
+  WAITING
+  APPROVED
+  DECLINED
+}
+
+// Spec 0029 (child 0005), AC-32: a register request turns READY when the truck arrives.
+enum RegisterRequestStatus {
+  WAITING
+  READY
 }
 
 // Spec 0029 (child 0003): a BMS expedite request leaves WAITING exactly once.
@@ -130,28 +158,31 @@ enum SuggestionStatus {
 // ==========================================
 
 model Vehicle {
-  id                String          @id @default(uuid()) @db.Uuid
-  plateNumber       String          @unique @map("plate_number") @db.VarChar(20)
-  model             String          @db.VarChar(100)
-  capacity          Int             @default(0) @map("capacity")
-  status            VehicleStatus   @default(AVAILABLE)
-  odometer          Int             @default(0)
-  isActive          Boolean         @default(true) @map("is_active")
-  deletedAt         DateTime?       @map("deleted_at") @db.Timestamptz(6)
-  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
-  vehicleTypeId     String?         @map("vehicle_type_id") @db.Uuid // spec 0016: a value of the vehicle_type lookup list
-  vehicleType       LookupValue?    @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  id                 String              @id @default(uuid()) @db.Uuid
+  plateNumber        String              @unique @map("plate_number") @db.VarChar(20)
+  model              String              @db.VarChar(100)
+  capacity           Int                 @default(0) @map("capacity")
+  status             VehicleStatus       @default(AVAILABLE)
+  odometer           Int                 @default(0)
+  isActive           Boolean             @default(true) @map("is_active")
+  deletedAt          DateTime?           @map("deleted_at") @db.Timestamptz(6)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vehicleTypeId      String?             @map("vehicle_type_id") @db.Uuid // spec 0016: a value of the vehicle_type lookup list
+  vehicleType        LookupValue?        @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
   // Spec 0029 (child 0001): a copy of the VMMS truck. Null only until `fleet:link` runs.
-  vmmsVehicleId     String?         @unique @map("vmms_vehicle_id") @db.Uuid
-  make              String?         @db.VarChar(100)
-  truckSizeCategory String?         @map("truck_size_category") @db.VarChar(50)
-  garageId          String?         @map("garage_id") @db.Uuid
-  syncedAt          DateTime?       @map("synced_at") @db.Timestamptz(6)
-  garage            Garage?         @relation(fields: [garageId], references: [id], onDelete: SetNull)
-  repairTickets     RepairTicket[]
-  changes           VehicleChange[]
-  referrals         Referral[]
+  vmmsVehicleId      String?             @unique @map("vmms_vehicle_id") @db.Uuid
+  make               String?             @db.VarChar(100)
+  truckSizeCategory  String?             @map("truck_size_category") @db.VarChar(50)
+  garageId           String?             @map("garage_id") @db.Uuid
+  syncedAt           DateTime?           @map("synced_at") @db.Timestamptz(6)
+  garage             Garage?             @relation(fields: [garageId], references: [id], onDelete: SetNull)
+  repairTickets      RepairTicket[]
+  changes            VehicleChange[]
+  referrals          Referral[]
+  retirementRequests RetirementRequest[]
+  repeatAlerts       RepeatAlert[]
+  registerRequests   RegisterRequest[]
 
   @@index([deletedAt])
   @@index([garageId])
@@ -159,17 +190,18 @@ model Vehicle {
 }
 
 model Garage {
-  id            String         @id @default(uuid()) @db.Uuid
-  name          String         @unique @db.VarChar(50) // Sta. Rosa, Marikina, Pulilan
-  isActive      Boolean        @default(true) @map("is_active")
-  deletedAt     DateTime?      @map("deleted_at") @db.Timestamptz(6)
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id               String            @id @default(uuid()) @db.Uuid
+  name             String            @unique @db.VarChar(50) // Sta. Rosa, Marikina, Pulilan
+  isActive         Boolean           @default(true) @map("is_active")
+  deletedAt        DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   // Spec 0029 (child 0001): a copy of the VMMS garage. Null only until `fleet:link` runs.
-  vmmsGarageId  String?        @unique @map("vmms_garage_id") @db.Uuid
-  syncedAt      DateTime?      @map("synced_at") @db.Timestamptz(6)
-  repairTickets RepairTicket[]
-  vehicles      Vehicle[]
+  vmmsGarageId     String?           @unique @map("vmms_garage_id") @db.Uuid
+  syncedAt         DateTime?         @map("synced_at") @db.Timestamptz(6)
+  repairTickets    RepairTicket[]
+  vehicles         Vehicle[]
+  registerRequests RegisterRequest[]
 
   @@index([deletedAt])
   @@map("garages")
@@ -280,22 +312,31 @@ model RepairTicket {
   // Spec 0031, AC-4: the dueAt value each timed alert was sent for, claimed with one atomic update
   dueSoonAlertedFor  DateTime?          @map("due_soon_alerted_for") @db.Timestamptz(6)
   overdueAlertedFor  DateTime?          @map("overdue_alerted_for") @db.Timestamptz(6)
+  // Spec 0029 (child 0005): how the close ended (AC-28), the reading at verify (AC-31), the ticket
+  // a declined retirement reopened from (AC-28), and the repeat repair mark set at close (AC-29)
+  closeOutcome       CloseOutcome       @default(REPAIRED) @map("close_outcome")
+  closingOdometer    Int?               @map("closing_odometer")
+  previousTicketId   String?            @map("previous_ticket_id") @db.Uuid
+  isRepeatRepair     Boolean            @default(false) @map("is_repeat_repair")
 
-  vehicle          Vehicle            @relation(fields: [vehicleId], references: [id])
-  driver           Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  garage           Garage             @relation(fields: [garageId], references: [id])
-  issues           RepairIssue[]
-  assignments      TicketAssignment[]
-  repairParts      RepairPart[]
-  auditLogs        AuditLog[]
-  aiDiagnoses      AiDiagnosis[]
-  attachments      Attachment[]
-  vehicleChanges   VehicleChange[]
-  referrals        Referral[]
-  deliveries       Delivery[]
-  expediteRequests ExpediteRequest[]
-  notifications    Notification[]
-  transferRequests TransferRequest[]
+  vehicle           Vehicle            @relation(fields: [vehicleId], references: [id])
+  driver            Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  garage            Garage             @relation(fields: [garageId], references: [id])
+  issues            RepairIssue[]
+  assignments       TicketAssignment[]
+  repairParts       RepairPart[]
+  auditLogs         AuditLog[]
+  aiDiagnoses       AiDiagnosis[]
+  attachments       Attachment[]
+  vehicleChanges    VehicleChange[]
+  referrals         Referral[]
+  deliveries        Delivery[]
+  expediteRequests  ExpediteRequest[]
+  notifications     Notification[]
+  transferRequests  TransferRequest[]
+  previousTicket    RepairTicket?      @relation("FollowUpTicket", fields: [previousTicketId], references: [id], onDelete: SetNull)
+  followUpTickets   RepairTicket[]     @relation("FollowUpTicket")
+  retirementRequest RetirementRequest?
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])
@@ -496,9 +537,10 @@ model IssueCategory {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  entries KnowledgeEntry[]
-  issues  RepairIssue[]
-  changes KnowledgeEntryChange[]
+  entries      KnowledgeEntry[]
+  issues       RepairIssue[]
+  changes      KnowledgeEntryChange[]
+  repeatAlerts RepeatAlert[]
 
   @@map("issue_categories")
 }
@@ -824,8 +866,12 @@ model Referral {
   vehicleId             String         @map("vehicle_id") @db.Uuid
   vmmsVehicleId         String         @map("vmms_vehicle_id") @db.Uuid
   vehiclePlate          String         @map("vehicle_plate") @db.VarChar(20)
-  maintenanceScheduleId String         @map("maintenance_schedule_id") @db.Uuid
-  workOrderNumber       String         @map("work_order_number") @db.VarChar(40)
+  // Spec 0029 (child 0005), AC-30: an inspection has a schedule and work order, a fuel anomaly
+  // has a fuel transaction instead
+  source                ReferralSource @default(INSPECTION)
+  fuelTransactionId     String?        @map("fuel_transaction_id") @db.Uuid
+  maintenanceScheduleId String?        @map("maintenance_schedule_id") @db.Uuid
+  workOrderNumber       String?        @map("work_order_number") @db.VarChar(40)
   odometerReading       Int            @map("odometer_reading")
   findings              Json // { checklistItemId, label, note }[]
   chiefMechanicRemarks  String?        @map("chief_mechanic_remarks") @db.Text
@@ -877,33 +923,108 @@ model ExpediteRequest {
 // The outbox (child 0004). Written only by enqueueDelivery, in the transaction of the change it
 // reports; sent by DeliveryWorker. The id is the eventId sent.
 model Delivery {
-  id                String         @id @db.Uuid
-  seq               BigInt         @unique @default(autoincrement()) // stable send order, even for two rows from one save
-  target            DeliveryTarget
-  kind              DeliveryKind
-  payload           Json
-  status            DeliveryStatus @default(PENDING)
-  attempts          Int            @default(0)
-  firstAttemptAt    DateTime?      @map("first_attempt_at") @db.Timestamptz(6)
-  nextAttemptAt     DateTime       @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
-  lastAttemptAt     DateTime?      @map("last_attempt_at") @db.Timestamptz(6)
-  lastStatusCode    Int?           @map("last_status_code")
-  lastError         String?        @map("last_error") @db.VarChar(500)
-  sentAt            DateTime?      @map("sent_at") @db.Timestamptz(6)
-  manualRetryCount  Int            @default(0) @map("manual_retry_count")
-  dismissReason     String?        @map("dismiss_reason") @db.Text
-  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  repairTicketId    String?        @map("repair_ticket_id") @db.Uuid
-  referralId        String?        @map("referral_id") @db.Uuid
-  expediteRequestId String?        @map("expedite_request_id") @db.Uuid
+  id                  String         @id @db.Uuid
+  seq                 BigInt         @unique @default(autoincrement()) // stable send order, even for two rows from one save
+  target              DeliveryTarget
+  kind                DeliveryKind
+  payload             Json
+  status              DeliveryStatus @default(PENDING)
+  attempts            Int            @default(0)
+  firstAttemptAt      DateTime?      @map("first_attempt_at") @db.Timestamptz(6)
+  nextAttemptAt       DateTime       @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastAttemptAt       DateTime?      @map("last_attempt_at") @db.Timestamptz(6)
+  lastStatusCode      Int?           @map("last_status_code")
+  lastError           String?        @map("last_error") @db.VarChar(500)
+  sentAt              DateTime?      @map("sent_at") @db.Timestamptz(6)
+  manualRetryCount    Int            @default(0) @map("manual_retry_count")
+  dismissReason       String?        @map("dismiss_reason") @db.Text
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  repairTicketId      String?        @map("repair_ticket_id") @db.Uuid
+  referralId          String?        @map("referral_id") @db.Uuid
+  expediteRequestId   String?        @map("expedite_request_id") @db.Uuid
+  retirementRequestId String?        @map("retirement_request_id") @db.Uuid
+  registerRequestId   String?        @map("register_request_id") @db.Uuid
+  // Spec 0029 (child 0005), AC-28: claimed only once this row is sent or dismissed, for an order
+  // across two tickets (a declined retirement's new OPENED before the old ticket's COMPLETED)
+  waitsForId          String?        @map("waits_for_id") @db.Uuid
 
-  repairTicket    RepairTicket?    @relation(fields: [repairTicketId], references: [id], onDelete: SetNull)
-  referral        Referral?        @relation(fields: [referralId], references: [id], onDelete: SetNull)
-  expediteRequest ExpediteRequest? @relation(fields: [expediteRequestId], references: [id], onDelete: SetNull)
+  repairTicket      RepairTicket?      @relation(fields: [repairTicketId], references: [id], onDelete: SetNull)
+  referral          Referral?          @relation(fields: [referralId], references: [id], onDelete: SetNull)
+  expediteRequest   ExpediteRequest?   @relation(fields: [expediteRequestId], references: [id], onDelete: SetNull)
+  retirementRequest RetirementRequest? @relation(fields: [retirementRequestId], references: [id], onDelete: SetNull)
+  registerRequest   RegisterRequest?   @relation(fields: [registerRequestId], references: [id], onDelete: SetNull)
+  waitsFor          Delivery?          @relation("DeliveryWaits", fields: [waitsForId], references: [id], onDelete: SetNull)
+  waiters           Delivery[]         @relation("DeliveryWaits")
 
   @@index([status, nextAttemptAt])
   @@index([target, repairTicketId, createdAt])
+  @@index([waitsForId])
   @@map("deliveries")
+}
+
+// Spec 0029 (child 0005), AC-28: a ticket closed as beyond repair asks VMMS to retire the truck.
+// The id is the requestId sent; one per ticket. VMMS's decision comes back by its eventId.
+model RetirementRequest {
+  id                  String           @id @db.Uuid
+  repairTicketId      String           @unique @map("repair_ticket_id") @db.Uuid
+  vehicleId           String           @map("vehicle_id") @db.Uuid
+  reason              String           @db.Text
+  status              RetirementStatus @default(WAITING)
+  requestedByUserId   String?          @map("requested_by_user_id") @db.Uuid // welinc-auth User.id, no FK
+  requestedByName     String?          @map("requested_by_name") @db.VarChar(100)
+  decisionReason      String?          @map("decision_reason") @db.Text
+  decidedAt           DateTime?        @map("decided_at") @db.Timestamptz(6)
+  decisionEventId     String?          @unique @map("decision_event_id") @db.Uuid
+  receivedPayloadHash String?          @map("received_payload_hash") @db.Char(64)
+  createdAt           DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  repairTicket RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Restrict)
+  vehicle      Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  deliveries   Delivery[]
+
+  @@index([vehicleId, status])
+  @@map("retirement_requests")
+}
+
+// Spec 0029 (child 0005), AC-29: one repeat repair alert sent to VMMS for a truck and an issue
+// category. At most one per category within the window, checked at close.
+model RepeatAlert {
+  id              String   @id @default(uuid()) @db.Uuid
+  vehicleId       String   @map("vehicle_id") @db.Uuid
+  categoryId      String   @map("category_id") @db.Uuid
+  repairTicketIds String[] @map("repair_ticket_ids") @db.Uuid
+  windowStart     DateTime @map("window_start") @db.Timestamptz(6)
+  sentAt          DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  vehicle  Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  category IssueCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  @@unique([vehicleId, categoryId, windowStart])
+  @@index([vehicleId, categoryId, sentAt])
+  @@map("repeat_alerts")
+}
+
+// Spec 0029 (child 0005), AC-32: VRMS asks VMMS to register a truck it doesn't have. A partial
+// unique index (migration SQL) allows one WAITING request per plate, case insensitive.
+model RegisterRequest {
+  id                String                @id @default(uuid()) @db.Uuid
+  plateNumber       String                @map("plate_number") @db.VarChar(20)
+  model             String                @db.VarChar(100)
+  garageId          String?               @map("garage_id") @db.Uuid
+  note              String?               @db.Text
+  requestedByUserId String                @map("requested_by_user_id") @db.Uuid // welinc-auth User.id, no FK
+  requestedByName   String                @map("requested_by_name") @db.VarChar(100)
+  status            RegisterRequestStatus @default(WAITING)
+  vehicleId         String?               @map("vehicle_id") @db.Uuid
+  readyAt           DateTime?             @map("ready_at") @db.Timestamptz(6)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  garage     Garage?    @relation(fields: [garageId], references: [id], onDelete: SetNull)
+  vehicle    Vehicle?   @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  deliveries Delivery[]
+
+  @@index([status, createdAt])
+  @@map("register_requests")
 }
 
 // Spec 0031: one bell item for one person. Written only by NotificationsService.notify, in the

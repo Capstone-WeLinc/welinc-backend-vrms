@@ -427,6 +427,34 @@ export const SETTINGS_CATALOG = [
     max: 1440,
     unit: 'minutes',
   },
+  {
+    // Spec 0029 (child 0005), AC-29
+    key: 'repairs.repeatCount',
+    kind: 'value',
+    group: 'Integration',
+    label: 'Repeat repair after',
+    description:
+      'How many closed tickets on one truck that share an issue category mark a repeat repair and alert VMMS.',
+    type: 'int',
+    default: 3,
+    min: 2,
+    max: 10,
+    unit: 'tickets',
+  },
+  {
+    // Spec 0029 (child 0005), AC-29
+    key: 'repairs.repeatWindowDays',
+    kind: 'value',
+    group: 'Integration',
+    label: 'Count repeat repairs within',
+    description:
+      'How far back VRMS looks when it counts a truck’s closed tickets for a repeat repair. VMMS hears of each category once in this window.',
+    type: 'int',
+    default: 90,
+    min: 7,
+    max: 365,
+    unit: 'days',
+  },
   // VRMS spec 0031, AC-20, in the notification catalog's order
   emailDefault('ticket.assigned'),
   emailDefault('ticket.unassigned'),

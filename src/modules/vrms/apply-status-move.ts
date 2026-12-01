@@ -32,6 +32,11 @@ import {
   queueBmsRepairUpdate,
 } from '../integrations/bms/bms-repair-updates';
 import { declineWaitingExpedites } from '../integrations/bms/expedite-answers';
+import {
+  checkRepeatRepair,
+  type RepeatRule,
+} from '../integrations/repeat-repairs';
+import { requestRetirement } from '../integrations/retirement-requests';
 import { queueNotification } from '../notifications/notify-queue';
 import type { NotifyEvent } from '../notifications/notifications.service';
 
@@ -82,6 +87,16 @@ export type MoveOptions = {
    * behind, ends any send back, and sends no move notification.
    */
   override?: { reason: string };
+  /**
+   * Spec 0029 (child 0005), AC-29: the repeat repair settings, checked when the move closes the
+   * ticket. Left out, no check runs (callers that never close).
+   */
+  repeatRule?: RepeatRule;
+  /**
+   * Spec 0029 (child 0005), AC-28: a close as beyond repair. It sends no COMPLETED; it asks VMMS
+   * to retire the truck instead (audit row 1 ms after the move's).
+   */
+  beyondRepair?: { reason: string };
 };
 
 /** Spec 0033, AC-3: the open statuses whose issues lose their resolvedAt on the way in. */
@@ -125,6 +140,10 @@ export async function applyStatusMove(
   if (override && move.id !== 'OV') {
     throw new Error('Only the override move takes the override option');
   }
+  const beyondRepair = options.beyondRepair;
+  if (beyondRepair && (override || move.to !== RepairStatus.CLOSED)) {
+    throw new Error('Only a verified close can be beyond repair');
+  }
   const closes = move.to === RepairStatus.CLOSED;
   // 1. The conditional ticket update: only the loaded updatedAt may move on (AC-12)
   const { count } = await tx.repairTicket.updateMany({
@@ -142,6 +161,7 @@ export async function applyStatusMove(
       // verification, a close or a cancel clears it. Other moves leave it as it is.
       ...(move.id === 'M6' && { sentBackAt: now }),
       ...(clearsSentBack(move) && { sentBackAt: null }),
+      ...(beyondRepair && { closeOutcome: 'BEYOND_REPAIR' as const }),
       // Whoever closes the ticket verified it; cancelling records no verifier (AC-7, AC-10).
       // An override close records none either (spec 0033, AC-5)
       ...(closes &&
@@ -232,9 +252,26 @@ export async function applyStatusMove(
     throw new Error('The system never finishes a ticket');
   }
 
+  // 4b. Spec 0029 (child 0005), AC-29: a close can make the truck's repair a repeat one
+  if (closes && options.repeatRule) {
+    await checkRepeatRepair(tx, ticket.id, options.repeatRule, now);
+  }
+
   // 5. Spec 0029, AC-13: VMMS hears of the move in the same transaction, with the row locked by
   // the conditional update above, so two moves on one ticket queue in commit order
-  await queueVmmsRepairEvent(tx, ticket.id, vmmsEventFor(move.to));
+  // Child 0005, AC-28: beyond repair asks for retirement instead; COMPLETED waits on VMMS
+  if (beyondRepair) {
+    const auditAt = options.auditAt ?? now;
+    await requestRetirement(
+      tx,
+      ticket.id,
+      beyondRepair.reason,
+      actor,
+      new Date(auditAt.getTime() + 1),
+    );
+  } else {
+    await queueVmmsRepairEvent(tx, ticket.id, vmmsEventFor(move.to));
+  }
 
   // 6. Spec 0029 (child 0003), AC-17 and AC-19: BMS hears of the move the same way. A finished
   // ticket then declines its waiting expedite requests, their answers queued after the update
@@ -301,6 +338,9 @@ export function overrideFields(
       verifiedByUserId: null,
       verifiedByName: null,
       verifiedAt: null,
+      // Spec 0029 (child 0005): the next close asks again
+      closingOdometer: null,
+      closeOutcome: 'REPAIRED',
     }),
     ...(from === RepairStatus.CANCELLED && {
       closedAt: null,

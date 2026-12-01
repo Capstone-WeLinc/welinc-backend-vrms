@@ -53,6 +53,7 @@ function fakeTx(localId: string | null) {
     },
     lookupValue: { findUnique: jest.fn() },
     vehicleChange: { create: jest.fn() },
+    registerRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
   };
 }
 
@@ -71,5 +72,34 @@ describe('applyFleetGarage and deletedAt', () => {
     await applyFleetGarage(tx as never, garage, NOW);
     const [call] = tx.garage.update.mock.calls as [[{ data: object }]];
     expect(call[0].data).toMatchObject({ deletedAt: null, isActive: true });
+  });
+});
+
+// Spec 0029 (child 0005), AC-32: a truck VRMS asked VMMS to add turns its request Ready
+describe('applyFleetVehicle and register requests', () => {
+  it('readies the waiting request for a new truck’s plate, case insensitive', async () => {
+    const tx = fakeTx(null);
+    await applyFleetVehicle(tx as never, truck, NOW);
+    expect(tx.registerRequest.updateMany).toHaveBeenCalledWith({
+      where: {
+        status: 'WAITING',
+        plateNumber: { equals: 'PXW 382', mode: 'insensitive' },
+      },
+      data: { status: 'READY', vehicleId: 'new', readyAt: NOW },
+    });
+  });
+
+  it('readies it for a linked truck too, unless its plate clashes', async () => {
+    const tx = fakeTx('local-1');
+    await applyFleetVehicle(tx as never, truck, NOW);
+    expect(tx.registerRequest.updateMany).toHaveBeenCalledTimes(1);
+    const clash = fakeTx('local-1');
+    clash.vehicle.findFirst.mockResolvedValue({ id: 'other' });
+    clash.vehicle.findUniqueOrThrow.mockResolvedValue({
+      ...snapshot,
+      plateNumber: 'OLD 111',
+    });
+    await applyFleetVehicle(clash as never, truck, NOW);
+    expect(clash.registerRequest.updateMany).not.toHaveBeenCalled();
   });
 });

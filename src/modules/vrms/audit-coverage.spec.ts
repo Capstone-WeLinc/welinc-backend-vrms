@@ -199,6 +199,13 @@ const COVERAGE: Entry[] = [
     writes: ['TICKET_EDITED'],
     provedBy: 'integrations/bms/set-due-at.spec.ts',
   },
+  // Spec 0029 (child 0005), AC-28: a beyond repair close asks VMMS to retire the truck
+  {
+    method: 'requestRetirement',
+    file: 'integrations/retirement-requests.ts',
+    writes: ['RETIREMENT_REQUESTED'],
+    provedBy: 'integrations/retirement-requests.spec.ts',
+  },
 ];
 
 /** Types nothing writes today: reserved for features 33 and 30, and spec 0003's backfill. */
@@ -209,6 +216,9 @@ const NOT_WRITTEN: AuditAction[] = [
   'TRANSFER_DECLINED',
   'TRANSFER_CANCELLED',
   'GARAGE_CHANGE',
+  // Child 0005: VMMS's retirement decision (route 16), next milestone
+  'RETIREMENT_APPROVED',
+  'RETIREMENT_DECLINED',
 ];
 
 const read = (file: string) => readFileSync(join(MODULES, file), 'utf8');

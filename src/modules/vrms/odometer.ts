@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { Prisma, RepairStatus } from '@prisma/client';
 
 // Spec 0016, AC-7: the odometer floor and jump rules for a new ticket.
@@ -146,4 +149,48 @@ export function odometerProblem(
     });
   }
   return null;
+}
+
+/**
+ * Spec 0029 (child 0005), AC-31: VMMS owns the odometer, so a new ticket may not read below the
+ * truck's VMMS reading (fresh, or the copy when VMMS can't be reached). Null when it is fine.
+ */
+export function belowVmmsProblem(
+  reading: number,
+  vmmsOdometer: number,
+): UnprocessableEntityException | null {
+  if (reading >= vmmsOdometer) return null;
+  return new UnprocessableEntityException({
+    statusCode: 422,
+    code: 'ODOMETER_BELOW_VMMS',
+    message: `Odometer can't be lower than VMMS's reading, ${vmmsOdometer.toLocaleString('en-US')} km.`,
+    last: vmmsOdometer,
+  });
+}
+
+/**
+ * AC-31: the closing reading asked for at verify is at least the opening one. Null when it is
+ * fine or not given.
+ */
+export function closingOdometerProblem(
+  closing: number | undefined | null,
+  opening: number,
+): BadRequestException | null {
+  if (closing === undefined || closing === null || closing >= opening) {
+    return null;
+  }
+  return new BadRequestException({
+    statusCode: 400,
+    code: 'CLOSING_ODOMETER_BELOW_OPENING',
+    message: `The closing reading can't be lower than the opening one, ${opening.toLocaleString('en-US')} km.`,
+    last: opening,
+  });
+}
+
+/**
+ * AC-31: the reading a repair event carries. VMMS takes 1 or more, so a 0 (a truck with no
+ * reading yet) is left out rather than refused.
+ */
+export function serviceOdometer(reading: number | null | undefined) {
+  return typeof reading === 'number' && reading >= 1 ? reading : undefined;
 }

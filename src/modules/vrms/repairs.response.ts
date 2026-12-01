@@ -237,6 +237,26 @@ export class TicketView {
   @ApiProperty()
   odometerReading!: number;
 
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'The reading asked for at the close, sent to VMMS on COMPLETED (spec 0029 child 0005, AC-31)',
+  })
+  closingOdometer!: number | null;
+
+  @ApiProperty({
+    enum: ['REPAIRED', 'BEYOND_REPAIR'],
+    description: 'How the close ended (spec 0029 child 0005, AC-28)',
+  })
+  closeOutcome!: 'REPAIRED' | 'BEYOND_REPAIR';
+
+  @ApiProperty({
+    description:
+      'The close made an issue category reach the repeat count (spec 0029 child 0005, AC-29)',
+  })
+  isRepeatRepair!: boolean;
+
   @ApiProperty({ enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] })
   priority!: string;
 

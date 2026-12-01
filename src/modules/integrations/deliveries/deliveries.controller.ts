@@ -48,13 +48,19 @@ export class DeliveryListQueryDto {
     'REPAIR_UPDATE',
     'EXPEDITE_ANSWER',
     'NOTIFICATION_EMAIL',
+    'RETIREMENT_REQUEST',
+    'REPEAT_REPAIR',
+    'REGISTER_REQUEST',
   ])
   kind?:
     | 'REPAIR_EVENT'
     | 'REFERRAL_REJECTED'
     | 'REPAIR_UPDATE'
     | 'EXPEDITE_ANSWER'
-    | 'NOTIFICATION_EMAIL';
+    | 'NOTIFICATION_EMAIL'
+    | 'RETIREMENT_REQUEST'
+    | 'REPEAT_REPAIR'
+    | 'REGISTER_REQUEST';
 
   @IsOptional()
   @IsString()

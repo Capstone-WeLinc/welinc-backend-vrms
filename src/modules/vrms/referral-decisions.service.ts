@@ -12,6 +12,7 @@ import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import { EmbeddingService } from '../ai/embedding.service';
 import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
+import { referralLabel } from '../integrations/referrals/referral-intake';
 import {
   CHANGE_REASON,
   queueBmsRepairUpdate,
@@ -135,7 +136,7 @@ export class ReferralDecisionsService {
       await tx.auditLog.create({
         data: {
           repairTicketId: ticket.id,
-          ...auditData(user, referralAddedEvent(referral.workOrderNumber), now),
+          ...auditData(user, referralAddedEvent(referralLabel(referral)), now),
         },
       });
       const issueIds: string[] = [];
@@ -172,9 +173,12 @@ export class ReferralDecisionsService {
       });
       // VMMS refuses a LINKS_UPDATED that adds no schedule (ask 5): a second referral for a
       // schedule already on the ticket goes as STATUS_UPDATED with the new referral id
-      const newSchedule = !linked.some(
-        (r) => r.maintenanceScheduleId === referral.maintenanceScheduleId,
-      );
+      // A fuel anomaly referral has no schedule, so it always goes as STATUS_UPDATED (child 0005)
+      const newSchedule =
+        referral.maintenanceScheduleId !== null &&
+        !linked.some(
+          (r) => r.maintenanceScheduleId === referral.maintenanceScheduleId,
+        );
       await queueVmmsRepairEvent(
         tx,
         ticket.id,
@@ -195,7 +199,7 @@ export class ReferralDecisionsService {
       await queueBmsRepairUpdate(
         tx,
         ticket.id,
-        CHANGE_REASON.referralAdded(referral.workOrderNumber),
+        CHANGE_REASON.referralAdded(referralLabel(referral)),
       );
       return { issueIds };
     });
@@ -233,7 +237,7 @@ export class ReferralDecisionsService {
           repairTicketId: null,
           ...auditData(
             user,
-            referralRejectedEvent(referral.workOrderNumber, dto.reason),
+            referralRejectedEvent(referralLabel(referral), dto.reason),
             now,
           ),
         },

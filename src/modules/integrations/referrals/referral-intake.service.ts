@@ -13,7 +13,11 @@ import {
   VmmsFleetClient,
   type FleetVehicle,
 } from '../fleet/vmms-fleet.client';
-import { payloadHash, storedReferral } from './referral-intake';
+import {
+  payloadHash,
+  referralSourceProblem,
+  storedReferral,
+} from './referral-intake';
 import type { RepairReferralDto } from './repair-referral.dto';
 import { NotificationsService } from '../../notifications/notifications.service';
 
@@ -42,6 +46,9 @@ export class ReferralIntakeService {
     rawBody: unknown,
     now = new Date(),
   ): Promise<IntakeAnswer> {
+    // Child 0005, AC-30: the links the source needs, before anything is read or stored
+    const problem = referralSourceProblem(dto);
+    if (problem) throw problem;
     const hash = payloadHash(rawBody);
     const seen = await this.existing(dto.referralId, hash);
     if (seen) return seen;
@@ -84,7 +91,9 @@ export class ReferralIntakeService {
             vehicleId,
             vmmsVehicleId: dto.vmmsVehicleId,
             vehiclePlate: text.vehiclePlate,
-            maintenanceScheduleId: dto.maintenanceScheduleId,
+            source: dto.source ?? 'INSPECTION',
+            fuelTransactionId: dto.fuelTransactionId ?? null,
+            maintenanceScheduleId: dto.maintenanceScheduleId ?? null,
             workOrderNumber: text.workOrderNumber,
             odometerReading: dto.odometerReading,
             findings: text.findings,
