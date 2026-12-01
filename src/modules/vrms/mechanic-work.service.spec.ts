@@ -112,6 +112,9 @@ function setup(
         },
       ),
     },
+    // Spec 0034: the ticket row lock before the release, and no waiting transfer request
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
     ticketAssignment: {
       deleteMany: jest.fn(
         ({ where }: { where: { repairTicketId: string } }) => {

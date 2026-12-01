@@ -7,6 +7,10 @@ import type { SettingKey } from '../../settings/catalog';
 export const NOTIFICATION_TYPES = [
   'ticket.assigned',
   'ticket.unassigned',
+  // Spec 0034, AC-11: transfer requests
+  'transfer.requested',
+  'transfer.approved',
+  'transfer.rejected',
   'ticket.sent_back',
   'ticket.verify_requested',
   'ticket.verified',
@@ -50,7 +54,8 @@ export type CatalogEntry = {
   /** One line label for the settings view (slice 3). */
   label: string;
   /** The settings view's section. */
-  group: 'Your work' | 'Verification' | 'Deadlines' | 'Other systems';
+  group:
+    'Your work' | 'Requests' | 'Verification' | 'Deadlines' | 'Other systems';
   category: NotificationCategory;
   /** Fixed, or worked out from the data (raised priority, earlier date). */
   severity: (data: NotificationData) => NotificationSeverity;
@@ -140,6 +145,51 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     text: (d, actor) => ({
       title: `Removed from ${s(d, 'repairNumber')}`,
       message: `${actor} removed you from ${s(d, 'plate')}.`,
+    }),
+  },
+  // Spec 0034, AC-11: everyone who can decide hears of a new request; the requester hears the answer
+  'transfer.requested': {
+    label: 'A mechanic asks to hand off a ticket',
+    group: 'Requests',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'permission', key: 'ticket.assign' }],
+    bellLocked: 'none',
+    emailDefault: true,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `Transfer requested on ${s(d, 'repairNumber')}`,
+      message: `${actor} asks to hand off ${s(d, 'plate')}: ${s(d, 'reason')}.`,
+    }),
+  },
+  'transfer.approved': {
+    label: 'Your transfer request is approved',
+    group: 'Requests',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'changed' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `Transfer approved on ${s(d, 'repairNumber')}`,
+      message: d.replacement
+        ? `${actor} approved your handoff of ${s(d, 'plate')}; ${s(d, 'replacement')} takes over.`
+        : `${actor} approved your handoff of ${s(d, 'plate')}.`,
+    }),
+  },
+  'transfer.rejected': {
+    label: 'Your transfer request is rejected',
+    group: 'Requests',
+    category: 'REPAIR',
+    severity: () => 'WARNING',
+    recipients: [{ kind: 'changed' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `Transfer rejected on ${s(d, 'repairNumber')}`,
+      message: `${actor} rejected your handoff of ${s(d, 'plate')}: "${s(d, 'reason')}"`,
     }),
   },
   'ticket.sent_back': {

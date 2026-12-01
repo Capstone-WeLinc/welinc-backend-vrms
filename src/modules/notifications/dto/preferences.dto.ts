@@ -37,7 +37,13 @@ export class PreferenceTypeReply {
   @ApiProperty({ example: 'Your ticket is verified and closed' })
   label!: string;
   @ApiProperty({
-    enum: ['Your work', 'Verification', 'Deadlines', 'Other systems'],
+    enum: [
+      'Your work',
+      'Requests',
+      'Verification',
+      'Deadlines',
+      'Other systems',
+    ],
   })
   group!: string;
   @ApiProperty({ description: 'What the Bell switch shows' }) bell!: boolean;

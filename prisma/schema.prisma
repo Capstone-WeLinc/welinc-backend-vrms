@@ -21,6 +21,14 @@ enum AttachmentKind {
   OTHER_DOCUMENT
 }
 
+// Spec 0034: a transfer request's state. Only PENDING ever moves, and only once.
+enum TransferStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 // Spec 0016: how the customer pays for a ticket.
 enum TicketAccountType {
   ONLINE
@@ -183,7 +191,11 @@ model Mechanic {
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  assignments TicketAssignment[]
+  assignments          TicketAssignment[]
+  // Spec 0034: the requester's spot, the suggestion and the replacement
+  transferRequests     TransferRequest[]  @relation("TransferRequester")
+  transferSuggestions  TransferRequest[]  @relation("TransferSuggested")
+  transferReplacements TransferRequest[]  @relation("TransferReplacement")
 
   @@map("mechanics")
 }
@@ -269,20 +281,21 @@ model RepairTicket {
   dueSoonAlertedFor  DateTime?          @map("due_soon_alerted_for") @db.Timestamptz(6)
   overdueAlertedFor  DateTime?          @map("overdue_alerted_for") @db.Timestamptz(6)
 
-  vehicle        Vehicle            @relation(fields: [vehicleId], references: [id])
-  driver         Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  garage         Garage             @relation(fields: [garageId], references: [id])
-  issues         RepairIssue[]
-  assignments    TicketAssignment[]
-  repairParts    RepairPart[]
-  auditLogs      AuditLog[]
-  aiDiagnoses    AiDiagnosis[]
-  attachments    Attachment[]
-  vehicleChanges VehicleChange[]
+  vehicle          Vehicle            @relation(fields: [vehicleId], references: [id])
+  driver           Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  garage           Garage             @relation(fields: [garageId], references: [id])
+  issues           RepairIssue[]
+  assignments      TicketAssignment[]
+  repairParts      RepairPart[]
+  auditLogs        AuditLog[]
+  aiDiagnoses      AiDiagnosis[]
+  attachments      Attachment[]
+  vehicleChanges   VehicleChange[]
   referrals        Referral[]
   deliveries       Delivery[]
   expediteRequests ExpediteRequest[]
   notifications    Notification[]
+  transferRequests TransferRequest[]
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])
@@ -307,6 +320,39 @@ model TicketAssignment {
   @@unique([repairTicketId, mechanicId])
   @@index([mechanicId])
   @@map("ticket_assignments")
+}
+
+// Spec 0034: a mechanic's request to hand off a ticket. At most one PENDING row per ticket, held by
+// the raw SQL partial unique index "transfer_requests_one_pending" in the transfer_requests
+// migration. Prisma can't describe it, so a generated migration may try to drop it:
+// src/shared/partial-indexes.spec.ts fails when one does.
+model TransferRequest {
+  id                    String         @id @default(uuid()) @db.Uuid
+  repairTicketId        String         @map("repair_ticket_id") @db.Uuid
+  mechanicId            String         @map("mechanic_id") @db.Uuid // the requester's spot on the ticket
+  requestedByUserId     String         @map("requested_by_user_id") @db.Uuid // welinc-auth User.id, no foreign key
+  requestedByName       String         @map("requested_by_name") @db.VarChar(100)
+  reasonId              String         @map("reason_id") @db.Uuid // lookup list transfer_reason
+  note                  String?        @db.Text
+  suggestedMechanicId   String?        @map("suggested_mechanic_id") @db.Uuid
+  status                TransferStatus @default(PENDING)
+  decidedByUserId       String?        @map("decided_by_user_id") @db.Uuid // null for System
+  decidedByName         String?        @map("decided_by_name") @db.VarChar(100)
+  decisionReason        String?        @map("decision_reason") @db.Text // the rejection reason
+  cancelCause           String?        @map("cancel_cause") @db.VarChar(20) // WITHDRAWN, STATUS_CHANGED, REQUESTER_REMOVED
+  replacementMechanicId String?        @map("replacement_mechanic_id") @db.Uuid
+  createdAt             DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  decidedAt             DateTime?      @map("decided_at") @db.Timestamptz(6)
+
+  repairTicket        RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  mechanic            Mechanic     @relation("TransferRequester", fields: [mechanicId], references: [id])
+  reason              LookupValue  @relation(fields: [reasonId], references: [id])
+  suggestedMechanic   Mechanic?    @relation("TransferSuggested", fields: [suggestedMechanicId], references: [id])
+  replacementMechanic Mechanic?    @relation("TransferReplacement", fields: [replacementMechanicId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([repairTicketId, createdAt])
+  @@map("transfer_requests")
 }
 
 model RepairIssue {
@@ -720,8 +766,9 @@ model LookupValue {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  vehicles Vehicle[]
-  changes  LookupValueChange[]
+  vehicles         Vehicle[]
+  changes          LookupValueChange[]
+  transferRequests TransferRequest[]
 
   @@unique([list, nameKey])
   @@index([list, isActive])
@@ -830,23 +877,23 @@ model ExpediteRequest {
 // The outbox (child 0004). Written only by enqueueDelivery, in the transaction of the change it
 // reports; sent by DeliveryWorker. The id is the eventId sent.
 model Delivery {
-  id               String         @id @db.Uuid
-  seq              BigInt         @unique @default(autoincrement()) // stable send order, even for two rows from one save
-  target           DeliveryTarget
-  kind             DeliveryKind
-  payload          Json
-  status           DeliveryStatus @default(PENDING)
-  attempts         Int            @default(0)
-  firstAttemptAt   DateTime?      @map("first_attempt_at") @db.Timestamptz(6)
-  nextAttemptAt    DateTime       @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
-  lastAttemptAt    DateTime?      @map("last_attempt_at") @db.Timestamptz(6)
-  lastStatusCode   Int?           @map("last_status_code")
-  lastError        String?        @map("last_error") @db.VarChar(500)
-  sentAt           DateTime?      @map("sent_at") @db.Timestamptz(6)
-  manualRetryCount Int            @default(0) @map("manual_retry_count")
-  dismissReason    String?        @map("dismiss_reason") @db.Text
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  repairTicketId   String?        @map("repair_ticket_id") @db.Uuid
+  id                String         @id @db.Uuid
+  seq               BigInt         @unique @default(autoincrement()) // stable send order, even for two rows from one save
+  target            DeliveryTarget
+  kind              DeliveryKind
+  payload           Json
+  status            DeliveryStatus @default(PENDING)
+  attempts          Int            @default(0)
+  firstAttemptAt    DateTime?      @map("first_attempt_at") @db.Timestamptz(6)
+  nextAttemptAt     DateTime       @default(now()) @map("next_attempt_at") @db.Timestamptz(6)
+  lastAttemptAt     DateTime?      @map("last_attempt_at") @db.Timestamptz(6)
+  lastStatusCode    Int?           @map("last_status_code")
+  lastError         String?        @map("last_error") @db.VarChar(500)
+  sentAt            DateTime?      @map("sent_at") @db.Timestamptz(6)
+  manualRetryCount  Int            @default(0) @map("manual_retry_count")
+  dismissReason     String?        @map("dismiss_reason") @db.Text
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  repairTicketId    String?        @map("repair_ticket_id") @db.Uuid
   referralId        String?        @map("referral_id") @db.Uuid
   expediteRequestId String?        @map("expedite_request_id") @db.Uuid
 

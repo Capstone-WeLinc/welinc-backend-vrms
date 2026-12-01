@@ -8,6 +8,7 @@ import {
   statusEvent,
   statusOverrideEvent,
   whoName,
+  stampedAt,
 } from './audit-events';
 import {
   livePhotoCounts,
@@ -19,6 +20,8 @@ import {
 import { STALE_TICKET } from './ticket-knowledge';
 import { isFinished, STATUS_LABELS } from './ticket-statuses';
 import { overrideMechanicProblem } from './status-override';
+import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
+import { isTransferable } from './transfers/transfer-rules';
 import type { TicketMove } from './ticket-transitions';
 import {
   queueVmmsRepairEvent,
@@ -210,6 +213,17 @@ export async function applyStatusMove(
       ),
     },
   });
+
+  // 3b. Spec 0034, AC-8: a waiting transfer request ends when the ticket leaves Assigned and In
+  // progress, by System, stamped right after this move's row
+  if (!isTransferable(move.to)) {
+    await closeWaitingTransfer(
+      tx,
+      ticket.id,
+      'STATUS_CHANGED',
+      stampedAt(options.auditAt ?? now, 1),
+    );
+  }
 
   // 4. Suite spec 0012: the system only ever sends a ticket back to Open. The truck itself is no
   // longer written here: VMMS owns its status and odometer and hears of the move through the

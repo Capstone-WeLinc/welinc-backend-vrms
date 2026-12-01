@@ -97,6 +97,8 @@ function setup(
       update: jest.fn(),
     },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    // Spec 0034, AC-8: no waiting transfer request to close
+    transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   const prisma = {
     repairTicket: {

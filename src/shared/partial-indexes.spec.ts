@@ -1,0 +1,57 @@
+import { readdirSync, readFileSync } from 'fs';
+import { join } from 'path';
+
+// covers: spec 0034 (the drift guard). Prisma can't describe a partial index, so these live only in
+// raw SQL in their migrations. A later generated migration could drop one without anyone noticing;
+// this test fails when a migration drops one after its last create (a migration may drop and
+// create one again on purpose, as before_after_photos does).
+
+const MIGRATIONS = join(__dirname, '..', '..', 'prisma', 'migrations');
+
+/** Each raw SQL partial index and the migration that last creates it. */
+const PARTIAL_INDEXES = [
+  {
+    name: 'attachments_live_sha256_key',
+    in: '20261102120000_before_after_photos',
+  },
+  { name: 'attachments_purge_due_idx', in: '20261101140000_attachments' },
+  { name: 'notifications_unread_idx', in: '20261202000000_notifications' },
+  {
+    name: 'transfer_requests_one_pending',
+    in: '20261203000000_transfer_requests',
+  },
+];
+
+const folders = readdirSync(MIGRATIONS, { withFileTypes: true })
+  .filter((d) => d.isDirectory())
+  .map((d) => d.name)
+  .sort();
+
+const sql = (folder: string) =>
+  readFileSync(join(MIGRATIONS, folder, 'migration.sql'), 'utf8');
+
+describe('raw SQL partial indexes (spec 0034)', () => {
+  it.each(PARTIAL_INDEXES)(
+    '$name is last created where the list says',
+    (index) => {
+      const creates = new RegExp(
+        `CREATE (UNIQUE )?INDEX "${index.name}"[^;]+WHERE`,
+      );
+      expect(sql(index.in)).toMatch(creates);
+      expect(
+        folders.filter((f) => f > index.in && creates.test(sql(f))),
+      ).toEqual([]);
+    },
+  );
+
+  it.each(PARTIAL_INDEXES)(
+    '$name is never dropped by a later migration',
+    (index) => {
+      const later = folders.filter((f) => f > index.in);
+      const dropping = later.filter((f) =>
+        new RegExp(`DROP INDEX[^;]*"${index.name}"`).test(sql(f)),
+      );
+      expect(dropping).toEqual([]);
+    },
+  );
+});

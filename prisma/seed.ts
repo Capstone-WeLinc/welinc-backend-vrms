@@ -60,6 +60,7 @@ async function cleanDatabase(prisma: PrismaClient) {
   // Spec 0017: attachment rows block a ticket delete too. Their blobs become orphans, which the
   // nightly sweep removes after 24 hours; the seed's own photos are written again at the same keys
   // (spec 0032, AC-18).
+  await prisma.transferRequest.deleteMany({});
   await prisma.attachment.deleteMany({});
   await prisma.ticketAssignment.deleteMany({});
   await prisma.repairPart.deleteMany({});

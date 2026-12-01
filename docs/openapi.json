@@ -7514,6 +7514,119 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/transfer-requests": {
+      "post": {
+        "operationId": "TransferRequestsController_request",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTransferRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TRANSFER_PENDING` or `TRANSFER_NOT_ALLOWED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TRANSFER_PENDING",
+                            "TRANSFER_NOT_ALLOWED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Transfer requests"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/unlock": {
       "patch": {
         "operationId": "RepairsController_unlockTicket",
@@ -8540,6 +8653,463 @@
         ]
       }
     },
+    "/vrms/transfer-requests": {
+      "get": {
+        "operationId": "TransferRequestsController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferQueueResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Transfer requests"
+        ]
+      }
+    },
+    "/vrms/transfer-requests/{id}/approve": {
+      "post": {
+        "operationId": "TransferRequestsController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveTransferDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OWN_TRANSFER`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "OWN_TRANSFER"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`TRANSFER_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TRANSFER_NOT_FOUND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TRANSFER_DECIDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TRANSFER_DECIDED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Transfer requests"
+        ]
+      }
+    },
+    "/vrms/transfer-requests/{id}/reject": {
+      "post": {
+        "operationId": "TransferRequestsController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectTransferDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`OWN_TRANSFER`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "OWN_TRANSFER"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`TRANSFER_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TRANSFER_NOT_FOUND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TRANSFER_DECIDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TRANSFER_DECIDED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Transfer requests"
+        ]
+      }
+    },
+    "/vrms/transfer-requests/{id}/withdraw": {
+      "post": {
+        "operationId": "TransferRequestsController_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`TRANSFER_NOT_FOUND`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TRANSFER_NOT_FOUND"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TRANSFER_DECIDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TRANSFER_DECIDED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Transfer requests"
+        ]
+      }
+    },
     "/vrms/vehicles": {
       "get": {
         "operationId": "VehiclesController_list",
@@ -8787,6 +9357,9 @@
       "name": "Settings"
     },
     {
+      "name": "Transfer requests"
+    },
+    {
       "name": "Vehicles"
     }
   ],
@@ -8958,6 +9531,16 @@
           "issues",
           "updatedAt"
         ]
+      },
+      "ApproveTransferDto": {
+        "type": "object",
+        "properties": {
+          "replacementMechanicId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who takes over; required unless another mechanic stays on the ticket"
+          }
+        }
       },
       "AssignMechanicsDto": {
         "type": "object",
@@ -9319,6 +9902,28 @@
         "required": [
           "kind",
           "body"
+        ]
+      },
+      "CreateTransferRequestDto": {
+        "type": "object",
+        "properties": {
+          "reasonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active value of the transfer_reason lookup list"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "Required when the reason is Other"
+          },
+          "suggestedMechanicId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reasonId"
         ]
       },
       "DeclineExpediteDto": {
@@ -10165,6 +10770,7 @@
             "type": "string",
             "enum": [
               "Your work",
+              "Requests",
               "Verification",
               "Deadlines",
               "Other systems"
@@ -10275,6 +10881,19 @@
         ]
       },
       "RejectReferralDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "RejectTransferDto": {
         "type": "object",
         "properties": {
           "reason": {
@@ -10929,6 +11548,10 @@
             "type": "boolean",
             "description": "In progress or on hold with no active mechanic"
           },
+          "transferPending": {
+            "type": "boolean",
+            "description": "A transfer request waits on it (spec 0034, AC-4)"
+          },
           "can": {
             "$ref": "#/components/schemas/TicketAbilitiesView"
           },
@@ -11022,6 +11645,20 @@
               }
             ]
           },
+          "transferRequest": {
+            "nullable": true,
+            "description": "The waiting transfer request, if any (spec 0034, AC-4)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransferRequestView"
+              }
+            ]
+          },
+          "canRequestTransfer": {
+            "type": "boolean",
+            "description": "The caller is on the ticket with ticket.work, it is Assigned or In progress, and no request waits (spec 0034, AC-1)"
+          },
           "fleetStale": {
             "type": "boolean",
             "description": "True when VMMS couldn't be reached and the truck's facts came from VRMS's last copy"
@@ -11069,6 +11706,7 @@
           "totalCost",
           "hasInactiveMechanic",
           "needsMechanic",
+          "transferPending",
           "can",
           "moves",
           "lastRejection",
@@ -11080,6 +11718,8 @@
           "closedByOverrideName",
           "truckInFleet",
           "vehicleOpenTicket",
+          "transferRequest",
+          "canRequestTransfer",
           "fleetStale"
         ]
       },
@@ -11286,6 +11926,10 @@
             "type": "boolean",
             "description": "In progress or on hold with no active mechanic"
           },
+          "transferPending": {
+            "type": "boolean",
+            "description": "A transfer request waits on it (spec 0034, AC-4)"
+          },
           "can": {
             "$ref": "#/components/schemas/TicketAbilitiesView"
           },
@@ -11378,6 +12022,20 @@
                 "$ref": "#/components/schemas/TicketOpenRefView"
               }
             ]
+          },
+          "transferRequest": {
+            "nullable": true,
+            "description": "The waiting transfer request, if any (spec 0034, AC-4)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransferRequestView"
+              }
+            ]
+          },
+          "canRequestTransfer": {
+            "type": "boolean",
+            "description": "The caller is on the ticket with ticket.work, it is Assigned or In progress, and no request waits (spec 0034, AC-1)"
           }
         },
         "required": [
@@ -11422,6 +12080,7 @@
           "totalCost",
           "hasInactiveMechanic",
           "needsMechanic",
+          "transferPending",
           "can",
           "moves",
           "lastRejection",
@@ -11432,7 +12091,9 @@
           "closedByOverride",
           "closedByOverrideName",
           "truckInFleet",
-          "vehicleOpenTicket"
+          "vehicleOpenTicket",
+          "transferRequest",
+          "canRequestTransfer"
         ]
       },
       "TicketEditDto": {
@@ -11998,6 +12659,10 @@
             "type": "boolean",
             "description": "In progress or on hold with no active mechanic"
           },
+          "transferPending": {
+            "type": "boolean",
+            "description": "A transfer request waits on it (spec 0034, AC-4)"
+          },
           "can": {
             "$ref": "#/components/schemas/TicketAbilitiesView"
           },
@@ -12068,7 +12733,193 @@
           "totalCost",
           "hasInactiveMechanic",
           "needsMechanic",
+          "transferPending",
           "can"
+        ]
+      },
+      "TransferPersonRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The mechanics row id"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "TransferQueueItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repairTicketId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repairNumber": {
+            "type": "string",
+            "example": "REP-20261201-A1B2"
+          },
+          "vehiclePlate": {
+            "type": "string"
+          },
+          "ticketStatus": {
+            "enum": [
+              "OPEN",
+              "ASSIGNED",
+              "IN_PROGRESS",
+              "ON_HOLD",
+              "FOR_VERIFICATION",
+              "OUTSOURCED",
+              "PENDING_APPROVAL",
+              "CLOSED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "requesterName": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "example": "Too much work"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "repairTicketId",
+          "repairNumber",
+          "vehiclePlate",
+          "ticketStatus",
+          "requesterName",
+          "reason",
+          "note",
+          "createdAt"
+        ]
+      },
+      "TransferQueueResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Oldest first, at most 50",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferQueueItem"
+            }
+          },
+          "waitingCount": {
+            "type": "number",
+            "description": "Every waiting request the caller can read"
+          }
+        },
+        "required": [
+          "items",
+          "waitingCount"
+        ]
+      },
+      "TransferReasonRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Leave or off shift"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "TransferRequestView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "CANCELLED"
+            ],
+            "type": "string"
+          },
+          "requester": {
+            "description": "The requester",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransferPersonRef"
+              }
+            ]
+          },
+          "requestedByUserId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The requester's welinc-auth id, to tell the requester apart"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/TransferReasonRef"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "suggestedMechanic": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TransferPersonRef"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "canDecide": {
+            "type": "boolean",
+            "description": "The caller holds ticket.assign and is not the requester (AC-5, AC-10)"
+          },
+          "canWithdraw": {
+            "type": "boolean",
+            "description": "The caller is the requester (AC-7)"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "requester",
+          "requestedByUserId",
+          "reason",
+          "note",
+          "suggestedMechanic",
+          "createdAt",
+          "canDecide",
+          "canWithdraw"
         ]
       },
       "UnlockTicketDto": {
