@@ -1,5 +1,13 @@
 import {
+  BODY,
+  DEALER,
+  ENGINE,
   inShopHours,
+  kindRotation,
+  OUTSOURCED_SHARE,
+  shopFor,
+  SPECIALTIES,
+  WARRANTY_KM,
   jobCounts,
   OPEN_INTENTS,
   SPECIAL_HISTORY,
@@ -7,21 +15,20 @@ import {
   STAND_IN_SHOPS,
   streamFrom,
 } from '../../prisma/seeds/outsourcing-plan';
-import { STUB_SHOPS } from '../modules/integrations/fleet/outside-shops.service';
 
 // Spec 0038, AC-8: the outsourced history seed's plan
 describe('jobCounts', () => {
-  it('sends about 7% of a big fleet out, with every state', () => {
+  it('sends about 12% of a big fleet out, with every state', () => {
     const c = jobCounts(700, 10);
-    expect(c.total).toBe(49);
+    expect(c.total).toBe(84);
     expect(c.open).toEqual(OPEN_INTENTS);
     expect(c.special).toEqual(SPECIAL_HISTORY);
     expect(c.open.length + c.special.length + c.closedApproved + c.closed).toBe(
       c.total,
     );
-    // About a quarter of the plain closes needed approval
-    expect(c.closedApproved).toBe(11);
-    expect(c.closed).toBe(32);
+    // The big jobs pass the approval threshold: about 45% of the plain closes
+    expect(c.closedApproved).toBe(35);
+    expect(c.closed).toBe(43);
   });
 
   it('still shows every state on a small fleet', () => {
@@ -38,14 +45,59 @@ describe('jobCounts', () => {
 });
 
 describe('specialtyFor', () => {
-  it('sends each kind of work to the shop that does it', () => {
-    const shop = (text: string) => STAND_IN_SHOPS[specialtyFor(text).shop].name;
-    expect(shop('Brake pedal goes soft, drums worn')).toMatch(/Brake/);
-    expect(shop('Black smoke and hard starting, injector leak')).toMatch(
-      /Injection/,
+  const kind = (description: string, category: string | null, km = 150_000) =>
+    specialtyFor([{ description, category }], km)?.key ?? null;
+
+  it('sends out only what needs a dealer, machine shop, bench, booth or aircon bay', () => {
+    expect(kind('Aircon not cooling, blows warm air.', 'General')).toBe(
+      'aircon',
     );
-    expect(shop('Door dented, paint scraped')).toMatch(/Body/);
-    expect(shop('Engine overheats on long climbs')).toMatch(/Diesel/);
+    expect(kind('Radiator leaks at the top hose', 'Cooling')).toBe('aircon');
+    expect(kind('Black smoke when accelerating', 'Engine')).toBe('injection');
+    expect(kind('Rear cargo door latch broken', 'General')).toBe('body');
+    expect(kind('Oil level drops a liter a week', 'Engine')).toBe('engine');
+    // Routine work stays in house
+    expect(kind('Brake pedal goes soft', 'Brakes')).toBeNull();
+    expect(kind('Leaf spring cracked', 'Suspension')).toBeNull();
+  });
+
+  it('sends electrical and transmission faults to the dealer only under warranty', () => {
+    const fault = 'Gear oil dripping at the transmission';
+    expect(kind(fault, 'Transmission', WARRANTY_KM - 1)).toBe('dealer');
+    expect(kind(fault, 'Transmission', WARRANTY_KM)).toBeNull();
+  });
+});
+
+describe('shop costs', () => {
+  it('make outside shops about a quarter to a third of repair spend at 12%', () => {
+    const total = SPECIALTIES.reduce((n, k) => n + k.weight, 0);
+    expect(total).toBe(100);
+    const average = SPECIALTIES.reduce(
+      (n, k) => n + (k.weight / 100) * ((k.cost[0] + k.cost[1]) / 2),
+      0,
+    );
+    // Against about ₱8,200 for an in house ticket in the seeded story
+    const share =
+      (OUTSOURCED_SHARE * average) /
+      (OUTSOURCED_SHARE * average + (1 - OUTSOURCED_SHARE) * 8200);
+    expect(share).toBeGreaterThan(0.25);
+    expect(share).toBeLessThan(0.34);
+  });
+
+  it('cycles the kinds by weight', () => {
+    const small = kindRotation(false).map((k) => k.key);
+    expect(small.filter((k) => k === 'aircon')).toHaveLength(7);
+    expect(small.filter((k) => k === 'dealer')).toHaveLength(4);
+  });
+
+  it("finds VMMS's matching shop by name, else by position", () => {
+    const vmms = [
+      { ...STAND_IN_SHOPS[0], id: 'x', name: 'Pampanga Body and Paint' },
+    ];
+    expect(shopFor(BODY, vmms).id).toBe('x');
+    expect(shopFor(ENGINE, vmms).id).toBe('x');
+    expect(shopFor(ENGINE, STAND_IN_SHOPS).name).toMatch(/Diesel/);
+    expect(shopFor(DEALER, STAND_IN_SHOPS).name).toMatch(/Dealer/);
   });
 });
 
@@ -65,13 +117,7 @@ describe('inShopHours', () => {
   });
 });
 
-describe('the stand in shops', () => {
-  it('keep the ids the app answers with while VMMS has no route 8', () => {
-    expect(STAND_IN_SHOPS.map((s) => [s.id, s.name])).toEqual(
-      STUB_SHOPS.map((s) => [s.id, s.name]),
-    );
-  });
-
+describe('streamFrom', () => {
   it('draw the same stream for the same seed', () => {
     const a = streamFrom(42);
     const b = streamFrom(42);

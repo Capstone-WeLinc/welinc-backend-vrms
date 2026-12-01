@@ -169,7 +169,7 @@ async function main() {
   const trucks = await linkedTrucks(prisma);
   if (!trucks.length) fail(NO_FLEET);
 
-  // Spec 0038, AC-8: VMMS's outside shops when route 8 answers, else the four stand in shops
+  // Spec 0038, AC-8: VMMS's outside shops when route 8 answers, else the seed's own five shops
   const { shops, fromVmms } = await shopsAtSeedTime();
 
   await cleanDatabase(prisma);
@@ -211,7 +211,7 @@ async function main() {
   await seedSlice2(prisma, now);
   // Spec 0038, AC-8: outsourced history in every job state, on its own draws, after the story
   console.log(
-    `Seeding outside shop jobs (${fromVmms ? "VMMS's shops" : 'stand in shops'})...`,
+    `Seeding outside shop jobs (${fromVmms ? "VMMS's shops" : "the seed's own shops"})...`,
   );
   await seedOutsourcing(prisma, now, shops);
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills

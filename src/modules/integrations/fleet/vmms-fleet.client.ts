@@ -89,8 +89,8 @@ export class VmmsFleetClient {
   }
 
   /**
-   * AC-36: VMMS's active outside shops, ordered by name. Null when VMMS answers 404, which today
-   * means it doesn't serve the route yet (ask 6); the caller then uses its stub.
+   * AC-36: VMMS's active outside shops, ordered by name. Null when VMMS answers 404; the caller
+   * treats that as VMMS being unavailable (spec 0038 removed the stand in shops).
    */
   async outsideShops(): Promise<OutsideShop[] | null> {
     const body = await this.get<{ providers?: OutsideShop[] }>(

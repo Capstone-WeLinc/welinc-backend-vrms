@@ -14,34 +14,13 @@ import {
 
 export const SHOP_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Until VMMS serves `GET /vmms/fleet/outsourced-providers` (ask 6), a 404 answers this list, with
- * fixed ids, so the picker and the stored shop work end to end. VMMS reads only the shop's name
- * from repair events, so a stub id never reaches it. Remove once ask 6 lands.
- */
-export const STUB_SHOPS: OutsideShop[] = [
-  { id: '6f1c2a8e-4b1d-4c55-9a51-0c3e7b9d1a01', name: 'Bulacan Diesel Works' },
-  {
-    id: '6f1c2a8e-4b1d-4c55-9a51-0c3e7b9d1a02',
-    name: 'Laguna Truck Body and Paint',
-  },
-  {
-    id: '6f1c2a8e-4b1d-4c55-9a51-0c3e7b9d1a03',
-    name: 'Marikina Brake and Clutch Center',
-  },
-  {
-    id: '6f1c2a8e-4b1d-4c55-9a51-0c3e7b9d1a04',
-    name: 'Valenzuela Fuel Injection Services',
-  },
-];
-
 export type ShopList = { shops: OutsideShop[]; stale: boolean };
 
 /**
- * Spec 0038 (0002 AC-16): where a list came from. A send needs `vmms`: a kept list or the stand in
- * shops would queue a repair event VMMS refuses for a shop it doesn't list.
+ * Spec 0038 (0002 AC-16): where a list came from. A send needs `vmms`: a kept list could name a
+ * shop VMMS no longer lists, and VMMS would refuse the repair event for it.
  */
-export type ShopSource = 'vmms' | 'stub' | 'kept';
+export type ShopSource = 'vmms' | 'kept';
 export type SourcedShopList = ShopList & { source: ShopSource };
 
 /** 0002 AC-31: the plain answer when a send can't reach VMMS's live list. */
@@ -64,10 +43,12 @@ export class OutsideShopsService {
   /** The list and where it came from (spec 0038: a send needs `vmms`). */
   async sourced(now = Date.now()): Promise<SourcedShopList> {
     try {
-      const fromVmms = await this.fleet.outsideShops();
-      const shops = fromVmms ?? STUB_SHOPS;
+      const shops = await this.fleet.outsideShops();
+      // Spec 0038 (0001): route 8 is live, so a 404 is VMMS failing like any other outage
+      if (!shops)
+        throw new FleetUnavailableError('outside shop route answered 404');
       this.last = { shops, at: now };
-      return { shops, stale: false, source: fromVmms ? 'vmms' : 'stub' };
+      return { shops, stale: false, source: 'vmms' };
     } catch (error) {
       if (!(error instanceof FleetUnavailableError)) throw error;
       this.logger.warn(`Outside shop list: ${error.reason}`);
@@ -83,8 +64,8 @@ export class OutsideShopsService {
   }
 
   /**
-   * Spec 0038 (0002 AC-16): VMMS's live list, for a send. A kept list or the stand in shops answer
-   * 503, because VMMS would refuse the repair event for a shop it doesn't list.
+   * Spec 0038 (0002 AC-16): VMMS's live list, for a send. A kept list answers 503, because VMMS
+   * would refuse the repair event for a shop it no longer lists.
    */
   async live(now = Date.now()): Promise<OutsideShop[]> {
     const list = await this.sourced(now);

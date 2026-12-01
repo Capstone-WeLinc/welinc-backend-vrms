@@ -339,8 +339,8 @@ describe('OutsourcingService.send (0002 AC-16 to AC-19)', () => {
     });
   });
 
-  it('answers 503 when only the stand in shops or a kept list are there (lead: live list only)', async () => {
-    const stub = await refusal(
+  it('answers 503 when VMMS answers 404 or only a kept list is there (live list only)', async () => {
+    const notFound = await refusal(
       setup({ shops: null }).service.send(
         't1',
         body(),
@@ -348,8 +348,8 @@ describe('OutsourcingService.send (0002 AC-16 to AC-19)', () => {
         defaultAbility(admin),
       ),
     );
-    expect(stub.getStatus()).toBe(503);
-    expect(codeOf(stub)).toBe('VMMS_UNAVAILABLE');
+    expect(notFound.getStatus()).toBe(503);
+    expect(codeOf(notFound)).toBe('VMMS_UNAVAILABLE');
     const down = await refusal(
       setup({ shops: 'unavailable' }).service.send(
         't1',
@@ -482,13 +482,11 @@ describe('OutsourcingService.context (0002 AC-15)', () => {
     });
   });
 
-  it('marks the stand in list as stale, since a send needs VMMS', async () => {
+  it('answers 503 when VMMS answers 404 and no list is kept (no stand in shops)', async () => {
     const s = setup({ shops: null });
-    await expect(
-      s.service.context('t1', defaultAbility(admin)),
-    ).resolves.toMatchObject({
-      stale: true,
-    });
+    const error = await refusal(s.service.context('t1', defaultAbility(admin)));
+    expect(error.getStatus()).toBe(503);
+    expect(codeOf(error)).toBe('VMMS_UNAVAILABLE');
   });
 });
 

@@ -41,15 +41,24 @@ import {
   type JobIntent,
   jobCounts,
   OTHER_REASONS,
+  AIRCON,
+  BODY,
+  ENGINE,
+  INJECTION,
+  kindRotation,
+  shopFor,
   type SeedShop,
   shopPeso,
   type Specialty,
   specialtyFor,
+  SPECIALTIES,
+  WARRANTY_KM,
   streamFrom,
 } from './outsourcing-plan';
 
 // Spec 0038, AC-8: outsourced history on top of the repair story, worked out from the tickets
-// already written, like slice2.seed.ts. About 7% of tickets went to a shop, with a job in every
+// already written, like slice2.seed.ts. About 12% of tickets went to a shop (the big jobs; the counts
+// are reasoned in outsourcing-plan.ts), with a job in every
 // state. History jobs take the tail of a finished ticket: the in house rows after the send go and
 // the shop's rows take their place. Today's trucks at a shop are new tickets on trucks with no
 // open ticket, so the in house work on the dashboard stays as it was. The seed draws from its own
@@ -353,48 +362,61 @@ export async function seedOutsourcing(
     });
 
   type Ticket = (typeof tickets)[number];
-  const textOf = (t: {
+  /** The kind of outside work a ticket calls for, at its odometer (dealer warranty by km). */
+  const kindOf = (t: {
+    odometer: number;
     issues: { description: string; category: { name: string } | null }[];
   }) =>
-    t.issues.map((i) => `${i.description} ${i.category?.name ?? ''}`).join(' ');
+    specialtyFor(
+      t.issues.map((i) => ({
+        description: i.description,
+        category: i.category?.name ?? null,
+      })),
+      t.odometer,
+    );
 
-  /** The shop, reason and money of one job. */
-  function terms(spec: Specialty, intent: JobIntent, index: number) {
-    const shop = shops[spec.shop % shops.length];
-    // Every fifth plain close went out for another reason than the shop's specialty
+  /**
+   * The shop, reason and money of one job. `overAuthorized`: a small job that came back more than
+   * the allowed share over its authorized amount, so it needs approval below the threshold.
+   */
+  function terms(
+    spec: Specialty,
+    intent: JobIntent,
+    index: number,
+    overAuthorized = false,
+  ) {
+    const shop = shopFor(spec, shops);
+    // Now and then a job went out because the garage was full, not for the shop's specialty
     const other =
-      intent === 'closed' && index % 5 === 4 ? OTHER_REASONS[index % 2] : null;
+      intent === 'closed' &&
+      !spec.big &&
+      spec.key !== 'dealer' &&
+      index % 4 === 3
+        ? OTHER_REASONS[index % 2]
+        : null;
     const reason = reasonNamed(other?.reason ?? spec.reason);
     const reasonNote = other?.note ?? spec.reasonNote;
     const freeMechanics = reason.name === 'No mechanic free' ? 0 : intIn(1, 3);
-    const big = ['awaiting', 'closedApproved', 'returnedApproved'].includes(
-      intent,
-    );
-    // One approved close is over its authorized amount, not over the threshold
-    const overAuthorized = intent === 'closedApproved' && index === 0;
     let cost: number;
     let authorized: number | null;
     if (overAuthorized) {
-      cost = shopPeso(span(14500, 18500));
+      cost = shopPeso(span(16500, 19000));
       authorized = shopPeso(cost / 1.18);
-    } else if (big) {
-      cost = shopPeso(span(...spec.bigCost));
-      authorized =
-        intent === 'awaiting'
-          ? shopPeso(cost / 1.14)
-          : shopPeso(cost * span(1, 1.06));
+    } else if (intent === 'awaiting') {
+      // Over the threshold and over its authorized amount (rule BOTH)
+      cost = shopPeso(span(...spec.cost));
+      authorized = shopPeso(cost / 1.14);
     } else {
-      cost = shopPeso(span(...spec.smallCost));
-      // One in five sends had no amount agreed up front
-      authorized = rnd() < 0.2 ? null : shopPeso(cost * span(1, 1.08));
+      cost = shopPeso(span(...spec.cost));
+      // A warranty job and one in five others had no amount agreed up front
+      authorized =
+        spec.key === 'dealer' || rnd() < 0.2
+          ? null
+          : shopPeso(cost * span(1, 1.08));
     }
-    cost = Math.max(
-      policy.threshold > 0 && big && !overAuthorized ? policy.threshold : 0,
-      cost,
-    );
     let rule: ApprovalRule | null = approvalRuleFor(cost, authorized, policy);
-    if (!big && !overAuthorized && rule) {
-      // Keep a plain close plain even with other settings
+    if (!spec.big && !overAuthorized && rule) {
+      // Keep a small job plain even with other settings
       cost = Math.max(500, Math.min(cost, policy.threshold - 500));
       authorized = null;
       rule = approvalRuleFor(cost, authorized, policy);
@@ -679,9 +701,18 @@ export async function seedOutsourcing(
   );
   const used = new Set<string>();
   const made: Record<string, number> = {};
+  /** Tickets in preference order: the wanted kinds first, then any shop job kind. */
+  const byKind = (wanted: Specialty[]) => {
+    const fits = order.filter((t) => kindOf(t));
+    return [
+      ...wanted.flatMap((k) => fits.filter((t) => kindOf(t)!.key === k.key)),
+      ...fits.filter((t) => !wanted.some((k) => k.key === kindOf(t)!.key)),
+    ];
+  };
 
   // ── History: pulled back (the shop couldn't take it), then fixed in house ───────────────────
-  for (const t of order) {
+  // Body shops book their paint booth weeks ahead, so they are the ones that turn a truck away
+  for (const t of byKind([BODY])) {
     if (used.has(t.id)) continue;
     const list = trail.get(t.id)!;
     const assignedIdx = list.findIndex(
@@ -694,7 +725,7 @@ export async function seedOutsourcing(
     if (!next || statusMove(next)?.to !== 'IN_PROGRESS') continue;
     if (+next.createdAt - +assigned.createdAt < 5 * HOUR) continue;
     used.add(t.id);
-    const spec = specialtyFor(textOf(t));
+    const spec = kindOf(t)!;
     const money = terms(spec, 'pulledBack', 0);
     const sentAt = +assigned.createdAt + 40 * MINUTE;
     const backAt = +next.createdAt - 100 * MINUTE;
@@ -782,7 +813,7 @@ export async function seedOutsourcing(
   // ── History: cancelled while at the shop ───────────────────────────────────────────────────
   // A finished ticket's tail becomes the trip: the shop's quote came back too high and the ticket
   // was cancelled. Built on a closed ticket, since few cancelled ones have the days for a trip
-  for (const t of order) {
+  for (const t of byKind([ENGINE, INJECTION, BODY])) {
     if (used.has(t.id)) continue;
     const list = trail.get(t.id)!;
     const start = list.find((r) => statusMove(r)?.to === 'IN_PROGRESS');
@@ -791,7 +822,7 @@ export async function seedOutsourcing(
     const cancelAt = inShopHours(sentAt + span(2, 3) * DAY);
     if (cancelAt >= Math.min(nextOnTruck.get(t.id)!, now) - HOUR) continue;
     used.add(t.id);
-    const spec = specialtyFor(textOf(t));
+    const spec = kindOf(t)!;
     const money = terms(spec, 'cancelled', 0);
     const expectedAt = inShopHours(sentAt + spec.promisedDays[1] * DAY);
     const assigned = list.find((r) => r.action === 'MECHANIC_ASSIGNED');
@@ -881,15 +912,48 @@ export async function seedOutsourcing(
   ];
   let closedIndex = 0;
   let approvedIndex = 0;
+  const bigKinds = kindRotation(true);
+  const smallKinds = kindRotation(false);
 
   for (const intent of historyIntents) {
-    for (const t of order) {
+    const index = intent === 'closed' ? closedIndex : approvedIndex;
+    // The first approved close is a small aircon job over its authorized amount (rule
+    // OVER_AUTHORIZED); the rest of the approved ones are the big kinds, the plain ones the small
+    const overAuthorized = intent === 'closedApproved' && index === 0;
+    const wanted: Specialty =
+      intent === 'returnedApproved'
+        ? INJECTION
+        : overAuthorized
+          ? AIRCON
+          : intent === 'closedApproved'
+            ? bigKinds[index % bigKinds.length]
+            : smallKinds[index % smallKinds.length];
+    const tiers = [
+      wanted,
+      // An overhaul only ever fills its own 5% slot, never another job's place: on a small fleet
+      // a few of them would swamp the spend comparison
+      ...SPECIALTIES.filter(
+        (k) => k.big === wanted.big && k !== wanted && k !== ENGINE,
+      ),
+      ENGINE,
+    ];
+    for (const t of byKind(tiers)) {
       if (used.has(t.id)) continue;
+      const own = kindOf(t)!;
+      // A plain close stays a small kind and an approved one a big kind (or the aircon exception)
+      if (own.big !== wanted.big) continue;
+      // ...except for the returned job, which every fleet must show, on whatever big job it finds
+      if (
+        own === ENGINE &&
+        wanted !== ENGINE &&
+        intent !== 'returnedApproved'
+      ) {
+        continue;
+      }
       const list = trail.get(t.id)!;
       const start = list.find((r) => statusMove(r)?.to === 'IN_PROGRESS');
       if (!start) continue;
-      const spec = specialtyFor(textOf(t));
-      const index = intent === 'closed' ? closedIndex : approvedIndex;
+      const spec = own;
       const sentAt = inShopHours(+start.createdAt + span(1.5, 4) * HOUR);
       const late = rnd() < 0.3;
       const limit = Math.min(nextOnTruck.get(t.id)!, now) - HOUR;
@@ -929,7 +993,7 @@ export async function seedOutsourcing(
       if (!plan) continue;
       used.add(t.id);
       if (intent === 'closed') closedIndex++;
-      else approvedIndex++;
+      else if (intent === 'closedApproved') approvedIndex++;
 
       const sender = (() => {
         const assigned = list.find((r) => r.action === 'MECHANIC_ASSIGNED');
@@ -939,7 +1003,7 @@ export async function seedOutsourcing(
         (r) => r.action === 'COST_UPDATE' && +r.createdAt <= sentAt,
       );
       const before = costsOf(t, keepCosts);
-      const money = terms(spec, intent, index);
+      const money = terms(spec, intent, index, overAuthorized);
       const cost = money.cost;
       let firstCost: number | null = null;
       if (intent === 'returnedApproved') {
@@ -1154,25 +1218,28 @@ export async function seedOutsourcing(
     }[];
   };
   const issueBank = tickets.flatMap((t) => t.issues);
+  // Today: a pump on the test bench waiting for approval, an overhaul running late at the machine
+  // shop (they often do), and an aircon job due back in a couple of days
   const wanted: Record<
     string,
-    { spec: RegExp; fallback: string; priority: RepairPriority }
+    { spec: Specialty; fallback: string; priority: RepairPriority }
   > = {
     awaiting: {
-      spec: /engine|knock|overheat|oil|head gasket|turbo/i,
-      fallback: 'Engine knocks under load and oil pressure drops at idle.',
+      spec: INJECTION,
+      fallback:
+        'Black smoke when accelerating and fuel use is up by about a fifth.',
       priority: 'HIGH',
     },
     atShopLate: {
-      spec: /body|dent|panel|door|bumper|paint/i,
+      spec: ENGINE,
       fallback:
-        'Rear left panel dented by a loading bay post, paint scraped to the metal.',
-      priority: 'MEDIUM',
+        'Oil level drops about a liter a week, wet engine block on the right side.',
+      priority: 'HIGH',
     },
     atShopOnTime: {
-      spec: /brake|clutch|drum|lining/i,
-      fallback: 'Brakes fade on long downhill runs and the pedal goes soft.',
-      priority: 'HIGH',
+      spec: AIRCON,
+      fallback: 'Aircon not cooling, blows warm air.',
+      priority: 'MEDIUM',
     },
   };
   const trucks = [...freeTrucks];
@@ -1203,7 +1270,18 @@ export async function seedOutsourcing(
       if (createdAt <= +last.closedAt! + HOUR) continue;
       placed = true;
 
-      const borrowed = issueBank.find((i) => want.spec.test(i.description));
+      const borrowed = issueBank.find(
+        (i) =>
+          specialtyFor(
+            [
+              {
+                description: i.description,
+                category: i.category?.name ?? null,
+              },
+            ],
+            WARRANTY_KM,
+          )?.key === want.spec.key,
+      );
       const issue = borrowed
         ? {
             description: borrowed.description,
@@ -1211,9 +1289,7 @@ export async function seedOutsourcing(
             category: borrowed.category,
           }
         : { description: want.fallback, categoryId: null, category: null };
-      const spec = specialtyFor(
-        `${issue.description} ${issue.category?.name ?? ''}`,
-      );
+      const spec = want.spec;
       const money = terms(spec, intent, 0);
       let repairNumber: string;
       do {

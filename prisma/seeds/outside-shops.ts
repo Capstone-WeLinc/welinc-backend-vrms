@@ -46,7 +46,7 @@ export async function shopsAtSeedTime(): Promise<{
         };
       }
       console.log(
-        '  VMMS lists no outside shops yet: using the four stand in shops',
+        "  VMMS lists no outside shops yet: using the seed's own shops",
       );
     } finally {
       await app.close();
@@ -54,7 +54,7 @@ export async function shopsAtSeedTime(): Promise<{
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     console.log(
-      `  VMMS's outside shop list didn't answer (${reason.slice(0, 120)}): using the four stand in shops`,
+      `  VMMS's outside shop list didn't answer (${reason.slice(0, 120)}): using the seed's own shops`,
     );
   }
   return { shops: STAND_IN_SHOPS, fromVmms: false };
