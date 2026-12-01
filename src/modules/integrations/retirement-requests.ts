@@ -17,7 +17,8 @@ export const retirementPending = () =>
   new ConflictException({
     statusCode: 409,
     code: 'RETIREMENT_PENDING',
-    message: 'Waiting on VMMS to decide retirement',
+    message:
+      'VMMS is deciding whether to retire this truck. It takes no new ticket until VMMS answers.',
   });
 
 /** Refuses with 409 RETIREMENT_PENDING while a request for the truck (or ticket) waits. */

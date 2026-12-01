@@ -50,9 +50,12 @@ describe('ConfigService.vehicleSummary', () => {
     plateNumber: 'ABC1234',
     model: 'Isuzu',
     status: 'AVAILABLE',
+    odometer: 5120,
     vehicleType: { id: 't1', name: '6 wheeler' },
   };
-  function setup(over: { vehicle?: unknown; driver?: unknown } = {}) {
+  function setup(
+    over: { vehicle?: unknown; driver?: unknown; waiting?: boolean } = {},
+  ) {
     const prisma = {
       vehicle: {
         findFirst: jest
@@ -71,6 +74,11 @@ describe('ConfigService.vehicleSummary', () => {
           .fn()
           .mockResolvedValueOnce({ driver: over.driver })
           .mockResolvedValueOnce(null),
+      },
+      retirementRequest: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue(over.waiting ? { id: 'r1' } : null),
       },
     };
     return new ConfigService(prisma as unknown as PrismaService);
@@ -99,6 +107,15 @@ describe('ConfigService.vehicleSummary', () => {
     });
     expect(out.openTicket).toBeNull();
     expect(out.type).toEqual({ id: 't1', name: '6 wheeler' });
+    // Spec 0029 (child 0005), AC-31 and AC-28
+    expect(out.vmmsOdometer).toBe(5120);
+    expect(out.retirementPending).toBe(false);
+  });
+
+  it('says when the truck waits on VMMS to decide its retirement (child 0005, AC-28)', async () => {
+    expect(
+      (await setup({ waiting: true }).vehicleSummary('v1')).retirementPending,
+    ).toBe(true);
   });
 
   it('drops the last driver when they are now inactive', async () => {
