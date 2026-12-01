@@ -25,6 +25,8 @@ import {
   seedReferrals,
 } from './seeds/integrations.seed';
 import { seedSlice2 } from './seeds/slice2.seed';
+import { seedOutsourcing } from './seeds/outsourcing.seed';
+import { shopsAtSeedTime } from './seeds/outside-shops';
 import {
   seedLookupTrail,
   seedSettingsTrail,
@@ -70,6 +72,8 @@ async function cleanDatabase(prisma: PrismaClient) {
   await prisma.ticketView.deleteMany({});
   await prisma.transferRequest.deleteMany({});
   await prisma.attachment.deleteMany({});
+  // Spec 0038: shop jobs go with their ticket; explicit, so the order reads plainly
+  await prisma.outsourcedJob.deleteMany({});
   await prisma.ticketAssignment.deleteMany({});
   await prisma.repairPart.deleteMany({});
   await prisma.repairIssue.deleteMany({});
@@ -165,6 +169,9 @@ async function main() {
   const trucks = await linkedTrucks(prisma);
   if (!trucks.length) fail(NO_FLEET);
 
+  // Spec 0038, AC-8: VMMS's outside shops when route 8 answers, else the four stand in shops
+  const { shops, fromVmms } = await shopsAtSeedTime();
+
   await cleanDatabase(prisma);
   await removeLegacyTrucks(prisma);
   await seedMechanics(prisma);
@@ -202,6 +209,11 @@ async function main() {
   // Spec 0029 (child 0005): repeat repairs, retirement requests and register requests. After the
   // photos, so its draws change nothing before it
   await seedSlice2(prisma, now);
+  // Spec 0038, AC-8: outsourced history in every job state, on its own draws, after the story
+  console.log(
+    `Seeding outside shop jobs (${fromVmms ? "VMMS's shops" : 'stand in shops'})...`,
+  );
+  await seedOutsourcing(prisma, now, shops);
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills
   await syncDirectory();
   await seedNotifications(prisma, now);
