@@ -7997,6 +7997,125 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/outsource/approve": {
+      "post": {
+        "operationId": "OutsourcingController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveShopJobDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopJobDecisionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`SELF_APPROVAL`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "SELF_APPROVAL"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ALREADY_DECIDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "ALREADY_DECIDED"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/outsource/close": {
       "post": {
         "operationId": "OutsourcingController_close",
@@ -8282,6 +8401,118 @@
                           "type": "string",
                           "enum": [
                             "STORAGE_UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Outside shop jobs"
+        ]
+      }
+    },
+    "/vrms/repairs/{id}/outsource/return": {
+      "post": {
+        "operationId": "OutsourcingController_returnJob",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnShopJobDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopJobDecisionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ALREADY_DECIDED`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "ALREADY_DECIDED"
                           ]
                         }
                       },
@@ -10877,6 +11108,18 @@
           "overAuthorizedPercent"
         ]
       },
+      "ApproveShopJobDto": {
+        "type": "object",
+        "properties": {
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "lastUpdatedAt"
+        ]
+      },
       "ApproveTransferDto": {
         "type": "object",
         "properties": {
@@ -12325,6 +12568,14 @@
               }
             ]
           },
+          "canApprove": {
+            "type": "boolean",
+            "description": "The caller holds ticket.outsource.approve and the job awaits approval (0004 AC-42); the server still refuses the closer"
+          },
+          "noOtherApprover": {
+            "type": "boolean",
+            "description": "Awaiting approval with nobody but the closer holding ticket.outsource.approve (0004 AC-44)"
+          },
           "returnedAt": {
             "type": "string",
             "nullable": true,
@@ -12403,6 +12654,8 @@
           "authorizedAmount",
           "finalCost",
           "approvalPolicy",
+          "canApprove",
+          "noOtherApprover",
           "returnedAt",
           "inspectionNote",
           "closedByUserId",
@@ -13186,6 +13439,24 @@
           "occurredAt"
         ]
       },
+      "ReturnShopJobDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason",
+          "lastUpdatedAt"
+        ]
+      },
       "SaveChecklistDto": {
         "type": "object",
         "properties": {
@@ -13313,6 +13584,21 @@
         },
         "required": [
           "key"
+        ]
+      },
+      "ShopJobDecisionResponse": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "$ref": "#/components/schemas/TicketDetailResponse"
+          },
+          "job": {
+            "$ref": "#/components/schemas/OutsourcedJobView"
+          }
+        },
+        "required": [
+          "ticket",
+          "job"
         ]
       },
       "StatusOverrideDto": {
@@ -13676,6 +13962,12 @@
             "type": "boolean",
             "description": "A transfer request waits on it (spec 0034, AC-4)"
           },
+          "outsourceClosedByUserId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "Pending approval rows only: who closed the shop job, so approvers leave out their own (spec 0038, 0004 AC-47)"
+          },
           "changedSinceSeen": {
             "type": "boolean",
             "description": "Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)"
@@ -13856,6 +14148,7 @@
           "hasInactiveMechanic",
           "needsMechanic",
           "transferPending",
+          "outsourceClosedByUserId",
           "can",
           "moves",
           "lastRejection",
@@ -14137,6 +14430,12 @@
             "type": "boolean",
             "description": "A transfer request waits on it (spec 0034, AC-4)"
           },
+          "outsourceClosedByUserId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "Pending approval rows only: who closed the shop job, so approvers leave out their own (spec 0038, 0004 AC-47)"
+          },
           "changedSinceSeen": {
             "type": "boolean",
             "description": "Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)"
@@ -14313,6 +14612,7 @@
           "hasInactiveMechanic",
           "needsMechanic",
           "transferPending",
+          "outsourceClosedByUserId",
           "can",
           "moves",
           "lastRejection",
@@ -15022,6 +15322,12 @@
             "type": "boolean",
             "description": "A transfer request waits on it (spec 0034, AC-4)"
           },
+          "outsourceClosedByUserId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "Pending approval rows only: who closed the shop job, so approvers leave out their own (spec 0038, 0004 AC-47)"
+          },
           "changedSinceSeen": {
             "type": "boolean",
             "description": "Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)"
@@ -15104,6 +15410,7 @@
           "hasInactiveMechanic",
           "needsMechanic",
           "transferPending",
+          "outsourceClosedByUserId",
           "can"
         ]
       },

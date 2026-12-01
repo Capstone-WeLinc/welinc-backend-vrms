@@ -254,17 +254,20 @@ describe('PreferencesService', () => {
     // Spec 0033: the mechanics' override notice, and the verifiers' (Chief and Admin hold verify).
     // Spec 0034: a mechanic hears the answer to a transfer request; ticket.assign holders hear of one
     expect(await count(UserRole.MECHANIC)).toBe(12);
-    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(15);
+    // Spec 0038: the Chief sends and closes shop jobs (approved, returned); the Admin also approves
+    // (approval needed) and, as a sender, hears of an outsourced ticket's deadline (due soon)
+    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(17);
     // Spec 0029 (child 0005): integration.respond adds the retirement request and VMMS's decision
-    expect(await count(UserRole.ADMIN)).toBe(8);
+    expect(await count(UserRole.ADMIN)).toBe(12);
     expect(await count('C_NOTHING')).toBe(0);
     const admin = await service.view({
       sub: user.sub,
       roles: [role(UserRole.ADMIN)],
     });
+    // Spec 0038, 0002 AC-21: locked for the tickets they sent to a shop, free otherwise
     expect(
       admin.types.find((t) => t.type === 'ticket.overdue')?.bellLocked,
-    ).toBe('none');
+    ).toBe('assigned');
     const mechanic = await service.view({
       sub: user.sub,
       roles: [role(UserRole.MECHANIC)],

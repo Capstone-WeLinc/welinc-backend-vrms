@@ -20,7 +20,12 @@ import {
   stampedAt,
   whoName,
 } from '../audit-events';
-import type { CloseShopJobDto, SendToShopDto } from '../dto/outsourcing.dto';
+import type {
+  ApproveShopJobDto,
+  CloseShopJobDto,
+  ReturnShopJobDto,
+  SendToShopDto,
+} from '../dto/outsourcing.dto';
 import { ticketTotal } from '../ticket-total';
 import { OUTSOURCE_REASON_LIST } from '../lookups/lookup-lists';
 import { vehicleOdometerFloor } from '../odometer';
@@ -32,6 +37,7 @@ import { findMove } from '../ticket-transitions';
 import {
   OPEN_JOB_STATES,
   SENDABLE_STATUSES,
+  alreadyDecided,
   amountNeedsMoneyRight,
   approvalRuleFor,
   badOutsource,
@@ -42,6 +48,7 @@ import {
   noOpenJob,
   presentJob,
   returnDateProblem,
+  selfApproval,
   sendDatesProblem,
   shopNotListed,
   workRequestedDraft,
@@ -305,6 +312,8 @@ export class OutsourcingService {
     const receiptIds = [...new Set(dto.receiptIds)];
     const inspectionNote = dto.inspectionNote?.trim() || null;
     const policy = this.repairs.outsourceApprovalPolicy();
+    // 0002 AC-23: at M10 the ticket's shop name follows VMMS's current one
+    const shopName = await this.liveShopName(ticket.vmmsProviderId);
 
     const { job, rule } = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM repair_tickets WHERE id = ${id}::uuid FOR UPDATE`;
@@ -363,7 +372,9 @@ export class OutsourcingService {
       // The move first (its guarded update is the stale check), then the job (0038, Concurrency)
       await applyStatusMove(tx, ticket, move, user, null, now, {
         data: approval
-          ? {}
+          ? shopName
+            ? { outsideShopName: shopName }
+            : {}
           : {
               outsourcedCost: after.outsourcedCost,
               totalCost: after.totalCost,
@@ -421,7 +432,20 @@ export class OutsourcingService {
           ),
         },
       });
-      await this.notifications.notify(tx, personActor(user), []);
+      // 0004 AC-44: every approver but the closer hears of it
+      await this.notifications.notify(
+        tx,
+        personActor(user),
+        approval
+          ? [
+              {
+                type: 'outsource.approval_needed',
+                ticketId: id,
+                data: { shop: open.shopName },
+              },
+            ]
+          : [],
+      );
       const updated = await tx.outsourcedJob.findUniqueOrThrow({
         where: { id: open.id },
       });
@@ -435,6 +459,185 @@ export class OutsourcingService {
       ticket: await this.presented(id, ability),
       job: presentJob(job, ticket.repairNumber, ability, null, policy),
       approvalNeeded: rule !== null,
+    };
+  }
+
+  // ── Approve and return (0004 AC-43 to AC-48) ────────────────────────────────
+
+  /**
+   * 0004 AC-43: approve the shop cost. Never the closer (403). The job closes, its cost joins the
+   * ticket's total, and the ticket closes with M12, the approver as verifier.
+   */
+  async approve(
+    id: string,
+    dto: ApproveShopJobDto,
+    user: Actor,
+    ability: AppAbility,
+  ) {
+    const ticket = await this.readable(id, ability);
+    if (ticket.repairStatus !== RepairStatus.PENDING_APPROVAL) {
+      throw alreadyDecided();
+    }
+    assertFresh(ticket, dto.lastUpdatedAt);
+    const now = new Date();
+    const policy = this.repairs.outsourceApprovalPolicy();
+
+    const job = await this.prisma.$transaction(async (tx) => {
+      const waiting = await this.lockWaitingJob(tx, id);
+      if (waiting.closedByUserId === user.sub) throw selfApproval();
+      const { _sum } = await tx.outsourcedJob.aggregate({
+        where: { repairTicketId: id, state: 'CLOSED' },
+        _sum: { finalCost: true },
+      });
+      const before = costValues(ticket);
+      const outsourcedCost =
+        Math.round(
+          (Number(_sum.finalCost ?? 0) + Number(waiting.finalCost ?? 0)) * 100,
+        ) / 100;
+      const after: CostValues = {
+        ...before,
+        outsourcedCost,
+        totalCost: ticketTotal(
+          before.partsCost,
+          before.laborCost,
+          outsourcedCost,
+        ),
+      };
+      const number = jobOrderNumber(ticket.repairNumber, waiting.sequence);
+      const move = findMove(
+        RepairStatus.PENDING_APPROVAL,
+        RepairStatus.CLOSED,
+      )!;
+      const costAt = stampedAt(now, 2);
+
+      await applyStatusMove(tx, ticket, move, user, null, now, {
+        data: { outsourcedCost, totalCost: after.totalCost },
+        audit: outsourceEvent(
+          'OUTSOURCE_APPROVED',
+          { from: ticket.repairStatus, to: move.to },
+          [
+            ['shop', waiting.shopName],
+            ['jobOrder', number],
+            ['approvalRule', waiting.approvalRule],
+            ['outsourcedJobId', waiting.id],
+          ],
+        ),
+        auditAt: now,
+        activityAt: costAt,
+        // 0003 AC-37: the recurring issue check runs as on any close
+        repeatRule: this.repairs.repeatRule(),
+      });
+      const { count } = await tx.outsourcedJob.updateMany({
+        where: { id: waiting.id, state: 'AWAITING_APPROVAL' },
+        data: {
+          state: 'CLOSED',
+          approvedByUserId: user.sub,
+          approvedByName: whoName(user),
+          approvedAt: now,
+          endedAt: now,
+          endReason: 'Approved',
+        },
+      });
+      if (count === 0) throw alreadyDecided();
+      await tx.auditLog.create({
+        data: {
+          repairTicketId: id,
+          ...auditData(user, costEvent(before, after, number), costAt),
+        },
+      });
+      // 0004 AC-46: the closer and the sender hear of it
+      await this.notifications.notify(tx, personActor(user), [
+        {
+          type: 'outsource.approved',
+          ticketId: id,
+          data: { shop: waiting.shopName },
+        },
+      ]);
+      return tx.outsourcedJob.findUniqueOrThrow({ where: { id: waiting.id } });
+    });
+
+    this.logger.log(
+      `Shop job ${jobOrderNumber(ticket.repairNumber, job.sequence)} approved by ${user.email}`,
+    );
+    return {
+      ticket: await this.presented(id, ability),
+      job: presentJob(job, ticket.repairNumber, ability, null, policy),
+    };
+  }
+
+  /**
+   * 0004 AC-45: return the close to the closer with a reason. The job goes back to the shop state
+   * with its receipts and close fields kept as the next submission's start; the ticket moves with
+   * M13 back to Outsourced. The truck is back, so no due alerts follow (0002 AC-21).
+   */
+  async returnJob(
+    id: string,
+    dto: ReturnShopJobDto,
+    user: Actor,
+    ability: AppAbility,
+  ) {
+    const ticket = await this.readable(id, ability);
+    if (ticket.repairStatus !== RepairStatus.PENDING_APPROVAL) {
+      throw alreadyDecided();
+    }
+    assertFresh(ticket, dto.lastUpdatedAt);
+    const now = new Date();
+    const reason = dto.reason.trim();
+    // 0002 AC-23: at M13 the ticket's shop name follows VMMS's current one
+    const shopName = await this.liveShopName(ticket.vmmsProviderId);
+
+    const job = await this.prisma.$transaction(async (tx) => {
+      const waiting = await this.lockWaitingJob(tx, id);
+      const move = findMove(
+        RepairStatus.PENDING_APPROVAL,
+        RepairStatus.OUTSOURCED,
+      )!;
+      await applyStatusMove(tx, ticket, move, user, null, now, {
+        data: shopName ? { outsideShopName: shopName } : {},
+        audit: outsourceEvent(
+          'OUTSOURCE_RETURNED',
+          { from: ticket.repairStatus, to: move.to },
+          [
+            ['shop', waiting.shopName],
+            ['jobOrder', jobOrderNumber(ticket.repairNumber, waiting.sequence)],
+            ['outsourcedJobId', waiting.id],
+          ],
+          reason,
+        ),
+        auditAt: now,
+      });
+      const { count } = await tx.outsourcedJob.updateMany({
+        where: { id: waiting.id, state: 'AWAITING_APPROVAL' },
+        data: {
+          state: 'AT_SHOP',
+          returnedCount: { increment: 1 },
+          lastReturnReason: reason,
+        },
+      });
+      if (count === 0) throw alreadyDecided();
+      // 0004 AC-46: the closer hears of it, with the reason
+      await this.notifications.notify(tx, personActor(user), [
+        {
+          type: 'outsource.returned',
+          ticketId: id,
+          data: { shop: waiting.shopName, reason },
+        },
+      ]);
+      return tx.outsourcedJob.findUniqueOrThrow({ where: { id: waiting.id } });
+    });
+
+    this.logger.log(
+      `Shop job ${jobOrderNumber(ticket.repairNumber, job.sequence)} returned by ${user.email}`,
+    );
+    return {
+      ticket: await this.presented(id, ability),
+      job: presentJob(
+        job,
+        ticket.repairNumber,
+        ability,
+        null,
+        this.repairs.outsourceApprovalPolicy(),
+      ),
     };
   }
 
@@ -539,6 +742,34 @@ export class OutsourcingService {
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
+
+  /** The ticket row lock, then its job awaiting approval; 409 when someone already decided it. */
+  private async lockWaitingJob(tx: Prisma.TransactionClient, id: string) {
+    await tx.$queryRaw`SELECT id FROM repair_tickets WHERE id = ${id}::uuid FOR UPDATE`;
+    const waiting = await tx.outsourcedJob.findFirst({
+      where: { repairTicketId: id, state: 'AWAITING_APPROVAL' },
+    });
+    if (!waiting) throw alreadyDecided();
+    return waiting;
+  }
+
+  /**
+   * 0002 AC-23: VMMS matches shops by name, so M10 and M13 refresh the ticket's shop name from
+   * VMMS's live list; null (keep the name) when VMMS doesn't answer or no longer lists the shop.
+   */
+  private async liveShopName(
+    vmmsProviderId: string | null,
+  ): Promise<string | null> {
+    if (!vmmsProviderId) return null;
+    try {
+      const shop = (await this.shops.live()).find(
+        (s) => s.id === vmmsProviderId,
+      );
+      return shop?.name ?? null;
+    } catch {
+      return null;
+    }
+  }
 
   /** The ticket, when the caller may read it; 404 otherwise (0038, Security model). */
   private async readable(id: string, ability: AppAbility) {

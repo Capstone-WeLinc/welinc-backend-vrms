@@ -62,14 +62,22 @@ export function receivableLock(
   const entry = NOTIFICATION_CATALOG[type];
   const asMechanic =
     keys.has('ticket.assignable') &&
-    entry.recipients.some((r) => r.kind !== 'permission');
+    entry.recipients.some((r) => r.kind === 'assigned' || r.kind === 'changed');
+  // Spec 0038: a shop job's sender holds ticket.outsource, its closer ticket.outsource.costs.
+  // The sender holds an outsourced ticket's deadline, so a locked bell covers them like a mechanic
+  const asSender =
+    keys.has('ticket.outsource') &&
+    entry.recipients.some((r) => r.kind === 'outsourceSender');
+  const asCloser =
+    keys.has('ticket.outsource.costs') &&
+    entry.recipients.some((r) => r.kind === 'outsourceCloser');
   const asHolder = entry.recipients.some(
     (r) => r.kind === 'permission' && keys.has(r.key),
   );
-  if (!asMechanic && !asHolder) return null;
+  if (!asMechanic && !asSender && !asCloser && !asHolder) return null;
   if (entry.bellLocked !== 'assigned') return entry.bellLocked;
-  if (!asMechanic) return 'none';
-  return asHolder ? 'assigned' : 'all';
+  if (!asMechanic && !asSender) return 'none';
+  return asHolder || asCloser ? 'assigned' : 'all';
 }
 
 /**

@@ -16,6 +16,12 @@ export class FakeNotifications {
     return Promise.resolve({});
   }
 
+  /** Spec 0038: other approvers, as the test sets them. */
+  holders = 1;
+  holderCount() {
+    return Promise.resolve(this.holders);
+  }
+
   asService(): NotificationsService {
     return this as unknown as NotificationsService;
   }

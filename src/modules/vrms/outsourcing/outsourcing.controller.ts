@@ -19,9 +19,12 @@ import {
   ApiUserToken,
 } from '../../../openapi/decorators';
 import {
+  ApproveShopJobDto,
   CloseShopJobDto,
   CloseShopJobResponse,
   JobOrderResponse,
+  ReturnShopJobDto,
+  ShopJobDecisionResponse,
   OutsourceContextResponse,
   SendToShopDto,
   SendToShopResponse,
@@ -104,5 +107,39 @@ export class OutsourcingController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.outsourcing.close(id, dto, req.user, ability);
+  }
+
+  // 0004 AC-43: approve the shop cost; never the closer
+  @ApiOkResponse({ type: ShopJobDecisionResponse })
+  @ApiErrors(403, ['SELF_APPROVAL'])
+  @ApiErrors(404, [null])
+  @ApiErrors(409, ['ALREADY_DECIDED'])
+  @RequirePermission('ticket.outsource.approve')
+  @HttpCode(200)
+  @Post(':id/outsource/approve')
+  approve(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApproveShopJobDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.outsourcing.approve(id, dto, req.user, ability);
+  }
+
+  // 0004 AC-45: return the close to the closer with a reason
+  @ApiOkResponse({ type: ShopJobDecisionResponse })
+  @ApiErrors(400, [null])
+  @ApiErrors(404, [null])
+  @ApiErrors(409, ['ALREADY_DECIDED'])
+  @RequirePermission('ticket.outsource.approve')
+  @HttpCode(200)
+  @Post(':id/outsource/return')
+  returnJob(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReturnShopJobDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.outsourcing.returnJob(id, dto, req.user, ability);
   }
 }

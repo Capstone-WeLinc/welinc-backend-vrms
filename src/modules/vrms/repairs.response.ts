@@ -441,6 +441,15 @@ export class TicketView {
   })
   transferPending!: boolean;
 
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Pending approval rows only: who closed the shop job, so approvers leave out their own (spec 0038, 0004 AC-47)',
+  })
+  outsourceClosedByUserId!: string | null;
+
   @ApiPropertyOptional({
     description:
       'Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)',
@@ -638,6 +647,18 @@ export class OutsourcedJobView {
     description: 'With the money only (0003 AC-34)',
   })
   approvalPolicy!: ApprovalPolicyView | null;
+
+  @ApiProperty({
+    description:
+      'The caller holds ticket.outsource.approve and the job awaits approval (0004 AC-42); the server still refuses the closer',
+  })
+  canApprove!: boolean;
+
+  @ApiProperty({
+    description:
+      'Awaiting approval with nobody but the closer holding ticket.outsource.approve (0004 AC-44)',
+  })
+  noOtherApprover!: boolean;
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   returnedAt!: string | null;

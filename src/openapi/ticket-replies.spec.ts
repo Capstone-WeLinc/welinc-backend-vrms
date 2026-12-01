@@ -108,6 +108,7 @@ const ROW = {
   hasInactiveMechanic: false,
   needsMechanic: false,
   transferPending: false,
+  outsourceClosedByUserId: null,
   can: {
     work: true,
     administer: false,
@@ -229,6 +230,8 @@ const DETAIL = {
     authorizedAmount: 20000,
     finalCost: null,
     approvalPolicy: { threshold: 20000, overAuthorizedPercent: 10 },
+    canApprove: false,
+    noOtherApprover: false,
     returnedAt: null,
     inspectionNote: null,
     closedByUserId: null,

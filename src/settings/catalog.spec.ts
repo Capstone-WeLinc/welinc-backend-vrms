@@ -53,6 +53,9 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.transfer_requested',
       'notifications.email.transfer_approved',
       'notifications.email.transfer_rejected',
+      'notifications.email.outsource_approval_needed',
+      'notifications.email.outsource_approved',
+      'notifications.email.outsource_returned',
       'notifications.email.ticket_sent_back',
       'notifications.email.ticket_verify_requested',
       'notifications.email.ticket_verified',
@@ -72,6 +75,9 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.push.transfer_requested',
       'notifications.push.transfer_approved',
       'notifications.push.transfer_rejected',
+      'notifications.push.outsource_approval_needed',
+      'notifications.push.outsource_approved',
+      'notifications.push.outsource_returned',
       'notifications.push.ticket_sent_back',
       'notifications.push.ticket_verify_requested',
       'notifications.push.ticket_verified',
@@ -103,6 +109,9 @@ describe('SETTINGS_CATALOG', () => {
     expect(on).toEqual([
       'notifications.email.ticket_assigned',
       'notifications.email.transfer_requested',
+      // Spec 0038, 0004 AC-44 and AC-46
+      'notifications.email.outsource_approval_needed',
+      'notifications.email.outsource_returned',
       'notifications.email.ticket_overdue',
     ]);
   });

@@ -355,6 +355,12 @@ export const ticketInclude = {
   repairParts: { orderBy: { createdAt: 'asc' } },
   // Spec 0034: the one waiting transfer request, for the banner and the list marker
   transferRequests: waitingTransferInclude,
+  // Spec 0038, 0004 AC-47: who closed the job awaiting approval, so approvers skip their own
+  outsourcedJobs: {
+    where: { state: 'AWAITING_APPROVAL' },
+    take: 1,
+    select: { closedByUserId: true },
+  },
 } satisfies Prisma.RepairTicketInclude;
 
 export type TicketRow = Prisma.RepairTicketGetPayload<{
@@ -2060,6 +2066,13 @@ export class RepairsService {
             ability,
             jobOrder?.id ?? null,
             this.outsourceApprovalPolicy(),
+            openJob.state === 'AWAITING_APPROVAL'
+              ? await this.notifications.holderCount(
+                  this.prisma,
+                  'ticket.outsource.approve',
+                  openJob.closedByUserId,
+                )
+              : null,
           )
         : null,
       outsourceJobCount: outsourceJobs.length,
@@ -2246,6 +2259,11 @@ export class RepairsService {
         working && !ticket.assignments.some((a) => a.mechanic.isActive),
       // Spec 0034, AC-4: the "Transfer requested" marker on list and dashboard rows
       transferPending: ticket.transferRequests.length > 0,
+      // Spec 0038, 0004 AC-47: Pending approval rows only
+      outsourceClosedByUserId:
+        ticket.repairStatus === RepairStatus.PENDING_APPROVAL
+          ? (ticket.outsourcedJobs[0]?.closedByUserId ?? null)
+          : null,
       // What the caller may do on this ticket, so the web app never guesses (spec 0011, AC-12a)
       can: {
         work: ability.can('work', target),

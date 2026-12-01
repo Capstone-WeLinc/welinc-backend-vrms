@@ -145,6 +145,8 @@ export function presentJob(
   jobOrderId: string | null = null,
   /** 0003 AC-34: the approval settings for the close preview, shown with the money. */
   policy: ApprovalPolicy | null = null,
+  /** 0004 AC-44: whether anyone but the closer can approve, for a job awaiting approval. */
+  otherApprovers: number | null = null,
 ) {
   const moneyVisible = canSeeJobMoney(ability, job);
   return {
@@ -167,6 +169,13 @@ export function presentJob(
     authorizedAmount: moneyVisible ? money(job.authorizedAmount) : null,
     finalCost: moneyVisible ? money(job.finalCost) : null,
     approvalPolicy: moneyVisible ? policy : null,
+    // 0004 AC-42 and AC-43: what the panel offers this caller
+    canApprove:
+      job.state === OutsourcedJobState.AWAITING_APPROVAL &&
+      ability.can('ticket.outsource.approve', 'Permission'),
+    noOtherApprover:
+      job.state === OutsourcedJobState.AWAITING_APPROVAL &&
+      otherApprovers === 0,
     returnedAt: iso(job.returnedAt),
     inspectionNote: job.inspectionNote,
     closedByUserId: job.closedByUserId,
@@ -214,6 +223,20 @@ export const amountNeedsMoneyRight = () =>
   new ForbiddenException({
     statusCode: 403,
     message: "You can't set an authorized amount on a shop job.",
+  });
+
+export const alreadyDecided = () =>
+  new ConflictException({
+    statusCode: 409,
+    code: 'ALREADY_DECIDED',
+    message: 'Someone already decided this.',
+  });
+
+export const selfApproval = () =>
+  new ForbiddenException({
+    statusCode: 403,
+    code: 'SELF_APPROVAL',
+    message: 'You recorded this close, so someone else must approve it.',
   });
 
 export const jobNotAtShop = () =>

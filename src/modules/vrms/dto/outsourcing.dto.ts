@@ -215,3 +215,32 @@ export class CloseShopJobResponse {
   @ApiProperty()
   approvalNeeded!: boolean;
 }
+
+/** POST /vrms/repairs/:id/outsource/approve (0004 AC-43). */
+export class ApproveShopJobDto {
+  @ApiProperty({ format: 'date-time' })
+  @IsISO8601()
+  lastUpdatedAt: string;
+}
+
+/** POST /vrms/repairs/:id/outsource/return (0004 AC-45). */
+export class ReturnShopJobDto {
+  @ApiProperty({ minLength: 5, maxLength: 500 })
+  @Transform(trim)
+  @IsString()
+  @Length(5, 500, { message: 'Say what to fix, in 5 to 500 characters.' })
+  reason: string;
+
+  @ApiProperty({ format: 'date-time' })
+  @IsISO8601()
+  lastUpdatedAt: string;
+}
+
+/** 200 from an approve or a return: the ticket and the job. */
+export class ShopJobDecisionResponse {
+  @ApiProperty({ type: TicketDetailResponse })
+  ticket!: TicketDetailResponse;
+
+  @ApiProperty({ type: OutsourcedJobView })
+  job!: OutsourcedJobView;
+}

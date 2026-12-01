@@ -43,6 +43,8 @@ type Opts = {
   linkedReceipts?: number;
   closedSum?: string | null;
   jobUpdated?: number;
+  closedBy?: string;
+  finalCost?: string | null;
 };
 
 function setup(opts: Opts = {}) {
@@ -66,7 +68,9 @@ function setup(opts: Opts = {}) {
     expectedAt: new Date('2026-12-06T01:00:00.000Z'),
     shopName: 'Pampanga Truck Care',
     authorizedAmount: opts.authorized ?? null,
-    finalCost: null,
+    finalCost: opts.finalCost ?? null,
+    closedByUserId: opts.closedBy ?? null,
+    approvalRule: opts.finalCost ? 'THRESHOLD' : null,
   };
   const audits: { action: string; changes: unknown }[] = [];
   const jobUpdates: Record<string, unknown>[] = [];
@@ -101,6 +105,12 @@ function setup(opts: Opts = {}) {
           approvedAt: null,
           returnedCount: 0,
           lastReturnReason: null,
+          returnedAt: null,
+          inspectionNote: null,
+          closedByName: null,
+          closeSubmittedAt: null,
+          endedAt: null,
+          endReason: null,
         }),
       ),
     },
@@ -130,14 +140,15 @@ function setup(opts: Opts = {}) {
     }),
     repeatRule: () => ({ count: 3, windowDays: 90 }),
   } as unknown as RepairsService;
+  const notifications = new FakeNotifications();
   const service = new OutsourcingService(
     prisma,
     repairs,
     new OutsideShopsService(new FakeFleet().asClient()),
-    new FakeNotifications().asService(),
+    notifications.asService(),
     {} as AttachmentsService,
   );
-  return { service, audits, jobUpdates, db };
+  return { service, audits, jobUpdates, db, notifications };
 }
 
 const body = (over: Record<string, unknown> = {}) => ({
@@ -283,5 +294,116 @@ describe('OutsourcingService.close (0003 AC-35)', () => {
       ),
     );
     expect(stale.getStatus()).toBe(409);
+  });
+});
+
+describe('OutsourcingService.approve and returnJob (0004 AC-43 to AC-48)', () => {
+  const chief = '00000000-0000-4000-8000-000000000003';
+  const waiting = (over: Opts = {}) =>
+    setup({
+      status: RepairStatus.PENDING_APPROVAL,
+      jobState: 'AWAITING_APPROVAL',
+      closedBy: chief,
+      finalCost: '25000.00',
+      ...over,
+    });
+  const decide = { lastUpdatedAt: UPDATED.toISOString() };
+
+  it('approves: M12, the cost joins the total, the closer and sender are told', async () => {
+    const s = waiting({ closedSum: '3000.00' });
+    await s.service.approve('t1', decide, admin, defaultAbility(admin));
+    const [, , move, , , , options] =
+      jest.mocked(applyStatusMove).mock.calls[0];
+    expect(move.id).toBe('M12');
+    expect(options?.data).toEqual({ outsourcedCost: 28000, totalCost: 30000 });
+    expect(options?.audit?.action).toBe('OUTSOURCE_APPROVED');
+    expect(options?.repeatRule).toBeDefined();
+    expect(s.jobUpdates[0]).toMatchObject({
+      state: 'CLOSED',
+      approvedByUserId: admin.sub,
+      endReason: 'Approved',
+    });
+    expect(s.audits[0].action).toBe('COST_UPDATE');
+    expect(s.notifications.calls[0].events).toEqual([
+      expect.objectContaining({ type: 'outsource.approved', ticketId: 't1' }),
+    ]);
+  });
+
+  it('refuses the closer with 403 (no self approval)', async () => {
+    const e = await refusal(
+      waiting({ closedBy: admin.sub }).service.approve(
+        't1',
+        decide,
+        admin,
+        defaultAbility(admin),
+      ),
+    );
+    expect(e.getStatus()).toBe(403);
+    expect(applyStatusMove).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 ALREADY_DECIDED once someone decided it (AC-48)', async () => {
+    const closed = await refusal(
+      waiting({ status: RepairStatus.CLOSED }).service.approve(
+        't1',
+        decide,
+        admin,
+        defaultAbility(admin),
+      ),
+    );
+    expect(codeOf(closed)).toBe('ALREADY_DECIDED');
+    const raced = await refusal(
+      waiting({ jobState: null }).service.approve(
+        't1',
+        decide,
+        admin,
+        defaultAbility(admin),
+      ),
+    );
+    expect(codeOf(raced)).toBe('ALREADY_DECIDED');
+  });
+
+  it('returns with a reason: M13, back at the shop, counted, the closer told; the closer may return their own', async () => {
+    const s = waiting({ closedBy: admin.sub });
+    await s.service.returnJob(
+      't1',
+      { ...decide, reason: ' Receipt total is unreadable ' },
+      admin,
+      defaultAbility(admin),
+    );
+    const [, , move, , , , options] =
+      jest.mocked(applyStatusMove).mock.calls[0];
+    expect(move.id).toBe('M13');
+    expect(options?.audit).toMatchObject({
+      action: 'OUTSOURCE_RETURNED',
+      note: 'Receipt total is unreadable',
+    });
+    expect(s.jobUpdates[0]).toEqual({
+      state: 'AT_SHOP',
+      returnedCount: { increment: 1 },
+      lastReturnReason: 'Receipt total is unreadable',
+    });
+    expect(s.notifications.calls[0].events[0]).toMatchObject({
+      type: 'outsource.returned',
+      data: { reason: 'Receipt total is unreadable' },
+    });
+  });
+});
+
+describe('the close tells the approvers (0004 AC-44)', () => {
+  it('sends outsource.approval_needed only when the close waits for approval', async () => {
+    const s = setup();
+    await s.service.close(
+      't1',
+      body({ finalCost: 25000 }),
+      admin,
+      defaultAbility(admin),
+    );
+    expect(s.notifications.calls[0].events).toEqual([
+      expect.objectContaining({ type: 'outsource.approval_needed' }),
+    ]);
+    const quiet = setup();
+    await quiet.service.close('t1', body(), admin, defaultAbility(admin));
+    expect(quiet.notifications.calls).toHaveLength(0);
   });
 });
