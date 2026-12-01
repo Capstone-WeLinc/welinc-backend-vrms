@@ -56,6 +56,7 @@ function fakeTx(opts: {
 }) {
   const deliveries: { data: Record<string, unknown> }[] = [];
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     repairTicket: {
       findUniqueOrThrow: jest.fn().mockResolvedValue({
         vehicleId: 'v1',

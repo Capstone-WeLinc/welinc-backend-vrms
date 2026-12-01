@@ -35,6 +35,7 @@ function setup(opts: {
   open?: { id: string; repairNumber: string } | null;
 }) {
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest
       .fn()
       .mockResolvedValue(

@@ -14,6 +14,7 @@ const TRUCK = '0b5e1f2a-3c4d-4e5f-8a9b-1c2d3e4f5a6b';
 function tx(ticket: Record<string, unknown>) {
   const created: { data: Record<string, unknown> }[] = [];
   const fake = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     repairTicket: { findUniqueOrThrow: jest.fn().mockResolvedValue(ticket) },
     $queryRaw: jest.fn().mockResolvedValue([{ at: AT }]),
     delivery: {

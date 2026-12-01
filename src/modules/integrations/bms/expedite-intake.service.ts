@@ -15,6 +15,7 @@ import { OPEN_STATUSES } from '../../vrms/ticket-statuses';
 import { payloadHash } from '../referrals/referral-intake';
 import type { ExpediteRequestDto } from './bms-integration.dto';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { publish, queueMessage } from '../../notifications/notify-channel';
 
 export type ExpediteAnswer = {
   requestId: string;
@@ -78,6 +79,7 @@ export class ExpediteIntakeService {
             payloadHash: hash,
           },
         });
+        await publish(tx, [queueMessage('expedite')]);
         // A system's change to a ticket names the system (AC-25); it is not a person's activity,
         // so lastActivityAt stays
         await tx.auditLog.create({

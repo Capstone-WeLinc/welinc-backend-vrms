@@ -37,6 +37,7 @@ function setup(
   opts: { count?: number; found?: Record<string, unknown> | null } = {},
 ) {
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     delivery: {
       findUnique: jest
         .fn()

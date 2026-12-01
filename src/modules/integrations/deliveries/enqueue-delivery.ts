@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Prisma } from '@prisma/client';
 import { KIND_ROUTES, type HttpKind } from './delivery-kinds';
+import { publish, queueMessage } from '../../notifications/notify-channel';
 
 export type EnqueueInput = {
   kind: HttpKind;
@@ -39,6 +40,7 @@ export async function enqueueDelivery(
       waitsForId: input.waitsForId,
     },
   });
+  await publish(tx, [queueMessage('deliveries')]);
   return id;
 }
 
@@ -69,6 +71,7 @@ export async function enqueueNotificationEmails(
       nextAttemptAt: dueAt,
     })),
   });
+  await publish(tx, [queueMessage('deliveries')]);
 }
 
 /**

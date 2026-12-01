@@ -16,6 +16,8 @@ import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../auth/permissions/current-ability.decorator';
 import { RequirePermission } from '../../auth/permissions/permission.decorators';
 import { RepairsService } from './repairs.service';
+import { TicketViewsService } from './ticket-views.service';
+import { TicketSeenDto } from './dto/ticket-seen.dto';
 import {
   DueDatePreviewResponse,
   TicketDetailResponse,
@@ -73,6 +75,7 @@ export class RepairsController {
     private readonly editsService: TicketEditsService,
     private readonly checklistEdits: ChecklistEditsService,
     private readonly upcomingTrips: UpcomingTripsService,
+    private readonly views: TicketViewsService,
   ) {}
 
   @ApiCreatedResponse({ type: TicketCreatedResponse })
@@ -93,12 +96,30 @@ export class RepairsController {
   @ApiErrors(400, [null, 'VALIDATION_FAILED'])
   @RequirePermission('ticket.view', 'ticket.view_all')
   @Get()
-  findAll(
+  async findAll(
     @Query() query: FindRepairsQueryDto,
     @Req() req: AuthRequest,
     @CurrentAbility() ability: AppAbility,
   ) {
-    return this.repairsService.findAll(query, ability, req.user.sub);
+    const result = await this.repairsService.findAll(
+      query,
+      ability,
+      req.user.sub,
+    );
+    if (!query.withChanged) return result;
+    // Spec 0037, AC-15: the dot, for the page's rows only
+    const changed = await this.views.changedSince(
+      req.user.sub,
+      result.data.map((t) => t.id),
+      ability,
+    );
+    return {
+      ...result,
+      data: result.data.map((t) => ({
+        ...t,
+        changedSinceSeen: changed.has(t.id),
+      })),
+    };
   }
 
   // Repair history (closed + cancelled), scoped the same way
@@ -142,6 +163,20 @@ export class RepairsController {
   @Get('vehicle-schedule')
   vehicleSchedule(@Query() query: VehicleScheduleQueryDto) {
     return this.upcomingTrips.forVehicle(query.vehicleId);
+  }
+
+  // Spec 0037, AC-14: the person has seen the ticket up to this time (404 when they can't read it)
+  @ApiErrors(400, [null, 'VALIDATION_FAILED'])
+  @RequirePermission('ticket.view', 'ticket.view_all')
+  @HttpCode(204)
+  @Put(':id/seen')
+  async markSeen(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: TicketSeenDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ): Promise<void> {
+    await this.views.markSeen(id, req.user.sub, dto.upTo, ability);
   }
 
   // Single repair detail; outside the caller's scope is a 403

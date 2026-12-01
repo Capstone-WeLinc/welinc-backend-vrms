@@ -3,6 +3,7 @@ import type { DeliveryKind, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import type { VersionColumn } from './delivery-kinds';
 import { LEASE_EXPIRED, LEASE_MS, type RowUpdate } from './retry-rule';
+import { publish, queueMessage } from '../../notifications/notify-channel';
 
 /** A row the worker claimed. `attempts` already counts the send about to happen. */
 export type ClaimedDelivery = {
@@ -138,6 +139,8 @@ export class DeliveryStore {
       where: { id: { in: ids }, status: 'PENDING' },
       data: { status: 'DISMISSED', dismissReason: reason, lastError: null },
     });
+    // Outside a ticket transaction: published right after the write
+    await publish(this.prisma, [queueMessage('deliveries')]);
   }
 
   /** The last version the other system accepted for this ticket (0 before the first message). */
@@ -186,6 +189,7 @@ export class DeliveryStore {
         where: { id, status: 'PENDING' },
         data,
       });
+      await publish(tx, [queueMessage('deliveries')]);
       if (count === 1 && update.status === 'SENT' && version) {
         // Raw SQL on purpose: Prisma's @updatedAt would move the ticket's updatedAt and make
         // every open edit dialog on it stale, for a change no person made

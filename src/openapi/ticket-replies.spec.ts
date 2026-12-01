@@ -9,6 +9,7 @@ import { RepairsController } from '../modules/vrms/repairs.controller';
 import { RepairsService } from '../modules/vrms/repairs.service';
 import { TicketEditsService } from '../modules/vrms/ticket-edits.service';
 import { UpcomingTripsService } from '../modules/integrations/bms/upcoming-trips.service';
+import { TicketViewsService } from '../modules/vrms/ticket-views.service';
 import { expectReplyMatches } from './expect-reply';
 
 // covers: VRMS spec 0026 AC-6. The four ticket routes of AC-5 run through a testing module with the
@@ -260,6 +261,7 @@ async function start(
       { provide: TicketEditsService, useValue: {} },
       { provide: ChecklistEditsService, useValue: {} },
       { provide: UpcomingTripsService, useValue: {} },
+      { provide: TicketViewsService, useValue: {} },
     ],
   }).compile();
   const nest = moduleRef.createNestApplication<NestExpressApplication>();

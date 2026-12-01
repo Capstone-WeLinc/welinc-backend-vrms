@@ -8,6 +8,7 @@ const AT = new Date('2026-11-27T03:04:05.678Z');
 function tx(ticket: Record<string, unknown>) {
   const created: { data: Record<string, unknown> }[] = [];
   const fake = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     repairTicket: { findUniqueOrThrow: jest.fn().mockResolvedValue(ticket) },
     $queryRaw: jest.fn().mockResolvedValue([{ at: AT }]),
     delivery: {

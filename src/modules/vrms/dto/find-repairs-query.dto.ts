@@ -47,6 +47,14 @@ export class FindRepairsQueryDto {
   @IsBoolean()
   truckRemoved?: boolean;
 
+  // Spec 0037, AC-15: only the repair list page asks, so the dashboard's large calls pay nothing
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
+  @IsBoolean()
+  withChanged?: boolean;
+
   // VRMS spec 0027, AC-4: a sidebar preset (open, signoff, mine, active, sentBack, done). Checked
   // in the service, so an unknown one answers 400 VALIDATION_FAILED and a forbidden one 403.
   @IsOptional()

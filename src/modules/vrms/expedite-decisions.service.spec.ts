@@ -62,7 +62,9 @@ function setup(
       }
       return Promise.resolve([{ at: CLOCK }]);
     }),
-    $executeRaw: jest.fn(() => {
+    $executeRaw: jest.fn((strings: TemplateStringsArray) => {
+      // The queue signal (spec 0037) is no ticket lock
+      if (strings.join('?').includes('pg_notify')) return Promise.resolve(1);
       calls.push('ticket lock');
       return Promise.resolve(1);
     }),

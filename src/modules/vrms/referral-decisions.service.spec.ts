@@ -74,6 +74,7 @@ function setup(
         };
   const calls: string[] = [];
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest.fn((strings: TemplateStringsArray) => {
       const sql = strings.join('?');
       if (sql.includes('FROM referrals')) {

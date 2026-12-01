@@ -428,6 +428,12 @@ export class TicketView {
   })
   transferPending!: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'Only with withChanged=true: someone else changed the ticket since this person last opened it (spec 0037, AC-15)',
+  })
+  changedSinceSeen?: boolean;
+
   @ApiProperty({ type: TicketAbilitiesView })
   can!: TicketAbilitiesView;
 

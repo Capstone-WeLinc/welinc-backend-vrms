@@ -31,6 +31,7 @@ import {
   NotificationsService,
   personActor,
 } from '../notifications/notifications.service';
+import { publish, queueMessage } from '../notifications/notify-channel';
 
 // Spec 0029 (child 0003), AC-18 and AC-19: the waiting BMS expedite requests, and a person's
 // answer to one. Routes check integration.respond. Locks go ticket first, then the request, the
@@ -175,6 +176,7 @@ export class ExpediteDecisionsService {
           decidedAt: now,
         },
       });
+      await publish(tx, [queueMessage('expedite')]);
       // Spec 0031, AC-31: a raised priority and a new date reach each mechanic as one item
       await this.notifications.notify(
         tx,
@@ -233,6 +235,7 @@ export class ExpediteDecisionsService {
           decidedAt: now,
         },
       });
+      await publish(tx, [queueMessage('expedite')]);
       await tx.auditLog.create({
         data: {
           repairTicketId: ticket.id,

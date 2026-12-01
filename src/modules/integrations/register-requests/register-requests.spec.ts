@@ -54,6 +54,7 @@ describe('register request payload', () => {
 function fakePrisma(over: { vehicle?: unknown; createError?: Error } = {}) {
   const deliveries: { data: Record<string, unknown> }[] = [];
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     registerRequest: {
       create: over.createError
         ? jest.fn().mockRejectedValue(over.createError)
