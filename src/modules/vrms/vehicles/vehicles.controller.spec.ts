@@ -21,11 +21,20 @@ describe('VehiclesController permissions (AC-14)', () => {
     expect(keysOf(method)).toEqual(['vehicle.manage']);
   });
 
+  // Spec 0036, AC-12: the truck history opens to ticket readers; the service narrows mechanics
+  it('history needs a ticket read key or vehicle.manage', () => {
+    expect(keysOf('history')).toEqual([
+      'ticket.view',
+      'ticket.view_all',
+      'vehicle.manage',
+    ]);
+  });
+
   it('leaves no route without a key', () => {
     const methods = Object.getOwnPropertyNames(proto).filter(
       (name) => name !== 'constructor' && typeof proto[name] === 'function',
     );
-    expect(methods.length).toBe(2);
+    expect(methods.length).toBe(3);
     for (const method of methods) {
       expect(keysOf(method)).toBeDefined();
     }

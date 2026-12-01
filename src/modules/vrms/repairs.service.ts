@@ -970,6 +970,7 @@ export class RepairsService {
           verifiedByUserId: true,
           verifiedByName: true,
           verifiedAt: true,
+          vehicleId: true,
           vehicle: { select: { plateNumber: true, model: true } },
           driver: { select: { name: true } },
           garage: { select: { name: true } },
@@ -1022,6 +1023,8 @@ export class RepairsService {
         id: t.id,
         repairNumber: t.repairNumber,
         status: t.repairStatus,
+        // Spec 0036, AC-8: the plate opens the truck history
+        vehicleId: t.vehicleId,
         vehiclePlate: t.vehicle.plateNumber,
         vehicleModel: t.vehicle.model,
         // Spec 0029, AC-12: null on a ticket opened from a VMMS referral
