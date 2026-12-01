@@ -20,6 +20,7 @@ import {
 } from './referral-intake';
 import type { RepairReferralDto } from './repair-referral.dto';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { publish, queueMessage } from '../../notifications/notify-channel';
 
 export type IntakeAnswer = {
   referralId: string;
@@ -102,6 +103,7 @@ export class ReferralIntakeService {
             payloadHash: hash,
           },
         });
+        await publish(tx, [queueMessage('referrals')]);
         // Spec 0031: integration.respond holders hear of it; a resend never reaches here
         await this.notifications.notify(tx, { userId: null, name: 'VMMS' }, [
           { type: 'referral.received', referralId: dto.referralId },

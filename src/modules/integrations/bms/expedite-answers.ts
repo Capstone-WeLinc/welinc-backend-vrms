@@ -6,6 +6,7 @@ import {
   systemActor,
 } from '../../vrms/audit-events';
 import { enqueueDelivery } from '../deliveries/enqueue-delivery';
+import { publish, queueMessage } from '../../notifications/notify-channel';
 
 // Spec 0029 (child 0003), AC-19: VRMS's answer to a BMS expedite request, and the auto decline
 // when a ticket closes or is cancelled. Both run inside the transaction that decides the request.
@@ -79,6 +80,7 @@ export async function declineWaitingExpedites(
       where: { id: request.id },
       data: { status: 'DECLINED', responseReason: reason, decidedAt: now },
     });
+    await publish(tx, [queueMessage('expedite')]);
     await tx.auditLog.create({
       data: {
         repairTicketId: ticket.id,

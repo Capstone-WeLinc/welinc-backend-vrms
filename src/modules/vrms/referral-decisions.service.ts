@@ -44,6 +44,7 @@ import {
   NotificationsService,
   personActor,
 } from '../notifications/notifications.service';
+import { publish, queueMessage } from '../notifications/notify-channel';
 
 // Spec 0029 (child 0002), AC-9 to AC-11: the two decisions on a VMMS referral besides opening a
 // ticket from it (that one goes through RepairsService.create). The route checks
@@ -171,6 +172,7 @@ export class ReferralDecisionsService {
           decidedAt: now,
         },
       });
+      await publish(tx, [queueMessage('referrals')]);
       // VMMS refuses a LINKS_UPDATED that adds no schedule (ask 5): a second referral for a
       // schedule already on the ticket goes as STATUS_UPDATED with the new referral id
       // A fuel anomaly referral has no schedule, so it always goes as STATUS_UPDATED (child 0005)
@@ -232,6 +234,7 @@ export class ReferralDecisionsService {
           decidedAt: now,
         },
       });
+      await publish(tx, [queueMessage('referrals')]);
       await tx.auditLog.create({
         data: {
           repairTicketId: null,

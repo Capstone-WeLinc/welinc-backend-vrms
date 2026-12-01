@@ -12,6 +12,7 @@ function tx(waiting: { id: string; jobOrderNumber: string }[]) {
   const deliveries: { data: Record<string, unknown> }[] = [];
   const audits: { data: Record<string, unknown> }[] = [];
   const fake = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $queryRaw: jest.fn((strings: TemplateStringsArray) =>
       Promise.resolve(
         strings.join('').includes('clock_timestamp') ? [{ at: AT }] : waiting,

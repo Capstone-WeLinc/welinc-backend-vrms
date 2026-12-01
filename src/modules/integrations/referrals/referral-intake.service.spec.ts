@@ -48,7 +48,10 @@ function setup(
     fleetDown?: boolean;
   } = {},
 ) {
-  const tx = { referral: { create: jest.fn().mockResolvedValue({}) } };
+  const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
+    referral: { create: jest.fn().mockResolvedValue({}) },
+  };
   const prisma = {
     referral: { findUnique: jest.fn().mockResolvedValue(opts.stored ?? null) },
     vehicle: {

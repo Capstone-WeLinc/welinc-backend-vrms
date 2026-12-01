@@ -21,6 +21,7 @@ import {
   olderThan,
 } from '../../vrms/audit-events';
 import { CHANGE_REASON, queueBmsRepairUpdate } from '../bms/bms-repair-updates';
+import { publish, queueMessage } from '../../notifications/notify-channel';
 
 // Spec 0029 (child 0004), AC-22: the Deliveries tab of the Audit Logs page. Reading needs
 // audit.view (the route checks it); Retry and Dismiss need integration.respond.
@@ -250,6 +251,7 @@ export class DeliveriesService {
           message: 'Only a failed message can be retried or dismissed.',
         });
       }
+      await publish(tx, [queueMessage('deliveries')]);
       await tx.auditLog.create({
         data: {
           repairTicketId: row.repairTicketId,
