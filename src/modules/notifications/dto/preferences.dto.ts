@@ -52,10 +52,21 @@ export class PushChoiceReply {
   default!: boolean;
 }
 
+export class PreferenceExampleReply {
+  @ApiProperty({ example: 'REP-20261201-A1B2 closed' }) title!: string;
+  @ApiProperty({ example: 'Alex Cruz verified and closed ABC 1234.' })
+  message!: string;
+}
+
 export class PreferenceTypeReply {
   @ApiProperty({ example: 'ticket.verified' }) type!: string;
   @ApiProperty({ example: 'Your ticket is verified and closed' })
   label!: string;
+  @ApiProperty({
+    type: PreferenceExampleReply,
+    description: 'The wording over made up sample data, for a preview',
+  })
+  example!: PreferenceExampleReply;
   @ApiProperty({
     enum: [
       'Your work',

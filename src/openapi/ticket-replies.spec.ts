@@ -11,6 +11,7 @@ import { TicketEditsService } from '../modules/vrms/ticket-edits.service';
 import { TicketTimelineService } from '../modules/vrms/ticket-timeline.service';
 import { UpcomingTripsService } from '../modules/integrations/bms/upcoming-trips.service';
 import { TicketViewsService } from '../modules/vrms/ticket-views.service';
+import { TicketRowFactsService } from '../modules/vrms/ticket-row-facts.service';
 import { expectReplyMatches } from './expect-reply';
 
 // covers: VRMS spec 0026 AC-6. The four ticket routes of AC-5 run through a testing module with the
@@ -147,6 +148,16 @@ const COSTED = {
 /** `present`: one ticket in full. */
 const DETAIL = {
   ...COSTED,
+  issues: [
+    {
+      ...ISSUE,
+      knowledgeHint: {
+        recurringCount: 0,
+        recurring: false,
+        suggestionOpen: true,
+      },
+    },
+  ],
   moves: [
     {
       to: 'FOR_VERIFICATION',
@@ -251,7 +262,13 @@ const DETAIL = {
 const DETAIL_PLAIN = {
   ...ROW,
   issues: [
-    { ...ISSUE, knowledgeEntry: null, categoryId: null, categoryName: null },
+    {
+      ...ISSUE,
+      knowledgeEntry: null,
+      categoryId: null,
+      categoryName: null,
+      knowledgeHint: null,
+    },
   ],
   moves: [],
   lastRejection: null,
@@ -305,6 +322,20 @@ async function start(
       { provide: UpcomingTripsService, useValue: {} },
       { provide: TicketViewsService, useValue: {} },
       { provide: TicketTimelineService, useValue: {} },
+      {
+        provide: TicketRowFactsService,
+        useValue: {
+          add: (rows: object[]) =>
+            Promise.resolve(
+              rows.map((row) => ({
+                ...row,
+                sendBackCount: 1,
+                afterPhotoCount: null,
+                afterPhotoThumbUrl: null,
+              })),
+            ),
+        },
+      },
     ],
   }).compile();
   const nest = moduleRef.createNestApplication<NestExpressApplication>();

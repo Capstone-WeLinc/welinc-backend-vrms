@@ -144,6 +144,7 @@ import {
   resolutionData,
   STALE_TICKET,
 } from './ticket-knowledge';
+import { loadKnowledgeHints } from '../knowledge/knowledge-hints';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -2003,6 +2004,7 @@ export class RepairsService {
       override,
       vehicleOpenTicket,
       outsourceJobs,
+      knowledgeHints,
     ] = await Promise.all([
       loadStats(
         this.prisma,
@@ -2032,6 +2034,15 @@ export class RepairsService {
         where: { repairTicketId: ticket.id },
         orderBy: { sequence: 'desc' },
       }),
+      // Spec 0035, AC-37: only for who may suggest, while the module is on
+      this.settings.isModuleOn('knowledge') &&
+      ability.can('create', 'KnowledgeSuggestion')
+        ? loadKnowledgeHints(
+            this.prisma,
+            issues,
+            this.settings.get('knowledge.group_min_size'),
+          )
+        : null,
     ]);
     const openJob = outsourceJobs.find((j) =>
       OPEN_JOB_STATES.includes(j.state),
@@ -2049,8 +2060,13 @@ export class RepairsService {
     const hours = new Map(
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
     );
+    const base = this.formatTicket(ticket, ability, hours);
     return {
-      ...this.formatTicket(ticket, ability, hours),
+      ...base,
+      issues: base.issues.map((issue) => ({
+        ...issue,
+        knowledgeHint: knowledgeHints?.get(issue.id) ?? null,
+      })),
       // Single ticket responses only; list rows carry neither (spec 0014, AC-13, AC-14)
       moves: this.movesOut(ticket, ability, photoCounts),
       lastRejection,

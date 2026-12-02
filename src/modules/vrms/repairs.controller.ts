@@ -17,6 +17,7 @@ import { CurrentAbility } from '../../auth/permissions/current-ability.decorator
 import { RequirePermission } from '../../auth/permissions/permission.decorators';
 import { RepairsService } from './repairs.service';
 import { TicketViewsService } from './ticket-views.service';
+import { TicketRowFactsService } from './ticket-row-facts.service';
 import { TicketSeenDto } from './dto/ticket-seen.dto';
 import {
   DueDatePreviewResponse,
@@ -78,6 +79,7 @@ export class RepairsController {
     private readonly upcomingTrips: UpcomingTripsService,
     private readonly views: TicketViewsService,
     private readonly timeline: TicketTimelineService,
+    private readonly rowFacts: TicketRowFactsService,
   ) {}
 
   @ApiCreatedResponse({ type: TicketCreatedResponse })
@@ -108,7 +110,9 @@ export class RepairsController {
       ability,
       req.user.sub,
     );
-    if (!query.withChanged) return result;
+    // Spec 0035, AC-36
+    const rows = await this.rowFacts.add(result.data);
+    if (!query.withChanged) return { ...result, data: rows };
     // Spec 0037, AC-15: the dot, for the page's rows only
     const changed = await this.views.changedSince(
       req.user.sub,
@@ -117,7 +121,7 @@ export class RepairsController {
     );
     return {
       ...result,
-      data: result.data.map((t) => ({
+      data: rows.map((t) => ({
         ...t,
         changedSinceSeen: changed.has(t.id),
       })),
@@ -127,11 +131,12 @@ export class RepairsController {
   // Repair history (closed + cancelled), scoped the same way
   @RequirePermission('ticket.view', 'ticket.view_all')
   @Get('history')
-  findHistory(
+  async findHistory(
     @Query() query: HistoryQueryDto,
     @CurrentAbility() ability: AppAbility,
   ) {
-    return this.repairsService.findHistory(query, ability);
+    const result = await this.repairsService.findHistory(query, ability);
+    return { ...result, data: await this.rowFacts.add(result.data) };
   }
 
   // Audit timeline, keyset paged (declared before :id)

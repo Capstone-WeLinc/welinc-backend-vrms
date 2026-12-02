@@ -2,7 +2,11 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { RepairStatus } from '@prisma/client';
 import { UserRole } from '../../auth/built-in-roles.testing';
 import { PrismaService } from '../../shared/prisma.service';
-import { defaultAbility } from '../../auth/permissions/permissions.fake';
+import { buildAbility } from '../../auth/permissions/ability.factory';
+import {
+  defaultAbility,
+  defaultKeys,
+} from '../../auth/permissions/permissions.fake';
 import { RepairsService } from './repairs.service';
 import { FakeSettings } from '../../settings/settings.fake';
 import { FakeEmbeddings } from '../ai/embedding.fake';
@@ -149,6 +153,8 @@ function setupLink(
     $queryRaw: jest.fn().mockResolvedValue([]),
   };
   const prisma = {
+    // Spec 0035, AC-37: the detail reply reads open suggestions
+    knowledgeSuggestion: { findMany: jest.fn().mockResolvedValue([]) },
     // Spec 0029 (child 0005): no retirement waits
     retirementRequest: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -196,6 +202,30 @@ function setupLink(
     ),
   };
 }
+
+// Spec 0035, AC-37
+describe('the detail reply knowledgeHint', () => {
+  const detail = async (ability = defaultAbility(admin)) => {
+    const { prisma, service } = setupLink();
+    const res = await service.present(fullTicket() as never, ability);
+    return { prisma, hints: res.issues.map((i) => i.knowledgeHint) };
+  };
+
+  it('is there for a caller who may suggest', async () => {
+    const { hints } = await detail();
+    expect(hints.length).toBeGreaterThan(0);
+    expect(hints.every((h) => h !== null)).toBe(true);
+  });
+
+  it('is null, and nothing is read, for a caller who may not', async () => {
+    const keys = defaultKeys(['ADMIN']);
+    keys.delete('knowledge.suggest');
+    const ability = buildAbility(admin.sub, keys);
+    const { prisma, hints } = await detail(ability);
+    expect(hints.every((h) => h === null)).toBe(true);
+    expect(prisma.knowledgeSuggestion.findMany).not.toHaveBeenCalled();
+  });
+});
 
 describe('RepairsService.linkKnowledge', () => {
   it('relinks: clears the old checklist, copies the new steps and logs KNOWLEDGE_LINK', async () => {

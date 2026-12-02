@@ -360,6 +360,57 @@ export class AttachmentsService {
     };
   }
 
+  /**
+   * VRMS spec 0035, AC-36: each ticket's live After photo count and the newest one's thumbnail
+   * link, in one read. The caller has already scoped the ticket ids.
+   */
+  async afterPhotoSummaries(
+    ticketIds: string[],
+    now: Date = new Date(),
+  ): Promise<Map<string, { count: number; thumbnailUrl: string | null }>> {
+    if (ticketIds.length === 0) return new Map();
+    const rows = await this.prisma.attachment.findMany({
+      where: {
+        repairTicketId: { in: ticketIds },
+        kind: AttachmentKind.PROOF,
+        deletedAt: null,
+        purgedAt: null,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { repairTicketId: true, fileName: true, thumbnailKey: true },
+    });
+    const byTicket = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const list = byTicket.get(row.repairTicketId) ?? [];
+      list.push(row);
+      byTicket.set(row.repairTicketId, list);
+    }
+    return new Map(
+      await Promise.all(
+        [...byTicket].map(async ([ticketId, list]) => {
+          const thumbnailUrl = await this.thumbnailLink(list[0], now).catch(
+            // A list never fails because file storage is away
+            () => null,
+          );
+          return [ticketId, { count: list.length, thumbnailUrl }] as const;
+        }),
+      ),
+    );
+  }
+
+  private async thumbnailLink(
+    row: Pick<Attachment, 'fileName' | 'thumbnailKey'>,
+    now: Date,
+  ): Promise<string | null> {
+    if (!row.thumbnailKey) return null;
+    return this.store.readUrl(
+      row.thumbnailKey,
+      row.fileName.replace(/\.[^.]*$/, '') + '.webp',
+      'image/webp',
+      now,
+    );
+  }
+
   /** AC-16: the ticket when the caller may read it, else 404. */
   async findVisibleTicket(ability: AppAbility, id: string): Promise<Ticket> {
     const scope = readableTickets(ability);
@@ -1116,14 +1167,7 @@ export class AttachmentsService {
   ): Promise<AttachmentView> {
     const [url, thumbnailUrl] = await Promise.all([
       this.store.readUrl(row.storageKey, row.fileName, row.mimeType, now),
-      row.thumbnailKey
-        ? this.store.readUrl(
-            row.thumbnailKey,
-            row.fileName.replace(/\.[^.]*$/, '') + '.webp',
-            'image/webp',
-            now,
-          )
-        : Promise.resolve(null),
+      this.thumbnailLink(row, now),
     ]);
     return {
       id: row.id,
