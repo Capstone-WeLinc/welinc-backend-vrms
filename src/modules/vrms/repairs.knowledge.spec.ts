@@ -181,6 +181,8 @@ function setupLink(
     // lastRejection on an In progress response (spec 0014, AC-14)
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
+    // Spec 0038: the detail's outside shop job
+    outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
   };
   return {
     tx,
@@ -401,6 +403,8 @@ describe('RepairsService.create with a common issue', () => {
       // lastRejection, as the fixture ticket is In progress (spec 0014, AC-14)
       auditLog: { findMany: jest.fn().mockResolvedValue([]) },
       attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
+      // Spec 0038: the detail's outside shop job
+      outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(),
     };
     withDueDateMocks(prisma);

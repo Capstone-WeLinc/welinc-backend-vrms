@@ -5,6 +5,8 @@ import {
   KIND_RULES,
   PHOTO_KINDS,
   photoKindFor,
+  visibleAttachmentWhere,
+  visibleKinds,
 } from './attachment-kinds';
 
 // Spec 0017, AC-4, AC-9, AC-15, AC-16: what each kind accepts and which right and cap it follows.
@@ -48,7 +50,13 @@ describe('KIND_RULES (AC-4)', () => {
 
   it('has a rule, a label and a human readable accepts text for every kind', () => {
     expect(ATTACHMENT_KINDS.sort()).toEqual(
-      ['OTHER_DOCUMENT', 'PROOF', 'RECEIPT', 'VEHICLE_PHOTO'].sort(),
+      [
+        'JOB_ORDER',
+        'OTHER_DOCUMENT',
+        'PROOF',
+        'RECEIPT',
+        'VEHICLE_PHOTO',
+      ].sort(),
     );
     for (const kind of ATTACHMENT_KINDS) {
       expect(KIND_RULES[kind].label).not.toBe('');
@@ -67,10 +75,60 @@ describe('add rights and visibility (AC-15, AC-16)', () => {
 
   it('marks exactly the cost paperwork as costs only', () => {
     const costsOnly = ATTACHMENT_KINDS.filter((k) => KIND_RULES[k].costsOnly);
-    expect(costsOnly.sort()).toEqual(['OTHER_DOCUMENT', 'RECEIPT']);
+    expect(costsOnly.sort()).toEqual([
+      'JOB_ORDER',
+      'OTHER_DOCUMENT',
+      'RECEIPT',
+    ]);
   });
 
   it('counts receipts and other documents against the document cap (AC-9)', () => {
     expect([...DOCUMENT_KINDS].sort()).toEqual(['OTHER_DOCUMENT', 'RECEIPT']);
+  });
+});
+
+describe('visibleAttachmentWhere (spec 0038, AC-3 and 0002 AC-28)', () => {
+  const none = {
+    canViewCosts: false,
+    outsource: false,
+    outsourceCosts: false,
+    outsourceApprove: false,
+  };
+
+  it('keeps the plain kind filter for ticket.costs.view holders', () => {
+    expect(
+      visibleAttachmentWhere({ ...none, canViewCosts: true, outsource: true }),
+    ).toEqual({ kind: { in: visibleKinds(true) } });
+  });
+
+  it('shows no cost paperwork to someone with no shop key', () => {
+    expect(visibleAttachmentWhere(none)).toEqual({
+      kind: { in: visibleKinds(false) },
+    });
+  });
+
+  it('adds job linked receipts and job orders for the shop money key', () => {
+    const where = visibleAttachmentWhere({ ...none, outsourceCosts: true });
+    expect(where.OR).toContainEqual({
+      kind: { in: ['RECEIPT', 'JOB_ORDER'] },
+      outsourcedJobId: { not: null },
+    });
+  });
+
+  it('adds the paperwork of jobs awaiting approval for approvers', () => {
+    const where = visibleAttachmentWhere({ ...none, outsourceApprove: true });
+    expect(where.OR).toContainEqual({
+      kind: { in: ['RECEIPT', 'JOB_ORDER'] },
+      outsourcedJob: { state: 'AWAITING_APPROVAL' },
+    });
+  });
+
+  it('adds only job orders with no authorized amount for ticket.outsource alone', () => {
+    const where = visibleAttachmentWhere({ ...none, outsource: true });
+    expect(where.OR).toHaveLength(2);
+    expect(where.OR).toContainEqual({
+      kind: 'JOB_ORDER',
+      outsourcedJob: { authorizedAmount: null },
+    });
   });
 });

@@ -11,6 +11,10 @@ export const NOTIFICATION_TYPES = [
   'transfer.requested',
   'transfer.approved',
   'transfer.rejected',
+  // Spec 0038, 0004 AC-44 and AC-46: outside shop costs waiting for approval, and the answer
+  'outsource.approval_needed',
+  'outsource.approved',
+  'outsource.returned',
   'ticket.sent_back',
   'ticket.verify_requested',
   'ticket.verified',
@@ -47,7 +51,11 @@ export type NotificationTargetType = 'REPAIR_TICKET' | 'REFERRAL';
 export type RecipientRule =
   | { kind: 'changed' }
   | { kind: 'assigned' }
-  | { kind: 'permission'; key: PermissionKey };
+  | { kind: 'permission'; key: PermissionKey }
+  // Spec 0038: the sender and the closer of the ticket's open (or just decided) shop job. The
+  // sender holds an outsourced ticket's deadline (0002 AC-21), so a locked bell covers them too
+  | { kind: 'outsourceSender' }
+  | { kind: 'outsourceCloser' };
 
 /** The values one item's text is filled from, frozen into `data` at create. */
 export type NotificationData = Record<string, string | number | null>;
@@ -203,6 +211,52 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
       message: `${actor} rejected your handoff of ${s(d, 'plate')}: "${s(d, 'reason')}"`,
     }),
   },
+  // Spec 0038, 0004 AC-44 and AC-46
+  'outsource.approval_needed': {
+    label: 'An outside shop cost waits for approval',
+    group: 'Requests',
+    category: 'REPAIR',
+    severity: () => 'WARNING',
+    recipients: [{ kind: 'permission', key: 'ticket.outsource.approve' }],
+    bellLocked: 'none',
+    emailDefault: true,
+    pushDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `${s(d, 'repairNumber')} waits for approval`,
+      message: `${actor} closed the shop job for ${s(d, 'plate')} at ${s(d, 'shop')}. The cost needs your approval.`,
+    }),
+  },
+  'outsource.approved': {
+    label: 'Your outside shop job is approved',
+    group: 'Your work',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'outsourceCloser' }, { kind: 'outsourceSender' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `${s(d, 'repairNumber')} shop cost approved`,
+      message: `${actor} approved the ${s(d, 'shop')} job for ${s(d, 'plate')}. The ticket is closed.`,
+    }),
+  },
+  'outsource.returned': {
+    label: 'Your outside shop close is returned',
+    group: 'Your work',
+    category: 'REPAIR',
+    severity: () => 'WARNING',
+    recipients: [{ kind: 'outsourceCloser' }],
+    bellLocked: 'none',
+    emailDefault: true,
+    pushDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `${s(d, 'repairNumber')} shop job returned`,
+      message: `${actor} returned the ${s(d, 'shop')} job for ${s(d, 'plate')}: "${s(d, 'reason')}"`,
+    }),
+  },
   'ticket.sent_back': {
     label: 'Your ticket is sent back',
     group: 'Your work',
@@ -341,7 +395,8 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     group: 'Deadlines',
     category: 'DEADLINE',
     severity: () => 'WARNING',
-    recipients: [{ kind: 'assigned' }],
+    // Spec 0038, 0002 AC-21: an outsourced ticket's deadline is its sender's
+    recipients: [{ kind: 'assigned' }, { kind: 'outsourceSender' }],
     bellLocked: 'none',
     emailDefault: false,
     pushDefault: true,
@@ -358,6 +413,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     severity: () => 'CRITICAL',
     recipients: [
       { kind: 'assigned' },
+      { kind: 'outsourceSender' },
       { kind: 'permission', key: 'ticket.verify' },
     ],
     bellLocked: 'assigned',

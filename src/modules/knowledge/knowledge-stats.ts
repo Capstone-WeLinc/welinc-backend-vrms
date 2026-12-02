@@ -94,7 +94,10 @@ export async function loadStats(
   const rows = await prisma.$queryRaw<StatsRow[]>(Prisma.sql`
     WITH linked AS (
       SELECT ri.knowledge_entry_id AS entry_id, ri.hours_spent, t.id AS ticket_id, t.repair_status,
-             t.created_at, t.closed_at, t.total_cost
+             t.created_at, t.closed_at, t.total_cost,
+             -- Spec 0038, AC-6c: a ticket an outside shop finished skews in house days and cost
+             EXISTS (SELECT 1 FROM outsourced_jobs j
+                     WHERE j.repair_ticket_id = t.id AND j.state = 'CLOSED') AS at_shop
       FROM repair_issues ri
       JOIN repair_tickets t ON t.id = ri.repair_ticket_id
       WHERE ri.knowledge_entry_id = ANY(${entryIds}::uuid[]) AND t.repair_status <> 'CANCELLED'
@@ -116,7 +119,7 @@ export async function loadStats(
       FROM (
         SELECT DISTINCT entry_id, ticket_id, created_at, closed_at
         FROM linked
-        WHERE repair_status = 'CLOSED' AND closed_at IS NOT NULL
+        WHERE repair_status = 'CLOSED' AND closed_at IS NOT NULL AND NOT at_shop
       ) d
       GROUP BY entry_id
     ),
@@ -125,7 +128,7 @@ export async function loadStats(
              (percentile_cont(0.5) WITHIN GROUP (ORDER BY total_cost))::float8 AS cost_median,
              count(*)::int AS cost_samples
       FROM linked l
-      WHERE repair_status = 'CLOSED' AND total_cost IS NOT NULL
+      WHERE repair_status = 'CLOSED' AND total_cost IS NOT NULL AND NOT at_shop
         AND (SELECT count(*) FROM repair_issues r2 WHERE r2.repair_ticket_id = l.ticket_id) = 1
       GROUP BY entry_id
     )

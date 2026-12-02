@@ -147,6 +147,14 @@ export const TICKET_MOVES: readonly TicketMove[] = [
     kind: 'cancel',
     label: 'Cancel ticket',
   },
+  {
+    // Spec 0038, AC-1: Bring back in house, when the shop can't do the job
+    id: 'M15',
+    from: [S.OUTSOURCED],
+    to: S.OPEN,
+    trigger: 'outsource',
+    kind: 'back',
+  },
 ];
 
 /** The one move from `from` to `to`, of any trigger. */
@@ -164,25 +172,21 @@ export function statusMovesFrom(from: RepairStatus): TicketMove[] {
   );
 }
 
-/** What the owner feature's action is called, for a move the status endpoint may not make. */
-const OWNER_ACTION: Record<
-  Exclude<MoveTrigger, 'status' | 'override'>,
-  (to: RepairStatus) => string
-> = {
-  assignment: (to) =>
-    to === S.ASSIGNED
-      ? 'when a mechanic is assigned'
-      : 'when its last mechanic is removed',
-  hold: (to) =>
-    to === S.ON_HOLD ? 'when a hold is filed' : 'when its hold ends',
-  outsource: (to) =>
-    to === S.OUTSOURCED
-      ? 'when it is sent to an outside shop'
-      : "when the outside shop's receipt and cost are in",
-  approval: (to) =>
-    to === S.CLOSED
-      ? 'when its outside cost is approved'
-      : 'when its outside cost is rejected',
+/**
+ * What the owner feature's action is called, per move the status endpoint may not make. Spec
+ * 0038 gives the outside shop moves (M9 to M13, M15) their own plain texts.
+ */
+const OWNER_ACTION: Record<string, string> = {
+  M1: 'when a mechanic is assigned',
+  M2: 'when its last mechanic is removed',
+  M7: 'when a hold is filed',
+  M8: 'when its hold ends',
+  M9: 'when it is sent to an outside shop',
+  M10: 'when its shop job is closed and the cost needs approval',
+  M11: 'when its shop job is closed',
+  M12: 'when its shop cost is approved',
+  M13: 'when an approver returns its shop job',
+  M15: 'when it is brought back in house',
 };
 
 /** The message of a 400 INVALID_TRANSITION from the status endpoint (AC-3). */
@@ -192,7 +196,8 @@ export function invalidMoveMessage(
 ): string {
   const move = findMove(from, to);
   if (move && move.trigger !== 'status' && move.trigger !== 'override') {
-    return `A ticket goes ${STATUS_LABELS[to]} ${OWNER_ACTION[move.trigger](to)}, not from here.`;
+    const action = OWNER_ACTION[move.id] ?? 'from its own action';
+    return `A ticket goes ${STATUS_LABELS[to]} ${action}, not from here.`;
   }
   if (from === to) return `This ticket is already ${STATUS_LABELS[to]}.`;
   return `Can't move a ticket from '${STATUS_LABELS[from]}' to '${STATUS_LABELS[to]}'.`;

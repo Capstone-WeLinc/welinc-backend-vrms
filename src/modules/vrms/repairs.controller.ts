@@ -31,7 +31,6 @@ import {
   AddIssueDto,
   EditIssueDto,
   EditTicketDetailsDto,
-  PickOutsideShopDto,
   SetMechanicsDto,
   TicketEditDto,
 } from './dto/edit-ticket.dto';
@@ -253,22 +252,6 @@ export class RepairsController {
     return this.repairsService.overrideStatus(id, dto, req.user, ability);
   }
 
-  // Spec 0029, AC-36: the outside shop on a ticket outsourced before the picker existed
-  @ApiOkResponse({ type: TicketDetailResponse })
-  @ApiErrors(400, [null, 'SHOP_NOT_FOUND', 'TICKET_LOCKED'])
-  @ApiErrors(409, [null, 'NOT_OUTSOURCED', 'SHOP_ALREADY_SET'])
-  @ApiErrors(503, ['VMMS_UNAVAILABLE'])
-  @RequirePermission('ticket.edit')
-  @Put(':id/outside-shop')
-  pickOutsideShop(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: PickOutsideShopDto,
-    @Req() req: AuthRequest,
-    @CurrentAbility() ability: AppAbility,
-  ) {
-    return this.editsService.pickOutsideShop(id, dto, req.user, ability);
-  }
-
   // Link, relink or unlink a known fix (spec 0007, AC-29)
   @RequirePermission('ticket.work', 'ticket.administer')
   @Patch(':id/issues/:issueId/knowledge')
@@ -439,7 +422,7 @@ export class RepairsController {
   @RequirePermission('ticket.due_date.edit')
   @Post(':id/due-date/automatic')
   @ApiOkResponse({ type: TicketDetailResponse })
-  @ApiErrors(409, [null, 'TICKET_NOT_OPEN', 'NOT_MANUAL'])
+  @ApiErrors(409, [null, 'TICKET_NOT_OPEN', 'NOT_MANUAL', 'SHOP_DATE'])
   resetDueDate(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ResetDueDateDto,

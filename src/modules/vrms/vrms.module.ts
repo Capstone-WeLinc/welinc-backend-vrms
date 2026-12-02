@@ -27,12 +27,18 @@ import { ExpediteDecisionsController } from './expedite-decisions.controller';
 import { ExpediteDecisionsService } from './expedite-decisions.service';
 import { TransferRequestsController } from './transfers/transfer-requests.controller';
 import { TransferRequestsService } from './transfers/transfer-requests.service';
+import { AttachmentsModule } from '../attachments/attachments.module';
+import { OutsourcingController } from './outsourcing/outsourcing.controller';
+import { OutsourcingService } from './outsourcing/outsourcing.service';
+import { OutsideShopsController } from './outsourcing/outside-shops.controller';
+import { OutsideShopsDirectoryService } from './outsourcing/outside-shops-directory.service';
 import { ReferralDecisionsController } from './referral-decisions.controller';
 import { ReferralDecisionsService } from './referral-decisions.service';
 
 @Module({
   // IntegrationsModule: the VMMS fleet client for ticket create's fresh read (spec 0029, AC-5)
-  imports: [SharedModule, AiModule, IntegrationsModule],
+  // AttachmentsModule: the job order PDF of an outside shop job (spec 0038)
+  imports: [SharedModule, AiModule, IntegrationsModule, AttachmentsModule],
   controllers: [
     NavCountsController,
     RepairsController,
@@ -42,6 +48,8 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     ReferralDecisionsController,
     ExpediteDecisionsController,
     TransferRequestsController,
+    OutsourcingController,
+    OutsideShopsController,
   ],
   providers: [
     NavCountsService,
@@ -61,6 +69,8 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     ReferralDecisionsService,
     ExpediteDecisionsService,
     TransferRequestsService,
+    OutsourcingService,
+    OutsideShopsDirectoryService,
     TicketViewsService,
     TicketViewsRetentionJob,
   ],

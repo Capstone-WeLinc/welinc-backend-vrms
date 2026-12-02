@@ -18,6 +18,8 @@ export const REPAIR_VIEWS = [
   'active',
   'sentBack',
   'done',
+  // Spec 0038, 0001 AC-13: the dashboard's At outside shops card links here
+  'atShop',
 ] as const;
 export type RepairView = (typeof REPAIR_VIEWS)[number];
 
@@ -48,6 +50,7 @@ export function viewAllowed(view: RepairView, caller: ViewCaller): boolean {
   switch (view) {
     case 'open':
     case 'signoff':
+    case 'atShop':
       return can('ticket.view_all');
     case 'mine':
       return caller.inRoster;
@@ -86,6 +89,12 @@ export function viewWhere(
           { repairStatus: RepairStatus.IN_PROGRESS, sentBackAt: { not: null } },
           assignedTo(sub),
         ],
+      };
+    case 'atShop':
+      return {
+        repairStatus: {
+          in: [RepairStatus.OUTSOURCED, RepairStatus.PENDING_APPROVAL],
+        },
       };
     case 'done':
       // Closed only: a cancelled ticket was never done

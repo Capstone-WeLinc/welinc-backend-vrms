@@ -1,5 +1,6 @@
 import { ExpediteRequestView } from './dto/expedite-decisions.dto';
 import { TransferRequestView } from './dto/transfer-requests.dto';
+import { OutsourcedJobState } from '@prisma/client';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 /**
@@ -170,6 +171,18 @@ export class TicketAbilitiesView {
       'Spec 0030: may change or reset the due date (open tickets only).',
   })
   editDueDate!: boolean;
+
+  @ApiProperty({
+    description:
+      'Spec 0038, 0002 AC-15: may send it to an outside shop (ticket.outsource, a sendable status).',
+  })
+  outsource!: boolean;
+
+  @ApiProperty({
+    description:
+      'Spec 0038, 0002 AC-29: may bring it back in house (ticket.outsource, status Outsourced).',
+  })
+  bringBack!: boolean;
 }
 
 /** One ticket as a list row. */
@@ -286,12 +299,6 @@ export class TicketView {
   })
   outsideShopName!: string | null;
 
-  @ApiProperty({
-    description:
-      'Outsourced or Pending approval with no shop picked, from before the picker (spec 0029, AC-36)',
-  })
-  needsOutsideShop!: boolean;
-
   @ApiProperty({ description: 'The garage name' })
   garageLocation!: string;
 
@@ -325,7 +332,7 @@ export class TicketView {
   dueAt!: string | null;
 
   @ApiProperty({
-    enum: ['PRIORITY', 'ISSUE_TYPE', 'MANUAL'],
+    enum: ['PRIORITY', 'ISSUE_TYPE', 'MANUAL', 'OUTSOURCE'],
     nullable: true,
   })
   dueAtSource!: string | null;
@@ -427,6 +434,15 @@ export class TicketView {
     description: 'A transfer request waits on it (spec 0034, AC-4)',
   })
   transferPending!: boolean;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'Pending approval rows only: who closed the shop job, so approvers leave out their own (spec 0038, 0004 AC-47)',
+  })
+  outsourceClosedByUserId!: string | null;
 
   @ApiPropertyOptional({
     description:
@@ -545,6 +561,140 @@ export class TicketOpenRefView {
   repairNumber!: string;
 }
 
+/** Spec 0038, 0004 AC-41: the approval settings, for the close dialog's preview (0003 AC-34). */
+export class ApprovalPolicyView {
+  @ApiProperty({ description: 'outsource.approvalThreshold, PHP' })
+  threshold!: number;
+
+  @ApiProperty({ description: 'outsource.overAuthorizedPercent' })
+  overAuthorizedPercent!: number;
+}
+
+/** Spec 0038: one outside shop job. Money fields are null without the money right (0038 AC-3). */
+export class OutsourcedJobView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty({ example: 'REP-20261203-K7Q2-S1' })
+  jobOrderNumber!: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    description:
+      'The stored job order PDF (an attachment); null while it is not ready, so the panel offers Retry (0002 AC-26)',
+  })
+  jobOrderId!: string | null;
+
+  @ApiProperty()
+  sequence!: number;
+
+  @ApiProperty({ enum: OutsourcedJobState })
+  state!: OutsourcedJobState;
+
+  @ApiProperty({ format: 'uuid' })
+  vmmsProviderId!: string;
+
+  @ApiProperty()
+  shopName!: string;
+
+  @ApiProperty()
+  reasonName!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  reasonNote!: string | null;
+
+  @ApiProperty()
+  freeMechanicsAtSend!: number;
+
+  @ApiProperty()
+  workRequested!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  sentAt!: string;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  expectedAt!: string;
+
+  @ApiProperty({ format: 'uuid' })
+  sentByUserId!: string;
+
+  @ApiProperty()
+  sentByName!: string;
+
+  @ApiProperty({
+    description:
+      "The caller may see this job's money (ticket.outsource.costs, ticket.costs.view, or an approver while it waits)",
+  })
+  moneyVisible!: boolean;
+
+  @ApiProperty({ type: Number, nullable: true })
+  authorizedAmount!: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  finalCost!: number | null;
+
+  @ApiProperty({
+    type: ApprovalPolicyView,
+    nullable: true,
+    description: 'With the money only (0003 AC-34)',
+  })
+  approvalPolicy!: ApprovalPolicyView | null;
+
+  @ApiProperty({
+    description:
+      'The caller holds ticket.outsource.approve and the job awaits approval (0004 AC-42); the server still refuses the closer',
+  })
+  canApprove!: boolean;
+
+  @ApiProperty({
+    description:
+      'Awaiting approval with nobody but the closer holding ticket.outsource.approve (0004 AC-44)',
+  })
+  noOtherApprover!: boolean;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  returnedAt!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  inspectionNote!: string | null;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true })
+  closedByUserId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  closedByName!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  closeSubmittedAt!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    enum: ['THRESHOLD', 'OVER_AUTHORIZED', 'BOTH'],
+  })
+  approvalRule!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  approvedByName!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  approvedAt!: string | null;
+
+  @ApiProperty()
+  returnedCount!: number;
+
+  @ApiProperty({ type: String, nullable: true })
+  lastReturnReason!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  endedAt!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  endReason!: string | null;
+}
+
 export class TicketDetailResponse extends TicketView {
   @ApiProperty({ type: [TicketMoveView] })
   moves!: TicketMoveView[];
@@ -624,6 +774,19 @@ export class TicketDetailResponse extends TicketView {
       'The caller is on the ticket with ticket.work, it is Assigned or In progress, and no request waits (spec 0034, AC-1)',
   })
   canRequestTransfer!: boolean;
+
+  @ApiProperty({
+    type: OutsourcedJobView,
+    nullable: true,
+    description:
+      'The open outside shop job (at the shop or awaiting approval), if any (spec 0038, 0002 AC-22)',
+  })
+  outsourceJob!: OutsourcedJobView | null;
+
+  @ApiProperty({
+    description: 'How many times this ticket went to an outside shop',
+  })
+  outsourceJobCount!: number;
 }
 
 /** `POST /vrms/repairs`: the ticket, plus whether the truck came from the copy (spec 0029, AC-5). */

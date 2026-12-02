@@ -30,23 +30,19 @@ import {
   AddIssueDto,
   EditIssueDto,
   EditTicketDetailsDto,
-  PickOutsideShopDto,
   SetMechanicsDto,
   TicketEditDto,
 } from './dto/edit-ticket.dto';
 import { findMove } from './ticket-transitions';
 import {
-  atOutsideShop,
   RepairsService,
   ticketInclude,
   type TicketRow,
 } from './repairs.service';
-import { OutsideShopsService } from '../integrations/fleet/outside-shops.service';
 import {
   NotificationsService,
   personActor,
 } from '../notifications/notifications.service';
-import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { assertFresh, editNote, stampEdit } from './ticket-edits';
 import {
   activeDriver,
@@ -92,79 +88,8 @@ export class TicketEditsService {
     private readonly repairs: RepairsService,
     private readonly settings: SettingsService,
     private readonly embeddings: EmbeddingService,
-    private readonly outsideShops: OutsideShopsService,
     private readonly notifications: NotificationsService,
   ) {}
-
-  // ── Outside shop (spec 0029, AC-36) ───────────────────────────────────────
-
-  /**
-   * The late pick: a ticket outsourced before the picker existed gets its shop from VMMS's list.
-   * One edit transaction (the guarded stamp, a TICKET_EDITED row) that also tells VMMS the shop
-   * with a STATUS_UPDATED, under the row lock the stamp takes.
-   */
-  // ticket.edit is checked by the route's guard
-  async pickOutsideShop(
-    id: string,
-    dto: PickOutsideShopDto,
-    user: Actor,
-    ability: AppAbility,
-  ) {
-    const { ticket } = await this.loadForEdit(id, dto, ability);
-    if (!atOutsideShop(ticket.repairStatus)) {
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'NOT_OUTSOURCED',
-        message: 'Only a ticket at an outside shop takes one.',
-      });
-    }
-    if (ticket.vmmsProviderId) {
-      throw new ConflictException({
-        statusCode: 409,
-        code: 'SHOP_ALREADY_SET',
-        message: `This ticket already went to ${ticket.outsideShopName ?? 'an outside shop'}.`,
-      });
-    }
-    const shop = await this.outsideShops.find(dto.vmmsProviderId);
-    if (!shop) {
-      throw new BadRequestException({
-        statusCode: 400,
-        code: 'SHOP_NOT_FOUND',
-        message: "That shop is no longer on VMMS's list. Pick another one.",
-      });
-    }
-    const name = shop.name.trim().slice(0, 150);
-    const now = new Date();
-    const updated = await this.prisma.$transaction(async (tx) => {
-      await stampEdit(tx, ticket, user, now, {
-        vmmsProviderId: shop.id,
-        outsideShopName: name,
-      });
-      await tx.auditLog.create({
-        data: {
-          repairTicketId: id,
-          ...auditData(
-            user,
-            {
-              action: 'TICKET_EDITED',
-              changes: [{ field: 'outsideShop', before: null, after: name }],
-              note: null,
-            },
-            now,
-          ),
-        },
-      });
-      await queueVmmsRepairEvent(tx, id, 'STATUS_UPDATED');
-      return tx.repairTicket.findUniqueOrThrow({
-        where: { id },
-        include: ticketInclude,
-      });
-    });
-    this.logger.log(
-      `Ticket ${ticket.repairNumber}: outside shop picked by ${user.email}`,
-    );
-    return this.repairs.present(updated, ability);
-  }
 
   /**
    * The checks every edit starts with, in this order: 404, the caller may read the ticket (403),
@@ -848,10 +773,26 @@ export class TicketEditsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       // AC-15: the guarded stamp first, so the second of two saves answers 409 and writes nothing
       await stampEdit(tx, ticket, user, now);
+      // Spec 0038 (0002 AC-20): while the truck is at a shop, a new date is the shop's new
+      // promise: it moves the job's expected return too and stays the shop's date
+      const atShop = await tx.outsourcedJob.findFirst({
+        where: { repairTicketId: id, state: 'AT_SHOP' },
+        select: { id: true },
+      });
+      if (atShop) {
+        await tx.outsourcedJob.update({
+          where: { id: atShop.id },
+          data: { expectedAt: dueAt },
+        });
+      }
       await setDueAt(
         tx,
         ticket,
-        { dueAt, source: 'MANUAL', reason: dto.reason },
+        {
+          dueAt,
+          source: atShop ? 'OUTSOURCE' : 'MANUAL',
+          reason: dto.reason,
+        },
         user,
         now,
       );
@@ -897,6 +838,15 @@ export class TicketEditsService {
     ability: AppAbility,
   ) {
     const ticket = await this.loadForDueDate(id, ability, dto.lastUpdatedAt);
+    // Spec 0038 (0002 AC-20): the shop's return date has no automatic date to go back to
+    if (ticket.dueAtSource === 'OUTSOURCE') {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'SHOP_DATE',
+        message:
+          "This is the outside shop's return date. Change it by hand when the shop gives a new date.",
+      });
+    }
     if (ticket.dueAtSource !== 'MANUAL') {
       throw new ConflictException({
         statusCode: 409,

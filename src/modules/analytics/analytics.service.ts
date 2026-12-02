@@ -88,6 +88,71 @@ export class AnalyticsService {
     return maskCosts(row, canViewCosts(ability));
   }
 
+  /**
+   * Spec 0038, 0001 AC-14: In house vs outsourced, this month and last month (Manila months by
+   * close date). A ticket counts as outsourced when it has a closed shop job. Spend follows
+   * ticket.costs.view: in house is parts plus labour, outsourced is the shop costs.
+   */
+  async outsourcing(ability: AppAbility) {
+    const rows = await this.prisma.$queryRaw<
+      {
+        month: string;
+        outsourced: boolean;
+        tickets: number;
+        in_house_spend: number;
+        outsourced_spend: number;
+      }[]
+    >`
+      SELECT to_char(t.closed_at AT TIME ZONE ${TZ}, 'YYYY-MM') AS month,
+             EXISTS (SELECT 1 FROM outsourced_jobs j
+                     WHERE j.repair_ticket_id = t.id AND j.state = 'CLOSED') AS outsourced,
+             COUNT(*)::int AS tickets,
+             ROUND(COALESCE(SUM(COALESCE(t.parts_cost, 0) + COALESCE(t.labor_cost, 0)), 0), 2)::float8 AS in_house_spend,
+             ROUND(COALESCE(SUM(COALESCE(t.outsourced_cost, 0)), 0), 2)::float8 AS outsourced_spend
+      FROM repair_tickets t
+      WHERE t.repair_status = 'CLOSED'
+        AND t.closed_at >= date_trunc('month', (now() AT TIME ZONE ${TZ}) - interval '1 month') AT TIME ZONE ${TZ}
+      GROUP BY 1, 2
+    `;
+    const costs = canViewCosts(ability);
+    const thisMonth = new Intl.DateTimeFormat('en-CA', {
+      timeZone: TZ,
+      year: 'numeric',
+      month: '2-digit',
+    })
+      .format(new Date())
+      .slice(0, 7);
+    const [y, m] = thisMonth.split('-').map(Number);
+    const lastMonth = `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}`;
+    return {
+      months: [thisMonth, lastMonth].map((month) => {
+        const of = (outsourced: boolean) =>
+          rows.find((r) => r.month === month && r.outsourced === outsourced);
+        const inHouse = of(false);
+        const shop = of(true);
+        return {
+          month,
+          label: monthLabel(month),
+          // In house spend counts every closed ticket's parts and labour, a shop ticket's too
+          inHouse: {
+            tickets: inHouse?.tickets ?? 0,
+            spend: costs
+              ? Math.round(
+                  ((inHouse?.in_house_spend ?? 0) +
+                    (shop?.in_house_spend ?? 0)) *
+                    100,
+                ) / 100
+              : null,
+          },
+          outsourced: {
+            tickets: shop?.tickets ?? 0,
+            spend: costs ? (shop?.outsourced_spend ?? 0) : null,
+          },
+        };
+      }),
+    };
+  }
+
   async costTrends(ability: AppAbility) {
     const rows = await this.prisma.$queryRaw<
       {

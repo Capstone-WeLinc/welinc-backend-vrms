@@ -68,7 +68,7 @@ type Ticket = {
 };
 
 /** The storage settings only, from the same schema the app checks (spec 0010). */
-function storageEnv(): ConfigService<Env, true> {
+export function storageEnv(): ConfigService<Env, true> {
   const env = envSchema
     .pick({
       STORAGE_CONNECTION_STRING: true,

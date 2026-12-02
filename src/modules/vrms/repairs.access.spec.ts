@@ -102,6 +102,11 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
   const row = ticketOf(owner, status);
   const tx = {
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
+    // Spec 0038: the detail's outside shop job
+    outsourcedJob: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     repairTicket: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUniqueOrThrow: jest.fn().mockResolvedValue(row),
@@ -132,6 +137,11 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
       findFirst: jest.fn().mockResolvedValue(null),
     },
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
+    // Spec 0038: the detail's outside shop job
+    outsourcedJob: {
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     // Typical hours for linked entries; this ticket has none
     $queryRaw: jest.fn().mockResolvedValue([]),
@@ -173,16 +183,20 @@ describe('ticket can flags (AC-12a)', () => {
       edit: false,
       editChecklist: false,
       editDueDate: false,
+      outsource: false,
+      bringBack: false,
     };
     // Spec 0014, AC-6: verify on any readable ticket except their own. Spec 0023, AC-1: the
     // chief holds ticket.view_all, so checklist editing reaches every ticket
-    // Spec 0030, AC-8: the chief changes due dates by default, on any open ticket they can see
+    // Spec 0030, AC-8: the chief changes due dates by default, on any open ticket they can see.
+    // Spec 0038, AC-2: and sends any sendable ticket to an outside shop
     expect(own.can).toEqual({
       ...none,
       work: true,
       assign: true,
       editChecklist: true,
       editDueDate: true,
+      outsource: true,
     });
     expect(other.can).toEqual({
       ...none,
@@ -190,6 +204,7 @@ describe('ticket can flags (AC-12a)', () => {
       assign: true,
       editChecklist: true,
       editDueDate: true,
+      outsource: true,
     });
   });
 
@@ -209,6 +224,8 @@ describe('ticket can flags (AC-12a)', () => {
       edit: true,
       editChecklist: true,
       editDueDate: true,
+      outsource: true,
+      bringBack: false,
     });
   });
 

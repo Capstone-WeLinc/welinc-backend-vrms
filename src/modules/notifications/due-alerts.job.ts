@@ -1,10 +1,24 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
+import { Prisma } from '@prisma/client';
 import { reportJobFailure } from '../../monitoring/job-failure';
 import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { dueSoonAt } from '../vrms/due-dates';
 import { OPEN_STATUSES } from '../vrms/ticket-statuses';
+
+/**
+ * Spec 0038, 0002 AC-21: a ticket in Pending approval, or whose shop job has its return date, is
+ * back from the shop and waits on paperwork, not a deadline. Left out of the select and the claims.
+ */
+const ALERTED_STATUSES: string[] = OPEN_STATUSES.filter(
+  (s) => s !== 'PENDING_APPROVAL',
+);
+const NOT_BACK_FROM_SHOP = Prisma.sql`NOT EXISTS (
+  SELECT 1 FROM outsourced_jobs j
+  WHERE j.repair_ticket_id = repair_tickets.id
+    AND j.state::text IN ('AT_SHOP', 'AWAITING_APPROVAL')
+    AND j.returned_at IS NOT NULL)`;
 import { NotificationsService } from './notifications.service';
 
 export const DUE_ALERTS_MS = 5 * 60 * 1000;
@@ -89,7 +103,8 @@ export class DueAlertsJob {
              due_soon_alerted_for AS "dueSoonAlertedFor",
              overdue_alerted_for AS "overdueAlertedFor"
       FROM repair_tickets
-      WHERE repair_status::text = ANY(${OPEN_STATUSES as string[]})
+      WHERE repair_status::text = ANY(${ALERTED_STATUSES})
+        AND ${NOT_BACK_FROM_SHOP}
         AND due_at IS NOT NULL
         AND due_at <= ${horizon}
         AND ((due_at < ${now} AND overdue_alerted_for IS DISTINCT FROM due_at)
@@ -121,7 +136,8 @@ export class DueAlertsJob {
               SET overdue_alerted_for = due_at, due_soon_alerted_for = due_at
               WHERE id = ${row.id}::uuid
                 AND date_trunc('milliseconds', due_at) = ${row.dueAt}
-                AND repair_status::text = ANY(${OPEN_STATUSES as string[]})
+                AND repair_status::text = ANY(${ALERTED_STATUSES})
+        AND ${NOT_BACK_FROM_SHOP}
                 AND overdue_alerted_for IS DISTINCT FROM due_at
               RETURNING id
             `
@@ -130,7 +146,8 @@ export class DueAlertsJob {
               SET due_soon_alerted_for = due_at
               WHERE id = ${row.id}::uuid
                 AND date_trunc('milliseconds', due_at) = ${row.dueAt}
-                AND repair_status::text = ANY(${OPEN_STATUSES as string[]})
+                AND repair_status::text = ANY(${ALERTED_STATUSES})
+        AND ${NOT_BACK_FROM_SHOP}
                 AND due_soon_alerted_for IS DISTINCT FROM due_at
               RETURNING id
             `;

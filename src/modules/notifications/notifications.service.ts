@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import type { PermissionKey } from '../../auth/permissions/catalog';
 import { PermissionsService } from '../../auth/permissions/permissions.service';
 import type { Env } from '../../config/env';
 import { SettingsService } from '../../settings/settings.service';
@@ -82,6 +83,9 @@ type TicketSnapshot = {
   plate: string;
   issue: string | null;
   assigned: string[];
+  /** Spec 0038: the latest shop job's sender and closer, while it is open or just closed. */
+  outsourceSender: string | null;
+  outsourceCloser: string | null;
 };
 
 /**
@@ -225,6 +229,27 @@ export class NotificationsService {
     return byUser;
   }
 
+  /**
+   * Spec 0038, 0004 AC-44: how many active people hold a key, leaving one person out (the closer,
+   * who can't approve their own close).
+   */
+  async holderCount(
+    db: Tx,
+    key: PermissionKey,
+    exceptUserId: string | null,
+  ): Promise<number> {
+    const roles = this.permissions.rolesHolding(key);
+    if (!roles.length) return 0;
+    return db.vrmsPerson.count({
+      where: {
+        isActive: true,
+        deleted: false,
+        roles: { hasSome: roles },
+        ...(exceptUserId ? { authUserId: { not: exceptUserId } } : {}),
+      },
+    });
+  }
+
   private async recipients(
     tx: Tx,
     event: NotifyEvent,
@@ -240,7 +265,12 @@ export class NotificationsService {
     };
     for (const rule of NOTIFICATION_CATALOG[event.type].recipients) {
       for (const userId of await this.byRule(tx, rule, event, ticket)) {
-        add(userId, rule.kind === 'assigned' || rule.kind === 'changed');
+        add(
+          userId,
+          rule.kind === 'assigned' ||
+            rule.kind === 'changed' ||
+            rule.kind === 'outsourceSender',
+        );
       }
     }
     return [...found.values()];
@@ -253,6 +283,12 @@ export class NotificationsService {
     ticket: TicketSnapshot | undefined,
   ): Promise<string[]> {
     if (rule.kind === 'assigned') return ticket?.assigned ?? [];
+    if (rule.kind === 'outsourceSender') {
+      return ticket?.outsourceSender ? [ticket.outsourceSender] : [];
+    }
+    if (rule.kind === 'outsourceCloser') {
+      return ticket?.outsourceCloser ? [ticket.outsourceCloser] : [];
+    }
     if (rule.kind === 'changed') {
       if (!event.mechanicIds?.length) return [];
       const mechanics = await tx.mechanic.findMany({
@@ -297,6 +333,13 @@ export class NotificationsService {
           where: { mechanic: { isActive: true } },
           select: { mechanic: { select: { authUserId: true } } },
         },
+        // Spec 0038: a pulled back or cancelled job's people no longer hear of the ticket
+        outsourcedJobs: {
+          where: { state: { in: ['AT_SHOP', 'AWAITING_APPROVAL', 'CLOSED'] } },
+          orderBy: { sequence: 'desc' },
+          take: 1,
+          select: { state: true, sentByUserId: true, closedByUserId: true },
+        },
       },
     });
     for (const row of rows) {
@@ -309,6 +352,8 @@ export class NotificationsService {
         plate: row.vehicle.plateNumber,
         issue: row.issues[0]?.category?.name ?? null,
         assigned: row.assignments.map((a) => a.mechanic.authUserId),
+        outsourceSender: liveJob(row)?.sentByUserId ?? null,
+        outsourceCloser: liveJob(row)?.closedByUserId ?? null,
       });
     }
     return map;
@@ -386,6 +431,24 @@ export function mergePerPerson(planned: Planned[]): Planned[] {
 }
 
 /** The `data` snapshot: the ticket or referral values, then the change's own values on top. */
+/**
+ * Spec 0038: the ticket's latest shop job while it still speaks for the ticket: open, or closed
+ * with the ticket (just decided). A closed job on a ticket reopened for in house work doesn't.
+ */
+export function liveJob(row: {
+  repairStatus: TicketStatus;
+  outsourcedJobs: {
+    state: string;
+    sentByUserId: string;
+    closedByUserId: string | null;
+  }[];
+}) {
+  const job = row.outsourcedJobs[0];
+  if (!job) return null;
+  if (job.state === 'CLOSED' && row.repairStatus !== 'CLOSED') return null;
+  return job;
+}
+
 function snapshot(
   event: NotifyEvent,
   ticket: TicketSnapshot | undefined,

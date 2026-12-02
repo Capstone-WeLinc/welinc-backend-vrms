@@ -75,6 +75,13 @@ import {
   unlockEvent,
   whoName,
 } from './audit-events';
+import { ticketTotal } from './ticket-total';
+import {
+  type ApprovalPolicy,
+  OPEN_JOB_STATES,
+  presentJob,
+  SENDABLE_STATUSES,
+} from './outsourcing/outsource-rules';
 import {
   FINISHED_STATUSES,
   isFinished,
@@ -297,6 +304,13 @@ type OwnedTicket = Prisma.RepairTicketGetPayload<{
 // ── Service ───────────────────────────────────────────────────────────────────
 
 /** The relations a ticket is loaded with, for formatTicket. */
+/** Where the cost save works on an open ticket (spec 0038, AC-6b adds the outside shop statuses). */
+const COST_SAVE_STATUSES: readonly RepairStatus[] = [
+  RepairStatus.FOR_VERIFICATION,
+  RepairStatus.OUTSOURCED,
+  RepairStatus.PENDING_APPROVAL,
+];
+
 export const ticketInclude = {
   // isActive: spec 0029, AC-35's "Truck removed in VMMS"; vmmsVehicleId: spec 0033, AC-10
   vehicle: {
@@ -348,6 +362,12 @@ export const ticketInclude = {
   repairParts: { orderBy: { createdAt: 'asc' } },
   // Spec 0034: the one waiting transfer request, for the banner and the list marker
   transferRequests: waitingTransferInclude,
+  // Spec 0038, 0004 AC-47: who closed the job awaiting approval, so approvers skip their own
+  outsourcedJobs: {
+    where: { state: 'AWAITING_APPROVAL' },
+    take: 1,
+    select: { closedByUserId: true },
+  },
 } satisfies Prisma.RepairTicketInclude;
 
 export type TicketRow = Prisma.RepairTicketGetPayload<{
@@ -1370,8 +1390,18 @@ export class RepairsService {
     return { reason, estimatedRepairCost: estimatedRepairCost ?? null };
   }
 
+  /** Spec 0038, 0004 AC-41: the approval settings, read at each close and for its preview. */
+  outsourceApprovalPolicy(): ApprovalPolicy {
+    return {
+      threshold: this.settings.get('outsource.approvalThreshold'),
+      overAuthorizedPercent: this.settings.get(
+        'outsource.overAuthorizedPercent',
+      ),
+    };
+  }
+
   /** Spec 0029 (child 0005), AC-29: the repeat repair settings, read at each close. */
-  private repeatRule(): RepeatRule {
+  repeatRule(): RepeatRule {
     return {
       count: this.settings.get('repairs.repeatCount'),
       windowDays: this.settings.get('repairs.repeatWindowDays'),
@@ -1386,12 +1416,13 @@ export class RepairsService {
   ): Prisma.RepairTicketUpdateManyMutationInput {
     if (!ability.can('editCosts', subject('RepairTicket', ticket))) return {};
     if (dto.partsCost === undefined && dto.laborCost === undefined) return {};
-    const parts = dto.partsCost ?? Number(ticket.partsCost ?? 0);
-    const labor = dto.laborCost ?? Number(ticket.laborCost ?? 0);
+    const parts = dto.partsCost ?? ticket.partsCost;
+    const labor = dto.laborCost ?? ticket.laborCost;
     return {
       ...(dto.partsCost !== undefined && { partsCost: dto.partsCost }),
       ...(dto.laborCost !== undefined && { laborCost: dto.laborCost }),
-      totalCost: parts + labor,
+      // Spec 0038, AC-6: the shop cost stays in the total
+      totalCost: ticketTotal(parts, labor, ticket.outsourcedCost),
     };
   }
 
@@ -1424,6 +1455,7 @@ export class RepairsService {
             costs.laborCost !== undefined
               ? Number(costs.laborCost)
               : before.laborCost,
+          outsourcedCost: before.outsourcedCost,
           totalCost:
             costs.totalCost !== undefined
               ? Number(costs.totalCost)
@@ -1689,13 +1721,14 @@ export class RepairsService {
       throw new ConflictException(STALE_TICKET);
     }
 
-    // Cost encoding only available at FOR_VERIFICATION or once finished
+    // Cost encoding only available at FOR_VERIFICATION or once finished. Spec 0038, AC-6b: also
+    // at an outside shop, so in house parts and labour spent before the send can be recorded
     if (
-      ticket.repairStatus !== RepairStatus.FOR_VERIFICATION &&
+      !COST_SAVE_STATUSES.includes(ticket.repairStatus) &&
       !isFinished(ticket.repairStatus)
     ) {
       throw new BadRequestException(
-        'Cost encoding is only available once the ticket reaches "For Verification" status.',
+        'Cost encoding is only available from "For Verification", or while the ticket is at an outside shop.',
       );
     }
 
@@ -1735,14 +1768,21 @@ export class RepairsService {
       partsCost = partsData.reduce((sum, p) => sum + Number(p.subtotal), 0);
     }
 
-    const totalCost = partsCost + laborCost;
+    // Spec 0038, AC-6 and 0003 AC-39: parts and labour only; the shop cost stays as it is
+    const totalCost = ticketTotal(partsCost, laborCost, ticket.outsourcedCost);
     // One COST_UPDATE row for the whole save, with every field that changed (spec 0010, AC-6),
     // then LOCKED when the save relocks an unlocked ticket (spec 0021, AC-1, AC-3, AC-3b)
     const note = ticket.isUnlocked ? ticket.unlockReason : null;
     const events = [
       costEvent(
         storedCosts(ticket),
-        { partsCost, laborCost, totalCost, isLumpSum: dto.isLumpSum },
+        {
+          partsCost,
+          laborCost,
+          outsourcedCost: storedCosts(ticket).outsourcedCost,
+          totalCost,
+          isLumpSum: dto.isLumpSum,
+        },
         note,
       ),
       ...(ticket.isUnlocked ? [lockedEvent()] : []),
@@ -1962,6 +2002,7 @@ export class RepairsService {
       expediteRequests,
       override,
       vehicleOpenTicket,
+      outsourceJobs,
     ] = await Promise.all([
       loadStats(
         this.prisma,
@@ -1986,7 +2027,25 @@ export class RepairsService {
       ability.can('overrideStatus', subject('RepairTicket', ticket))
         ? findOpenTicket(this.prisma, ticket.vehicleId, ticket.id)
         : null,
+      // Spec 0038, 0002 AC-22: the open shop job for the panel, and how many rounds there were
+      this.prisma.outsourcedJob.findMany({
+        where: { repairTicketId: ticket.id },
+        orderBy: { sequence: 'desc' },
+      }),
     ]);
+    const openJob = outsourceJobs.find((j) =>
+      OPEN_JOB_STATES.includes(j.state),
+    );
+    const jobOrder = openJob
+      ? await this.prisma.attachment.findFirst({
+          where: {
+            outsourcedJobId: openJob.id,
+            kind: 'JOB_ORDER',
+            deletedAt: null,
+          },
+          select: { id: true },
+        })
+      : null;
     const hours = new Map(
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
     );
@@ -2008,6 +2067,23 @@ export class RepairsService {
       // Spec 0034, AC-1 and AC-4: the banner's waiting request and the Request transfer button
       transferRequest: transferView(ticket, ability),
       canRequestTransfer: canRequestTransfer(ticket, ability),
+      outsourceJob: openJob
+        ? presentJob(
+            openJob,
+            ticket.repairNumber,
+            ability,
+            jobOrder?.id ?? null,
+            this.outsourceApprovalPolicy(),
+            openJob.state === 'AWAITING_APPROVAL'
+              ? await this.notifications.holderCount(
+                  this.prisma,
+                  'ticket.outsource.approve',
+                  openJob.closedByUserId,
+                )
+              : null,
+          )
+        : null,
+      outsourceJobCount: outsourceJobs.length,
     };
   }
 
@@ -2131,11 +2207,8 @@ export class RepairsService {
       // Spec 0029, AC-35: worked out on read, never stored. An open ticket whose truck VMMS
       // removed; the Admin cancels it, or VMMS reactivates the truck and the sync clears it
       truckRemoved: open && !ticket.vehicle.isActive,
-      // Spec 0029, AC-36: the outside shop the ticket went to, picked from VMMS's list. A ticket
-      // outsourced before the picker existed has none, and the detail page asks for one
+      // Spec 0029, AC-36 and spec 0038: the outside shop the ticket went to, set by a send
       outsideShopName: ticket.outsideShopName,
-      needsOutsideShop:
-        atOutsideShop(ticket.repairStatus) && !ticket.vmmsProviderId,
       // Spec 0019, AC-4: so the details edit can tell a swap from the same driver
       driverId: ticket.driverId,
       garageLocation: ticket.garage.name,
@@ -2191,6 +2264,11 @@ export class RepairsService {
         working && !ticket.assignments.some((a) => a.mechanic.isActive),
       // Spec 0034, AC-4: the "Transfer requested" marker on list and dashboard rows
       transferPending: ticket.transferRequests.length > 0,
+      // Spec 0038, 0004 AC-47: Pending approval rows only
+      outsourceClosedByUserId:
+        ticket.repairStatus === RepairStatus.PENDING_APPROVAL
+          ? (ticket.outsourcedJobs[0]?.closedByUserId ?? null)
+          : null,
       // What the caller may do on this ticket, so the web app never guesses (spec 0011, AC-12a)
       can: {
         work: ability.can('work', target),
@@ -2206,6 +2284,13 @@ export class RepairsService {
         editChecklist: ability.can('editChecklist', target),
         // Spec 0030, AC-8 and AC-14: the Change control on the Due row, open tickets only
         editDueDate: open && ability.can('editDueDate', target),
+        // Spec 0038, 0002 AC-15 and AC-29: Send to outside shop and Bring back in house
+        outsource:
+          SENDABLE_STATUSES.includes(ticket.repairStatus) &&
+          ability.can('ticket.outsource', 'Permission'),
+        bringBack:
+          ticket.repairStatus === RepairStatus.OUTSOURCED &&
+          ability.can('ticket.outsource', 'Permission'),
       },
     };
 

@@ -68,6 +68,7 @@ npx prisma migrate dev   # creates the migration folder; ask before running
 - Every request body is a DTO class with `class-validator` decorators. The global `ValidationPipe` rejects anything else.
 - Database access goes through `PrismaService`, never a new `PrismaClient`.
 - Repair updates use optimistic locking. The client sends `lastUpdatedAt` and a stale write is rejected. Keep that check on any new update path (see `update-costs.dto.ts` and `update-repair-status.dto.ts`).
+- A ticket's `totalCost` always comes from `ticketTotal()` in `src/modules/vrms/ticket-total.ts` (parts + labour + `outsourced_cost`, spec 0038 AC-6); never sum the cost columns directly.
 - Any path that changes a ticket's `repairStatus` must also set `statusChangedAt` in the same update (spec 0015); `applyStatusMove` does, so go through it. The For verification list sorts on it. `sentBackAt` is written there too, and only there: set by move M6, cleared by `clearsSentBack` (spec 0027).
 - The repair list `view` presets have one definition, `REPAIR_VIEWS` and `viewWhere` in `src/modules/vrms/repair-views.ts`. `nav-counts.service.ts` counts with the same `viewWhere`, so a sidebar count always equals its list; add a new preset there (spec 0027).
 - Ticket changes write audit events through `audit-events.ts`, so a new state change should add one.

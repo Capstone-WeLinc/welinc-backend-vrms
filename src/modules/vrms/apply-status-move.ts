@@ -175,6 +175,36 @@ export async function applyStatusMove(
   });
   if (count === 0) throw new ConflictException(STALE_TICKET);
 
+  // Spec 0038, AC-7: a cancel ends the open shop job as CANCELLED; an override out of an outside
+  // shop status ends it as PULLED_BACK with the override's reason. Under the row lock just taken
+  if (move.to === RepairStatus.CANCELLED || override) {
+    const leavesShop =
+      ticket.repairStatus === RepairStatus.OUTSOURCED ||
+      ticket.repairStatus === RepairStatus.PENDING_APPROVAL;
+    if (move.to === RepairStatus.CANCELLED || leavesShop) {
+      await tx.outsourcedJob.updateMany({
+        where: {
+          repairTicketId: ticket.id,
+          state: { in: ['AT_SHOP', 'AWAITING_APPROVAL'] },
+        },
+        data:
+          move.to === RepairStatus.CANCELLED
+            ? {
+                state: 'CANCELLED',
+                endedAt: now,
+                endReason: override
+                  ? `Status override: ${override.reason}`.slice(0, 500)
+                  : 'Ticket cancelled',
+              }
+            : {
+                state: 'PULLED_BACK',
+                endedAt: now,
+                endReason: `Status override: ${override!.reason}`.slice(0, 500),
+              },
+      });
+    }
+  }
+
   // Spec 0033, AC-11: Open means no mechanic and Assigned at least one, counted under the row lock
   // the update above took, so an assignment saved at the same moment can't slip past it
   if (override) {

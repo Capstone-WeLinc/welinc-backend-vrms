@@ -118,6 +118,8 @@ type Setup = {
   protectBefore?: boolean;
   /** Spec 0018, AC-14: STATUS_CHANGE rows, newest first. */
   statusRows?: { changes: unknown; createdAt: Date }[];
+  /** Spec 0038, 0003 AC-33: the shop job a receipt names, as read under the lock. */
+  jobState?: 'AT_SHOP' | 'AWAITING_APPROVAL' | 'CLOSED' | null;
 };
 
 function setup(opts: Setup = {}) {
@@ -185,6 +187,11 @@ function setup(opts: Setup = {}) {
       findUnique: jest.fn(() => Promise.resolve(null as Row | null)),
       update: jest.fn((args: { where: { id: string }; data: Partial<Row> }) =>
         Promise.resolve(row({ id: args.where.id, ...args.data })),
+      ),
+    },
+    outsourcedJob: {
+      findFirst: jest.fn(() =>
+        Promise.resolve(opts.jobState ? { state: opts.jobState } : null),
       ),
     },
     auditLog: {
@@ -807,6 +814,74 @@ describe('AttachmentsService.upload', () => {
     });
   });
 
+  describe('shop job receipts (spec 0038, 0003 AC-33)', () => {
+    const JOB = 'c0000000-0000-4000-8000-000000000001';
+    // A custom role: the shop job's money, but no ticket.documents.add or ticket.costs.view
+    const SHOP_DESK = [
+      'ticket.view',
+      'ticket.view_all',
+      'ticket.outsource',
+      'ticket.outsource.costs',
+    ];
+
+    it('lets the shop money key add a receipt to the job at the shop, linked to it', async () => {
+      const s = setup({ jobState: 'AT_SHOP', status: 'OUTSOURCED' });
+      await s.service.upload(
+        TICKET,
+        await photo(),
+        dto({ kind: 'RECEIPT', outsourcedJobId: JOB }),
+        ME,
+        abilityOf(SHOP_DESK as never),
+      );
+      expect(s.created[0]).toMatchObject({
+        kind: 'RECEIPT',
+        outsourcedJobId: JOB,
+      });
+    });
+
+    it('refuses the same role a receipt with no job, and any kind but a receipt for a job', async () => {
+      const s = setup({ jobState: 'AT_SHOP' });
+      expect(
+        await codeOf(
+          s.service.upload(
+            TICKET,
+            await photo(),
+            dto({ kind: 'RECEIPT' }),
+            ME,
+            abilityOf(SHOP_DESK as never),
+          ),
+        ),
+      ).toEqual({ status: 403, code: 'FORBIDDEN_KIND' });
+      expect(
+        await codeOf(
+          s.service.upload(
+            TICKET,
+            await photo(),
+            dto({ kind: 'OTHER_DOCUMENT', outsourcedJobId: JOB }),
+            ME,
+            abilityOf(SHOP_DESK as never),
+          ),
+        ),
+      ).toEqual({ status: 400, code: 'JOB_RECEIPT_ONLY' });
+    });
+
+    it('answers 409 JOB_NOT_OPEN once the job left the shop', async () => {
+      const s = setup({ jobState: 'AWAITING_APPROVAL' });
+      expect(
+        await codeOf(
+          s.service.upload(
+            TICKET,
+            await photo(),
+            dto({ kind: 'RECEIPT', outsourcedJobId: JOB }),
+            ME,
+            abilityOf(CHIEF_KEYS),
+          ),
+        ),
+      ).toEqual({ status: 409, code: 'JOB_NOT_OPEN' });
+      expect(s.created).toHaveLength(0);
+    });
+  });
+
   describe('caps (AC-8, AC-9)', () => {
     it('answers 409 PHOTO_LIMIT_REACHED at the Before cap, naming the group', async () => {
       const s = setup({ photoCount: 5 });
@@ -1115,8 +1190,10 @@ describe('AttachmentsService.remove (AC-17, AC-18)', () => {
       .remove(TICKET, ATT, ME, abilityOf(MECHANIC_KEYS))
       .catch(() => undefined);
     const [{ where }] = s.prisma.attachment.findFirst.mock
-      .calls[0] as unknown as [{ where: { kind: { in: string[] } } }];
-    expect(where.kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
+      .calls[0] as unknown as [
+      { where: { AND: [{ kind: { in: string[] } }] } },
+    ];
+    expect(where.AND[0].kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
   });
 
   it('answers 204 again for an already removed file, with no second audit row', async () => {
@@ -1486,16 +1563,18 @@ describe('AttachmentsService.list (AC-16, Value sourcing)', () => {
     const s = listSetup([]);
     await s.service.list(TICKET, ME, abilityOf(MECHANIC_KEYS));
     const [{ where }] = s.prisma.attachment.findMany.mock
-      .calls[0] as unknown as [{ where: { kind: { in: string[] } } }];
+      .calls[0] as unknown as [
+      { where: { AND: [{ kind: { in: string[] } }] } },
+    ];
     expect(where).toMatchObject({
       repairTicketId: TICKET,
       deletedAt: null,
       purgedAt: null,
     });
-    expect(where.kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
+    expect(where.AND[0].kind.in).toEqual(['VEHICLE_PHOTO', 'PROOF']);
   });
 
-  it('shows a Chief receipts and other documents too', async () => {
+  it('shows a Chief receipts and other documents too, never a job order to upload', async () => {
     const s = listSetup([]);
     const result = await s.service.list(TICKET, ME, abilityOf(CHIEF_KEYS));
     expect(result.kinds.map((k) => k.kind)).toEqual([

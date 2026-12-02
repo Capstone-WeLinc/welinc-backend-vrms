@@ -20,6 +20,7 @@ const PARTIAL_INDEXES = [
     name: 'transfer_requests_one_pending',
     in: '20261203000000_transfer_requests',
   },
+  { name: 'outsourced_jobs_one_open', in: '20261205000000_outsourced_jobs' },
 ];
 
 const folders = readdirSync(MIGRATIONS, { withFileTypes: true })

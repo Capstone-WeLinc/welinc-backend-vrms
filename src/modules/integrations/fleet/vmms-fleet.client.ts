@@ -21,7 +21,14 @@ export type FleetVehicle = {
 export type FleetGarage = { id: string; name: string };
 
 /** One of VMMS's active outside shops (spec 0029, AC-36; ask 6). */
-export type OutsideShop = { id: string; name: string };
+export type OutsideShop = {
+  id: string;
+  name: string;
+  /** Spec 0038 (0001 AC-11): passed through once VMMS sends them. */
+  contactPerson?: string | null;
+  phone?: string | null;
+  address?: string | null;
+};
 
 /** VMMS answered with something other than the record, or not at all (timeout, network, 5xx). */
 export class FleetUnavailableError extends Error {
@@ -82,8 +89,8 @@ export class VmmsFleetClient {
   }
 
   /**
-   * AC-36: VMMS's active outside shops, ordered by name. Null when VMMS answers 404, which today
-   * means it doesn't serve the route yet (ask 6); the caller then uses its stub.
+   * AC-36: VMMS's active outside shops, ordered by name. Null when VMMS answers 404; the caller
+   * treats that as VMMS being unavailable (spec 0038 removed the stand in shops).
    */
   async outsideShops(): Promise<OutsideShop[] | null> {
     const body = await this.get<{ providers?: OutsideShop[] }>(

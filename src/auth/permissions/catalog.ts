@@ -40,6 +40,11 @@ export const PERMISSION_CATALOG = [
   { key: 'ticket.unlock' },
   // Spec 0033, AC-1: the one way around the transition table, with a reason
   { key: 'ticket.status.override' },
+  // Spec 0038, AC-2 and AC-3: send to and bring back from an outside shop; the shop job's money and
+  // closing; approving a shop cost (never your own close). The service also checks read on the ticket
+  { key: 'ticket.outsource' },
+  { key: 'ticket.outsource.costs' },
+  { key: 'ticket.outsource.approve' },
   // Spec 0023, AC-1: follows the caller's ticket visibility (assigned only without ticket.view_all)
   { key: 'ticket.checklist.edit' },
   // Spec 0017, AC-15: follows the caller's ticket visibility

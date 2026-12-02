@@ -16,7 +16,7 @@ import {
 // Spec 0012, AC-1: the one definition of settings
 
 describe('SETTINGS_CATALOG', () => {
-  it('holds exactly the 44 entries of the specs, in order (0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
+  it('holds exactly the 46 entries of the specs, in order (0038 AC-41, 0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
     expect(SETTINGS_CATALOG.map((entry) => entry.key)).toEqual([
       'module.ai',
       'module.analytics',
@@ -46,11 +46,16 @@ describe('SETTINGS_CATALOG', () => {
       'fleet.reconcileMinutes',
       'repairs.repeatCount',
       'repairs.repeatWindowDays',
+      'outsource.approvalThreshold',
+      'outsource.overAuthorizedPercent',
       'notifications.email.ticket_assigned',
       'notifications.email.ticket_unassigned',
       'notifications.email.transfer_requested',
       'notifications.email.transfer_approved',
       'notifications.email.transfer_rejected',
+      'notifications.email.outsource_approval_needed',
+      'notifications.email.outsource_approved',
+      'notifications.email.outsource_returned',
       'notifications.email.ticket_sent_back',
       'notifications.email.ticket_verify_requested',
       'notifications.email.ticket_verified',
@@ -70,6 +75,9 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.push.transfer_requested',
       'notifications.push.transfer_approved',
       'notifications.push.transfer_rejected',
+      'notifications.push.outsource_approval_needed',
+      'notifications.push.outsource_approved',
+      'notifications.push.outsource_returned',
       'notifications.push.ticket_sent_back',
       'notifications.push.ticket_verify_requested',
       'notifications.push.ticket_verified',
@@ -101,6 +109,9 @@ describe('SETTINGS_CATALOG', () => {
     expect(on).toEqual([
       'notifications.email.ticket_assigned',
       'notifications.email.transfer_requested',
+      // Spec 0038, 0004 AC-44 and AC-46
+      'notifications.email.outsource_approval_needed',
+      'notifications.email.outsource_returned',
       'notifications.email.ticket_overdue',
     ]);
   });

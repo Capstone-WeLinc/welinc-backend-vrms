@@ -30,4 +30,12 @@ export class UploadAttachmentDto {
    */
   @Allow()
   takenAt?: unknown;
+
+  /**
+   * Spec 0038, 0003 AC-33: a receipt for the ticket's open outside shop job. Allowed with
+   * ticket.outsource.costs while the job is at the shop.
+   */
+  @IsOptional()
+  @IsUUID()
+  outsourcedJobId?: string;
 }

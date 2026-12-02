@@ -21,6 +21,13 @@ export class AnalyticsController {
     return this.analytics.summary(ability);
   }
 
+  // Spec 0038, 0001 AC-14: In house vs outsourced, this month and last month
+  @RequirePermission('analytics.view')
+  @Get('outsourcing')
+  outsourcing(@CurrentAbility() ability: AppAbility) {
+    return this.analytics.outsourcing(ability);
+  }
+
   @RequirePermission('analytics.view')
   @Get('cost-trends')
   costTrends(@CurrentAbility() ability: AppAbility) {

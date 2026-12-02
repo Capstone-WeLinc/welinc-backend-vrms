@@ -10,10 +10,19 @@ import {
 // Spec 0014, AC-1 and AC-2: the transition table itself.
 
 describe('TICKET_MOVES (AC-1)', () => {
-  it('holds exactly the 14 moves M1 to M14, in order', () => {
+  it('holds exactly the 15 moves M1 to M15, in order (spec 0038 adds M15)', () => {
     expect(TICKET_MOVES.map((m) => m.id)).toEqual(
-      Array.from({ length: 14 }, (_, i) => `M${i + 1}`),
+      Array.from({ length: 15 }, (_, i) => `M${i + 1}`),
     );
+  });
+
+  it('brings an outsourced ticket back in house with M15 (spec 0038, AC-1)', () => {
+    const m15 = findMove(RepairStatus.OUTSOURCED, RepairStatus.OPEN);
+    expect(m15).toMatchObject({
+      id: 'M15',
+      trigger: 'outsource',
+      kind: 'back',
+    });
   });
 
   it('gives every status move a right and a label, and no other move either', () => {
@@ -81,5 +90,23 @@ describe('lookups and messages (AC-3)', () => {
     expect(
       invalidMoveMessage(RepairStatus.IN_PROGRESS, RepairStatus.ON_HOLD),
     ).toBe('A ticket goes On hold when a hold is filed, not from here.');
+  });
+
+  it('names the outside shop action for each outsourcing move (spec 0038)', () => {
+    const S = RepairStatus;
+    expect(invalidMoveMessage(S.IN_PROGRESS, S.OUTSOURCED)).toBe(
+      'A ticket goes Outsourced when it is sent to an outside shop, not from here.',
+    );
+    expect(invalidMoveMessage(S.PENDING_APPROVAL, S.OUTSOURCED)).toBe(
+      'A ticket goes Outsourced when an approver returns its shop job, not from here.',
+    );
+    expect(invalidMoveMessage(S.OUTSOURCED, S.OPEN)).toBe(
+      'A ticket goes Open when it is brought back in house, not from here.',
+    );
+    for (const move of TICKET_MOVES.filter((m) => m.trigger !== 'status')) {
+      expect(invalidMoveMessage(move.from[0], move.to)).not.toContain(
+        'its own action',
+      );
+    }
   });
 });

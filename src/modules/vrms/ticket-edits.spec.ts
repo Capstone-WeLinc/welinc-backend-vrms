@@ -14,7 +14,6 @@ import { RepairsService } from './repairs.service';
 import { editNote } from './ticket-edits';
 import { TicketEditsService } from './ticket-edits.service';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
-import { OutsideShopsService } from '../integrations/fleet/outside-shops.service';
 import { fakeNotifications } from '../notifications/notifications.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
@@ -99,6 +98,11 @@ function setup(
     auditLog: { create: jest.fn().mockResolvedValue({}) },
     // Spec 0034, AC-8: no waiting transfer request to close
     transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
+    // Spec 0038, 0002 AC-20: no truck at an outside shop
+    outsourcedJob: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+    },
   };
   const prisma = {
     repairTicket: {
@@ -134,7 +138,6 @@ function setup(
     repairs as unknown as RepairsService,
     new FakeSettings({ 'tickets.odometer_jump_warn_km': 5000 }),
     embeddings.asService(),
-    new OutsideShopsService(fleet.asClient()),
     fakeNotifications(),
   );
   return { service, tx, prisma, repairs, embeddings, fleet };
@@ -1041,88 +1044,6 @@ describe('TicketEditsService issues (AC-14 to AC-17)', () => {
   });
 });
 
-// Spec 0029, AC-36: the late outside shop pick on a ticket outsourced before the picker
-describe('TicketEditsService.pickOutsideShop (spec 0029, AC-36)', () => {
-  const SHOP = {
-    id: '6f1c2a8e-4b1d-4c55-9a51-0c3e7b9d1a01',
-    name: 'Bulacan Diesel Works',
-  };
-  const outsourced = (over: Record<string, unknown> = {}) =>
-    ticketRow({
-      repairStatus: RepairStatus.OUTSOURCED,
-      vmmsProviderId: null,
-      outsideShopName: null,
-      ...over,
-    });
-  const ability = defaultAbility(admin);
-  const body = { lastUpdatedAt: AT, vmmsProviderId: SHOP.id };
-
-  it('stores the shop with the stamp, writes TICKET_EDITED and queues STATUS_UPDATED', async () => {
-    const ctx = setup(outsourced());
-    ctx.fleet.shops = [SHOP];
-    const { queueVmmsRepairEvent } = jest.requireMock<{
-      queueVmmsRepairEvent: jest.Mock;
-    }>('../integrations/vmms-repair-events');
-    queueVmmsRepairEvent.mockClear();
-    await ctx.service.pickOutsideShop('t1', body, admin, ability);
-    expect(ctx.tx.repairTicket.updateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: 't1', updatedAt: LOADED },
-        data: expect.objectContaining({
-          vmmsProviderId: SHOP.id,
-          outsideShopName: SHOP.name,
-        }) as Record<string, unknown>,
-      }),
-    );
-    expect(ctx.tx.auditLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        repairTicketId: 't1',
-        action: 'TICKET_EDITED',
-        changes: [{ field: 'outsideShop', before: null, after: SHOP.name }],
-      }) as Record<string, unknown>,
-    });
-    expect(queueVmmsRepairEvent).toHaveBeenCalledWith(
-      ctx.tx,
-      't1',
-      'STATUS_UPDATED',
-    );
-  });
-
-  it('refuses a ticket not at an outside shop, or one that has its shop', async () => {
-    const notOut = setup(ticketRow());
-    await expect(
-      notOut.service.pickOutsideShop('t1', body, admin, ability),
-    ).rejects.toMatchObject({ response: { code: 'NOT_OUTSOURCED' } });
-    const done = setup(
-      outsourced({ vmmsProviderId: SHOP.id, outsideShopName: SHOP.name }),
-    );
-    await expect(
-      done.service.pickOutsideShop('t1', body, admin, ability),
-    ).rejects.toMatchObject({ response: { code: 'SHOP_ALREADY_SET' } });
-    expect(done.tx.repairTicket.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('refuses a shop not on the list, and answers 503 when VMMS is down with no list kept', async () => {
-    const ctx = setup(
-      outsourced({ repairStatus: RepairStatus.PENDING_APPROVAL }),
-    );
-    ctx.fleet.shops = [SHOP];
-    await expect(
-      ctx.service.pickOutsideShop(
-        't1',
-        { ...body, vmmsProviderId: '00000000-0000-4000-8000-0000000000aa' },
-        admin,
-        ability,
-      ),
-    ).rejects.toMatchObject({ response: { code: 'SHOP_NOT_FOUND' } });
-    const down = setup(outsourced());
-    down.fleet.shops = 'unavailable';
-    await expect(
-      down.service.pickOutsideShop('t1', body, admin, ability),
-    ).rejects.toMatchObject({ response: { code: 'VMMS_UNAVAILABLE' } });
-  });
-});
-
 describe('TicketEditsService due date (spec 0030, AC-8, AC-9, AC-14, AC-15)', () => {
   const HOUR = 3_600_000;
   const inHours = (h: number) => new Date(Date.now() + h * HOUR).toISOString();
@@ -1275,6 +1196,35 @@ describe('TicketEditsService due date (spec 0030, AC-8, AC-9, AC-14, AC-15)', ()
         defaultAbility(admin),
       ),
     ).rejects.toMatchObject({ response: { code: 'NOT_MANUAL' } });
+  });
+
+  it("keeps a shop's return date: a hand date moves the job's expected return, a reset answers 409 SHOP_DATE (spec 0038, 0002 AC-20)", async () => {
+    const atShop = { ...auto, dueAtSource: 'OUTSOURCE' };
+    const { service, tx } = setup(ticketRow(atShop));
+    tx.outsourcedJob.findFirst.mockResolvedValue({ id: 'j1' });
+    const dueAt = inHours(96);
+    await service.changeDueDate(
+      't1',
+      { lastUpdatedAt: AT, dueAt, reason },
+      admin,
+      defaultAbility(admin),
+    );
+    expect(tx.outsourcedJob.update).toHaveBeenCalledWith({
+      where: { id: 'j1' },
+      data: { expectedAt: new Date(dueAt) },
+    });
+    expect(tx.repairTicket.update).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: { dueAt: new Date(dueAt), dueAtSource: 'OUTSOURCE' },
+    });
+    await expect(
+      setup(ticketRow(atShop)).service.resetDueDate(
+        't1',
+        { lastUpdatedAt: AT, reason },
+        admin,
+        defaultAbility(admin),
+      ),
+    ).rejects.toMatchObject({ response: { code: 'SHOP_DATE' } });
   });
 
   it('previews the automatic date without writing (AC-9)', async () => {

@@ -19,8 +19,10 @@ import {
   attachmentMovedEvent,
   attachmentRemovedEvent,
   auditData,
+  type AuditEventData,
   lastReturnAt,
   REJECTION_SCAN_ROWS,
+  type RowActor,
   whoName,
 } from '../vrms/audit-events';
 import { workStarted } from '../vrms/apply-status-move';
@@ -35,6 +37,8 @@ import {
   PHOTO_RULE,
   photoKindFor,
   photoKindForGroup,
+  type JobFileRights,
+  visibleAttachmentWhere,
   visibleKinds,
 } from './attachment-kinds';
 import {
@@ -50,6 +54,9 @@ import {
   pdfTooManyPages,
   pdfUnreadable,
   forbiddenKind,
+  jobNotTakingReceipts,
+  jobReceiptKept,
+  jobReceiptOnly,
   issueNotOnTicket,
   noFile,
   notYourFile,
@@ -99,6 +106,8 @@ export type AttachmentView = {
   canMove: boolean;
   /** Spec 0018, AC-14: an After photo added after the ticket's latest Return to mechanic. */
   returnedAfter: boolean;
+  /** Spec 0038, 0003 AC-33: the outside shop job a receipt or job order belongs to. */
+  outsourcedJobId: string | null;
   /** Spec 0018, AC-13: verifiers only; the key is absent for everyone else. */
   takenAt?: Date | null;
   /** Spec 0018, AC-13: verifiers only; the key is absent for everyone else. */
@@ -246,6 +255,8 @@ export function canRemove(
   row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'>,
   rights: RemoveRights,
 ): boolean {
+  // Spec 0038 (0002 AC-27): a job order is what was handed over, so nobody removes it
+  if (row.kind === 'JOB_ORDER') return false;
   if (!rights.open) return false;
   if (rights.removeAny) return true;
   return ownsWithRight(row, rights) && !isProtectedBefore(row, rights);
@@ -303,6 +314,19 @@ export function cleanFileName(original: string, ext: string, forceExt = false) {
   }
   return name;
 }
+
+/** Spec 0038: the rights that widen who sees shop job paperwork. */
+export function jobFileRights(ability: AppAbility): JobFileRights {
+  return {
+    canViewCosts: canViewCosts(ability),
+    outsource: ability.can('ticket.outsource', 'Permission'),
+    outsourceCosts: ability.can('ticket.outsource.costs', 'Permission'),
+    outsourceApprove: ability.can('ticket.outsource.approve', 'Permission'),
+  };
+}
+
+/** A server made file with no person behind it; never reached today (sends always have one). */
+const SYSTEM_UPLOADER_ID = '00000000-0000-0000-0000-000000000000';
 
 export function sha256Hex(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');
@@ -371,7 +395,7 @@ export class AttachmentsService {
   async list(ticketId: string, user: AuthUser, ability: AppAbility) {
     this.requireStore();
     const ticket = await this.findVisibleTicket(ability, ticketId);
-    const kinds = visibleKinds(canViewCosts(ability));
+    const visible = visibleAttachmentWhere(jobFileRights(ability));
     const now = new Date();
 
     const [
@@ -386,7 +410,7 @@ export class AttachmentsService {
       this.prisma.attachment.findMany({
         where: {
           repairTicketId: ticketId,
-          kind: { in: kinds },
+          AND: [visible],
           deletedAt: null,
           purgedAt: null,
         },
@@ -425,8 +449,9 @@ export class AttachmentsService {
       // Spec 0018: the web uploads photos as PHOTO, so the two photo kinds show as one entry
       kinds: [
         { kind: 'PHOTO' as const, ...PHOTO_RULE },
-        ...kinds
-          .filter((kind) => !isPhotoKind(kind))
+        // The kinds one may upload: a job order is server made (spec 0038, 0002 AC-24)
+        ...visibleKinds(canViewCosts(ability))
+          .filter((kind) => !isPhotoKind(kind) && kind !== 'JOB_ORDER')
           .map((kind) => ({
             kind,
             label: KIND_RULES[kind].label,
@@ -463,8 +488,14 @@ export class AttachmentsService {
     const rule = photo ? PHOTO_RULE : KIND_RULES[earlyKind];
     const limits = this.limits();
 
+    // Spec 0038, 0003 AC-33: a shop job's receipt, for the job's money right too
+    const jobId = dto.outsourcedJobId ?? null;
+    if (jobId && dto.kind !== 'RECEIPT') throw jobReceiptOnly();
+    const forJob =
+      jobId !== null && ability.can('ticket.outsource.costs', 'Permission');
+
     // AC-12b: the first failing check wins, in this order
-    if (!(await this.canAdd(ability, ticketId, earlyKind))) {
+    if (!forJob && !(await this.canAdd(ability, ticketId, earlyKind))) {
       throw forbiddenKind();
     }
     if (isFinished(ticket.repairStatus)) {
@@ -503,7 +534,7 @@ export class AttachmentsService {
           userId: user.sub,
           open: true,
           removeAny: ability.can('removeAny', 'RepairTicket'),
-          add: { addFiles: photo, addDocuments: !photo },
+          add: { addFiles: photo, addDocuments: !photo || forJob },
           workStartedAt: startedAt,
           protectBefore: this.settings.get('tickets.protect_before_photos'),
         },
@@ -568,6 +599,13 @@ export class AttachmentsService {
           );
           if (duplicate) return { row: duplicate, duplicate: true };
           await this.checkCaps(tx, ticketId, kind, limits);
+          if (jobId) {
+            const job = await tx.outsourcedJob.findFirst({
+              where: { id: jobId, repairTicketId: ticketId },
+              select: { state: true },
+            });
+            if (job?.state !== 'AT_SHOP') throw jobNotTakingReceipts();
+          }
 
           const now = new Date();
           const row = await tx.attachment.create({
@@ -576,6 +614,7 @@ export class AttachmentsService {
               createdAt: now,
               repairTicketId: ticketId,
               issueId: null,
+              outsourcedJobId: jobId,
               kind,
               storageKey: keys.storageKey,
               thumbnailKey: keys.thumbnailKey,
@@ -621,6 +660,85 @@ export class AttachmentsService {
   }
 
   /**
+   * Spec 0038 (0002 AC-24, AC-26): a file the server made itself (the job order PDF), stored for a
+   * shop job with no multipart upload and no rebuild pipeline. Blob first, then the row and its
+   * audit row under the ticket row lock. Idempotent per job and kind: a stored file answers as is,
+   * and the blob just written is removed again. Not counted toward uploads.max_documents.
+   */
+  async storeGeneratedFile(input: {
+    ticketId: string;
+    kind: Extract<AttachmentKind, 'JOB_ORDER'>;
+    outsourcedJobId: string;
+    fileName: string;
+    mimeType: string;
+    body: Buffer;
+    actor: RowActor;
+    audit: AuditEventData;
+  }): Promise<Attachment> {
+    this.requireStore();
+    const stored = (db: Prisma.TransactionClient) =>
+      db.attachment.findFirst({
+        where: {
+          repairTicketId: input.ticketId,
+          outsourcedJobId: input.outsourcedJobId,
+          kind: input.kind,
+          deletedAt: null,
+        },
+      });
+    const existing = await stored(this.prisma);
+    if (existing) return existing;
+
+    const id = randomUUID();
+    const { storageKey } = attachmentKeys(input.ticketId, id, 'pdf', false);
+    await this.store.put({
+      key: storageKey,
+      body: input.body,
+      contentType: input.mimeType,
+      fileName: input.fileName,
+    });
+    try {
+      const result = await this.prisma.$transaction(async (tx) => {
+        await this.lockTicket(tx, input.ticketId);
+        const raced = await stored(tx);
+        if (raced) return { row: raced, duplicate: true };
+        const now = new Date();
+        const row = await tx.attachment.create({
+          data: {
+            id,
+            createdAt: now,
+            repairTicketId: input.ticketId,
+            kind: input.kind,
+            outsourcedJobId: input.outsourcedJobId,
+            storageKey,
+            thumbnailKey: null,
+            fileName: input.fileName,
+            mimeType: input.mimeType,
+            sizeBytes: input.body.length,
+            sha256: sha256Hex(input.body),
+            uploadedByUserId:
+              'sub' in input.actor ? input.actor.sub : SYSTEM_UPLOADER_ID,
+            uploadedByName:
+              'sub' in input.actor ? whoName(input.actor) : 'VRMS',
+          },
+        });
+        // In place of ATTACHMENT_ADDED: the caller's own row (JOB_ORDER_CREATED)
+        await tx.auditLog.create({
+          data: {
+            repairTicketId: input.ticketId,
+            ...auditData(input.actor, input.audit, now),
+          },
+        });
+        return { row, duplicate: false };
+      });
+      if (result.duplicate) await this.deleteBlobs([storageKey]);
+      return result.row;
+    } catch (error) {
+      await this.deleteBlobs([storageKey]);
+      throw error;
+    }
+  }
+
+  /**
    * AC-17: soft delete. Error order (AC-12b): 404 ticket or attachment not visible, 204 when
    * already deleted, 403 NOT_YOUR_FILE, 409 TICKET_FINISHED (again under the row lock).
    */
@@ -636,7 +754,22 @@ export class AttachmentsService {
     if (row.deletedAt) return;
 
     // Spec 0018, AC-10: 403 NOT_YOUR_FILE, then 403 BEFORE_PHOTO_PROTECTED, then 409
-    const rights = await this.changeRights(user, ability, ticketId, row.kind);
+    let rights = await this.changeRights(user, ability, ticketId, row.kind);
+    // Spec 0038, 0003 AC-33: a shop job's receipts are the job's paperwork: its money right
+    // removes any of them until the job closes, and then they stay
+    if (row.kind === 'RECEIPT' && row.outsourcedJobId) {
+      const job = await this.prisma.outsourcedJob.findUnique({
+        where: { id: row.outsourcedJobId },
+        select: { state: true },
+      });
+      if (job?.state === 'CLOSED' && !rights.removeAny) throw jobReceiptKept();
+      if (
+        job?.state !== 'CLOSED' &&
+        ability.can('ticket.outsource.costs', 'Permission')
+      ) {
+        rights = { ...rights, removeAny: true };
+      }
+    }
     this.checkChange(row, ticket, rights, 'remove');
 
     const now = new Date();
@@ -777,8 +910,9 @@ export class AttachmentsService {
       where: {
         id: attachmentId,
         repairTicketId: ticketId,
-        // A receipt or other document is 404 without ticket.costs.view (AC-16)
-        kind: { in: visibleKinds(canViewCosts(ability)) },
+        // A receipt or other document is 404 without ticket.costs.view (AC-16), shop job
+        // paperwork aside (spec 0038, AC-3 and 0002 AC-28)
+        AND: [visibleAttachmentWhere(jobFileRights(ability))],
       },
     });
     if (!row) throw attachmentNotFound();
@@ -1007,6 +1141,7 @@ export class AttachmentsService {
       canRemove: canRemove(row, rights),
       canMove: canMove(row, rights),
       returnedAfter: isReturnedAfter(row, evidence.returnedAt),
+      outsourcedJobId: row.outsourcedJobId,
       // Spec 0024, AC-22: shown to everyone who sees the photo, unlike takenBeforeWork
       addedAfterWorkStarted: isAddedAfterWorkStarted(
         row,

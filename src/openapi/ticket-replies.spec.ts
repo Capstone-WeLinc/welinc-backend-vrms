@@ -76,7 +76,6 @@ const ROW = {
   isRepeatRepair: false,
   truckRemoved: false,
   outsideShopName: null,
-  needsOutsideShop: false,
   garageLocation: 'Main Garage',
   odometerReading: 120500,
   priority: 'HIGH',
@@ -108,6 +107,7 @@ const ROW = {
   hasInactiveMechanic: false,
   needsMechanic: false,
   transferPending: false,
+  outsourceClosedByUserId: null,
   can: {
     work: true,
     administer: false,
@@ -118,6 +118,8 @@ const ROW = {
     edit: false,
     editChecklist: true,
     editDueDate: true,
+    outsource: false,
+    bringBack: false,
   },
 };
 
@@ -206,6 +208,43 @@ const DETAIL = {
     canWithdraw: false,
   },
   canRequestTransfer: false,
+  // Spec 0038: a truck at an outside shop, seen with the money right
+  outsourceJob: {
+    id: ID,
+    jobOrderNumber: 'REP-20261116-A1B2-S1',
+    jobOrderId: ID,
+    sequence: 1,
+    state: 'AT_SHOP',
+    vmmsProviderId: ID,
+    shopName: 'Pampanga Truck Care',
+    reasonName: 'Specialist work',
+    reasonNote: null,
+    freeMechanicsAtSend: 2,
+    workRequested: 'Issue 1: Worn pads',
+    sentAt: ISO,
+    expectedAt: ISO,
+    sentByUserId: ID,
+    sentByName: 'Admin',
+    moneyVisible: true,
+    authorizedAmount: 20000,
+    finalCost: null,
+    approvalPolicy: { threshold: 20000, overAuthorizedPercent: 10 },
+    canApprove: false,
+    noOtherApprover: false,
+    returnedAt: null,
+    inspectionNote: null,
+    closedByUserId: null,
+    closedByName: null,
+    closeSubmittedAt: null,
+    approvalRule: null,
+    approvedByName: null,
+    approvedAt: null,
+    returnedCount: 0,
+    lastReturnReason: null,
+    endedAt: null,
+    endReason: null,
+  },
+  outsourceJobCount: 1,
 };
 
 /** The same ticket for a mechanic: no cost record, no known fix, nothing sent back yet. */
@@ -226,6 +265,8 @@ const DETAIL_PLAIN = {
   transferRequest: null,
   canRequestTransfer: true,
   vehicleOpenTicket: null,
+  outsourceJob: null,
+  outsourceJobCount: 0,
 };
 
 const CREATE_BODY = {

@@ -46,7 +46,7 @@ export type DueIssueHours = {
 
 export type DueResult = {
   dueAt: Date;
-  source: Exclude<DueAtSource, 'MANUAL'>;
+  source: Exclude<DueAtSource, 'MANUAL' | 'OUTSOURCE'>;
   priority: RepairPriority;
   priorityHours: number;
   issueHours: number;
@@ -64,6 +64,8 @@ export type DueTrigger =
   | 'KNOWN_FIX'
   | 'REFERRAL'
   | 'BACKFILL'
+  // Spec 0038, 0002 AC-29
+  | 'BROUGHT_BACK'
   | { expedite: string }
   | { reset: string };
 
@@ -195,6 +197,8 @@ function prefix(trigger: DueTrigger): string {
       return 'Issues added from VMMS. ';
     case 'BACKFILL':
       return 'Due date set by the new rules. ';
+    case 'BROUGHT_BACK':
+      return 'Brought back in house. ';
   }
 }
 
@@ -328,11 +332,17 @@ export type RecomputeOptions = {
    * are still the only ones written.
    */
   includeManual?: boolean;
+  /**
+   * Spec 0038 (0002 AC-29): Bring back in house only: work the date out even when the source is
+   * the shop's return date (OUTSOURCE), which every other recompute leaves alone (AC-20).
+   */
+  includeOutsource?: boolean;
 };
 
 /**
  * AC-5: works an automatic date out again inside the caller's transaction and writes it through
- * setDueAt. Skips a MANUAL date (unless includeManual) and a closed or cancelled ticket (AC-14).
+ * setDueAt. Skips a MANUAL date (unless includeManual), an OUTSOURCE date (unless includeOutsource,
+ * spec 0038) and a closed or cancelled ticket (AC-14).
  * Answers whether the date changed.
  */
 export async function recomputeDueAt(
@@ -351,6 +361,14 @@ export async function recomputeDueAt(
     ticket.dueAtSource === 'MANUAL' &&
     ticket.dueAt &&
     !options.includeManual
+  ) {
+    return false;
+  }
+  // Spec 0038 (0002 AC-20): the shop's return date is skipped like a hand date
+  if (
+    ticket.dueAtSource === 'OUTSOURCE' &&
+    ticket.dueAt &&
+    !options.includeOutsource
   ) {
     return false;
   }
