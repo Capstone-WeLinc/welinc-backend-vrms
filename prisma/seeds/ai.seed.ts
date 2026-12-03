@@ -10,6 +10,9 @@ import { withoutSystemPrefix } from '../../src/modules/knowledge/knowledge-group
 import { PROBLEMS, type Problem } from './catalog';
 import type { SeededEntry } from './knowledge.seed';
 import { between, chance, DAY, int, pick, shuffle, uuid } from './random';
+import { isFinished } from '../../src/modules/vrms/ticket-statuses';
+import { seedActor } from './shared-ids';
+import { DEMO_MECHANICS } from './showcase';
 
 // Spec 0032, AC-15: past AI diagnoses on about one in five tickets from the last 6 months, as the
 // diagnosis service stores them, with mechanic feedback on about two thirds. No AI call is made:
@@ -105,6 +108,7 @@ export async function seedAiHistory(
     partPrices.set(row.description, row.avg);
   }
 
+  const demoIds = new Set(DEMO_MECHANICS.map((e) => seedActor(e).actorUserId));
   const diagnoses: Prisma.AiDiagnosisCreateManyInput[] = [];
   const feedback: Prisma.AiDiagnosisFeedbackCreateManyInput[] = [];
   for (const t of tickets) {
@@ -113,7 +117,11 @@ export async function seedAiHistory(
       ? problemByEntry.get(first.knowledgeEntryId)
       : undefined;
     const requester = t.assignments[0]?.mechanic.authUserId;
-    if (!problem || !requester || !chance(SHARE)) continue;
+    // Every open ticket of a demo login has a diagnosis to show
+    const demoOpen =
+      !isFinished(t.repairStatus) &&
+      t.assignments.some((a) => demoIds.has(a.mechanic.authUserId));
+    if (!problem || !requester || (!demoOpen && !chance(SHARE))) continue;
 
     // Run while the ticket was open: soon after the work started, else soon after it was logged
     const from = +(t.workStartedAt ?? t.createdAt);
