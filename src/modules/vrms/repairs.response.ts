@@ -483,9 +483,32 @@ export class TicketView {
 }
 
 /** `GET /vrms/repairs`: open tickets in the caller's scope. */
+/** VRMS spec 0035, AC-36: a ticket as list answers carry it. */
+export class TicketListRow extends TicketView {
+  @ApiProperty({
+    description: 'How many times it was sent back from For verification',
+  })
+  sendBackCount!: number;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Null unless For verification',
+  })
+  afterPhotoCount!: number | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      "The newest After photo's signed thumbnail link; null unless For verification",
+  })
+  afterPhotoThumbUrl!: string | null;
+}
+
 export class TicketListResponse {
-  @ApiProperty({ type: [TicketView] })
-  data!: TicketView[];
+  @ApiProperty({ type: [TicketListRow] })
+  data!: TicketListRow[];
 
   @ApiProperty({ description: 'Every matching ticket, across all pages' })
   total!: number;
@@ -695,7 +718,34 @@ export class OutsourcedJobView {
   endReason!: string | null;
 }
 
+export class TicketKnowledgeHintView {
+  @ApiProperty({
+    description:
+      'Size of the group of similar unlinked issues this one is in; 0 when linked',
+  })
+  recurringCount!: number;
+
+  @ApiProperty()
+  recurring!: boolean;
+
+  @ApiProperty()
+  suggestionOpen!: boolean;
+}
+
+export class TicketDetailIssueView extends TicketIssueView {
+  @ApiProperty({
+    type: TicketKnowledgeHintView,
+    nullable: true,
+    description:
+      'Null without knowledge.suggest or while the knowledge module is off',
+  })
+  knowledgeHint!: TicketKnowledgeHintView | null;
+}
+
 export class TicketDetailResponse extends TicketView {
+  @ApiProperty({ type: [TicketDetailIssueView] })
+  declare issues: TicketDetailIssueView[];
+
   @ApiProperty({ type: [TicketMoveView] })
   moves!: TicketMoveView[];
 

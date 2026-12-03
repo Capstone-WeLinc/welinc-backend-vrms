@@ -3,6 +3,7 @@ import SharedModule from '../../shared/shared.module';
 import { AiModule } from '../ai/ai.module';
 import { IntegrationsModule } from '../integrations/integrations.module';
 import { TicketViewsService } from './ticket-views.service';
+import { TicketRowFactsService } from './ticket-row-facts.service';
 import { TicketViewsRetentionJob } from './ticket-views-retention.job';
 import { RepairsController } from './repairs.controller';
 import { NavCountsController } from './nav-counts.controller';
@@ -72,6 +73,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     OutsourcingService,
     OutsideShopsDirectoryService,
     TicketViewsService,
+    TicketRowFactsService,
     TicketViewsRetentionJob,
   ],
 })

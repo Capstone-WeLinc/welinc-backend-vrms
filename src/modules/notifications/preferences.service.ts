@@ -13,6 +13,7 @@ import type {
 } from './dto/preferences.dto';
 import {
   isNotificationType,
+  exampleText,
   NOTIFICATION_CATALOG,
   NOTIFICATION_TYPES,
   type NotificationType,
@@ -75,6 +76,7 @@ export class PreferencesService {
         return {
           type,
           label: entry.label,
+          example: exampleText(type),
           group: entry.group,
           // A fully locked Bell always shows on; overdue shows the verifier choice (AC-18)
           bell: lock === 'all' ? true : (choice?.inApp ?? true),

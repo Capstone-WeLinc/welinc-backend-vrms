@@ -12954,6 +12954,23 @@
           "type"
         ]
       },
+      "PreferenceExampleReply": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "REP-20261201-A1B2 closed"
+          },
+          "message": {
+            "type": "string",
+            "example": "Alex Cruz verified and closed ABC 1234."
+          }
+        },
+        "required": [
+          "title",
+          "message"
+        ]
+      },
       "PreferencesReply": {
         "type": "object",
         "properties": {
@@ -12994,6 +13011,14 @@
           "label": {
             "type": "string",
             "example": "Your ticket is verified and closed"
+          },
+          "example": {
+            "description": "The wording over made up sample data, for a preview",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PreferenceExampleReply"
+              }
+            ]
           },
           "group": {
             "type": "string",
@@ -13037,6 +13062,7 @@
         "required": [
           "type",
           "label",
+          "example",
           "group",
           "bell",
           "bellLocked",
@@ -14313,7 +14339,7 @@
           "issues": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TicketIssueView"
+              "$ref": "#/components/schemas/TicketDetailIssueView"
             }
           },
           "mechanics": {
@@ -14554,6 +14580,86 @@
           "fleetStale"
         ]
       },
+      "TicketDetailIssueView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "categoryId": {
+            "type": "string",
+            "nullable": true
+          },
+          "categoryName": {
+            "type": "string",
+            "nullable": true
+          },
+          "knowledgeEntry": {
+            "nullable": true,
+            "description": "The linked known fix; null when none is linked",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketKnowledgeEntryView"
+              }
+            ]
+          },
+          "checklistVersion": {
+            "type": "number",
+            "description": "The checklist lock the Edit steps dialog sends back"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketStepView"
+            }
+          },
+          "resolutionNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "hoursSpent": {
+            "type": "number",
+            "nullable": true
+          },
+          "followedKnownFix": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "resolvedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "knowledgeHint": {
+            "nullable": true,
+            "description": "Null without knowledge.suggest or while the knowledge module is off",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TicketKnowledgeHintView"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "categoryId",
+          "categoryName",
+          "knowledgeEntry",
+          "checklistVersion",
+          "steps",
+          "resolutionNote",
+          "hoursSpent",
+          "followedKnownFix",
+          "resolvedAt",
+          "knowledgeHint"
+        ]
+      },
       "TicketDetailResponse": {
         "type": "object",
         "properties": {
@@ -14776,7 +14882,7 @@
           "issues": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TicketIssueView"
+              "$ref": "#/components/schemas/TicketDetailIssueView"
             }
           },
           "mechanics": {
@@ -15147,6 +15253,26 @@
           "estimatedHours"
         ]
       },
+      "TicketKnowledgeHintView": {
+        "type": "object",
+        "properties": {
+          "recurringCount": {
+            "type": "number",
+            "description": "Size of the group of similar unlinked issues this one is in; 0 when linked"
+          },
+          "recurring": {
+            "type": "boolean"
+          },
+          "suggestionOpen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recurringCount",
+          "recurring",
+          "suggestionOpen"
+        ]
+      },
       "TicketLinkView": {
         "type": "object",
         "properties": {
@@ -15170,7 +15296,7 @@
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TicketView"
+              "$ref": "#/components/schemas/TicketListRow"
             }
           },
           "total": {
@@ -15183,265 +15309,7 @@
           "total"
         ]
       },
-      "TicketMechanicView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ]
-      },
-      "TicketMoveView": {
-        "type": "object",
-        "properties": {
-          "to": {
-            "type": "string",
-            "enum": [
-              "OPEN",
-              "ASSIGNED",
-              "IN_PROGRESS",
-              "ON_HOLD",
-              "FOR_VERIFICATION",
-              "OUTSOURCED",
-              "PENDING_APPROVAL",
-              "CLOSED",
-              "CANCELLED"
-            ]
-          },
-          "label": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "forward",
-              "back",
-              "cancel"
-            ]
-          },
-          "needs": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "resolutions",
-              "remarks",
-              "cancellationReason",
-              "costs"
-            ],
-            "description": "What the move dialog must ask for; null when nothing"
-          },
-          "blockedBy": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "beforePhoto",
-              "afterPhoto"
-            ],
-            "description": "A photo the ticket still needs before this move"
-          }
-        },
-        "required": [
-          "to",
-          "label",
-          "kind",
-          "needs",
-          "blockedBy"
-        ]
-      },
-      "TicketOpenRefView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "repairNumber": {
-            "type": "string",
-            "example": "REP-20261116-A1B2"
-          }
-        },
-        "required": [
-          "id",
-          "repairNumber"
-        ]
-      },
-      "TicketOverrideView": {
-        "type": "object",
-        "properties": {
-          "byName": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "reason": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string",
-            "nullable": true,
-            "description": "The status it moved the ticket out of"
-          }
-        },
-        "required": [
-          "byName",
-          "at",
-          "reason",
-          "from"
-        ]
-      },
-      "TicketPartView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "unitCost": {
-            "type": "number"
-          },
-          "quantity": {
-            "type": "number"
-          },
-          "subtotal": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "id",
-          "description",
-          "unitCost",
-          "quantity",
-          "subtotal"
-        ]
-      },
-      "TicketRejectionView": {
-        "type": "object",
-        "properties": {
-          "remarks": {
-            "type": "string"
-          },
-          "byName": {
-            "type": "string"
-          },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "remarks",
-          "byName",
-          "at"
-        ]
-      },
-      "TicketRetirementView": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "enum": [
-              "WAITING",
-              "APPROVED",
-              "DECLINED"
-            ],
-            "type": "string"
-          },
-          "reason": {
-            "type": "string",
-            "description": "Why the verifier closed it as beyond repair"
-          },
-          "estimatedRepairCost": {
-            "type": "number",
-            "nullable": true,
-            "description": "What fixing the truck would cost, in pesos, when given"
-          },
-          "decisionReason": {
-            "type": "string",
-            "nullable": true,
-            "description": "VMMS's reason, when declined"
-          },
-          "decidedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "status",
-          "reason",
-          "estimatedRepairCost",
-          "decisionReason",
-          "decidedAt"
-        ]
-      },
-      "TicketSeenDto": {
-        "type": "object",
-        "properties": {
-          "upTo": {
-            "format": "date-time",
-            "type": "string",
-            "description": "The time of the newest timeline entry the page has loaded. More than 5 s ahead of the server clock answers 400."
-          }
-        },
-        "required": [
-          "upTo"
-        ]
-      },
-      "TicketStepView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "position": {
-            "type": "number"
-          },
-          "text": {
-            "type": "string"
-          },
-          "checkedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "checkedByEmail": {
-            "type": "string",
-            "nullable": true
-          },
-          "origin": {
-            "type": "string",
-            "enum": [
-              "KNOWN_FIX",
-              "ADDED"
-            ]
-          },
-          "editedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "position",
-          "text",
-          "checkedAt",
-          "checkedByEmail",
-          "origin",
-          "editedAt"
-        ]
-      },
-      "TicketView": {
+      "TicketListRow": {
         "type": "object",
         "properties": {
           "id": {
@@ -15736,6 +15604,20 @@
             "items": {
               "$ref": "#/components/schemas/TicketPartView"
             }
+          },
+          "sendBackCount": {
+            "type": "number",
+            "description": "How many times it was sent back from For verification"
+          },
+          "afterPhotoCount": {
+            "type": "number",
+            "nullable": true,
+            "description": "Null unless For verification"
+          },
+          "afterPhotoThumbUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "The newest After photo's signed thumbnail link; null unless For verification"
           }
         },
         "required": [
@@ -15788,7 +15670,268 @@
           "needsMechanic",
           "transferPending",
           "outsourceClosedByUserId",
-          "can"
+          "can",
+          "sendBackCount",
+          "afterPhotoCount",
+          "afterPhotoThumbUrl"
+        ]
+      },
+      "TicketMechanicView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "TicketMoveView": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "ASSIGNED",
+              "IN_PROGRESS",
+              "ON_HOLD",
+              "FOR_VERIFICATION",
+              "OUTSOURCED",
+              "PENDING_APPROVAL",
+              "CLOSED",
+              "CANCELLED"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "back",
+              "cancel"
+            ]
+          },
+          "needs": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "resolutions",
+              "remarks",
+              "cancellationReason",
+              "costs"
+            ],
+            "description": "What the move dialog must ask for; null when nothing"
+          },
+          "blockedBy": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "beforePhoto",
+              "afterPhoto"
+            ],
+            "description": "A photo the ticket still needs before this move"
+          }
+        },
+        "required": [
+          "to",
+          "label",
+          "kind",
+          "needs",
+          "blockedBy"
+        ]
+      },
+      "TicketOpenRefView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repairNumber": {
+            "type": "string",
+            "example": "REP-20261116-A1B2"
+          }
+        },
+        "required": [
+          "id",
+          "repairNumber"
+        ]
+      },
+      "TicketOverrideView": {
+        "type": "object",
+        "properties": {
+          "byName": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "nullable": true,
+            "description": "The status it moved the ticket out of"
+          }
+        },
+        "required": [
+          "byName",
+          "at",
+          "reason",
+          "from"
+        ]
+      },
+      "TicketPartView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "unitCost": {
+            "type": "number"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "subtotal": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "description",
+          "unitCost",
+          "quantity",
+          "subtotal"
+        ]
+      },
+      "TicketRejectionView": {
+        "type": "object",
+        "properties": {
+          "remarks": {
+            "type": "string"
+          },
+          "byName": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "remarks",
+          "byName",
+          "at"
+        ]
+      },
+      "TicketRetirementView": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "WAITING",
+              "APPROVED",
+              "DECLINED"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the verifier closed it as beyond repair"
+          },
+          "estimatedRepairCost": {
+            "type": "number",
+            "nullable": true,
+            "description": "What fixing the truck would cost, in pesos, when given"
+          },
+          "decisionReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "VMMS's reason, when declined"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "estimatedRepairCost",
+          "decisionReason",
+          "decidedAt"
+        ]
+      },
+      "TicketSeenDto": {
+        "type": "object",
+        "properties": {
+          "upTo": {
+            "format": "date-time",
+            "type": "string",
+            "description": "The time of the newest timeline entry the page has loaded. More than 5 s ahead of the server clock answers 400."
+          }
+        },
+        "required": [
+          "upTo"
+        ]
+      },
+      "TicketStepView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "position": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "checkedByEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "KNOWN_FIX",
+              "ADDED"
+            ]
+          },
+          "editedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "position",
+          "text",
+          "checkedAt",
+          "checkedByEmail",
+          "origin",
+          "editedAt"
         ]
       },
       "TransferPersonRef": {

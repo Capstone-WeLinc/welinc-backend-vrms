@@ -503,6 +503,35 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
   },
 };
 
+// VRMS spec 0035, AC-37: made up values, for the settings preview
+const EXAMPLE_ACTOR = 'Alex Cruz';
+const EXAMPLE_DATA: NotificationData = {
+  repairNumber: 'REP-20261201-A1B2',
+  plate: 'ABC 1234',
+  issue: 'Brakes',
+  reason: 'Waiting on a part',
+  remarks: 'Please check the left side again',
+  replacement: 'Sam Reyes',
+  shop: 'Northside Auto Works',
+  from: 'In progress',
+  to: 'On hold',
+  priority: 'HIGH',
+  oldPriority: 'MEDIUM',
+  dueAt: '2026-12-04T07:00:00.000Z',
+  oldDueAt: '2026-12-05T07:00:00.000Z',
+  findingsCount: 3,
+  woNumber: 'WO-0001',
+  joNumber: 'JO-0001',
+  estimatedRepairCost: 85000,
+  decision: 'APPROVED',
+  newRepairNumber: null,
+};
+
+/** The type's own wording over sample data, so a preview never drifts from the real text. */
+export function exampleText(type: NotificationType): Text {
+  return NOTIFICATION_CATALOG[type].text(EXAMPLE_DATA, EXAMPLE_ACTOR);
+}
+
 export function isNotificationType(value: string): value is NotificationType {
   return (NOTIFICATION_TYPES as readonly string[]).includes(value);
 }
