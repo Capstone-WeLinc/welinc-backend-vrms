@@ -175,6 +175,8 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
           'STATUS_OVERRIDE',
           'TICKET_EDITED',
           'MECHANIC_UNASSIGNED',
+          'OUTSOURCE_APPROVED',
+          'OUTSOURCE_RETURNED',
         ],
       },
     },
@@ -188,6 +190,18 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
       createdAt: true,
     },
   });
+  // The shop job's sender and closer, who hear how the approval went (spec 0038, 0004 AC-46)
+  const jobs = await prisma.outsourcedJob.findMany({
+    select: {
+      repairTicketId: true,
+      shopName: true,
+      sentByUserId: true,
+      closedByUserId: true,
+      sequence: true,
+    },
+    orderBy: { sequence: 'asc' },
+  });
+  const jobOf = new Map(jobs.map((j) => [j.repairTicketId, j]));
   type Change = { field: string; before: string | null; after: string | null };
   const changesOf = (row: (typeof audit)[number]) =>
     (row.changes ?? []) as Change[];
@@ -221,7 +235,29 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     const changes = changesOf(row);
     const change = (field: string) => changes.find((c) => c.field === field);
     const at = row.createdAt;
-    if (row.action === 'STATUS_OVERRIDE') {
+    if (
+      row.action === 'OUTSOURCE_APPROVED' ||
+      row.action === 'OUTSOURCE_RETURNED'
+    ) {
+      const job = jobOf.get(ticket.id);
+      if (!job) continue;
+      const closer = job.closedByUserId ? [job.closedByUserId] : [];
+      if (row.action === 'OUTSOURCE_APPROVED') {
+        add(
+          'outsource.approved',
+          at,
+          [...closer, job.sentByUserId],
+          actor,
+          ticket,
+          { shop: job.shopName },
+        );
+      } else {
+        add('outsource.returned', at, closer, actor, ticket, {
+          shop: job.shopName,
+          reason: clip(row.note),
+        });
+      }
+    } else if (row.action === 'STATUS_OVERRIDE') {
       const status = change('repairStatus');
       if (!status?.before || !status.after) continue;
       const data = {
