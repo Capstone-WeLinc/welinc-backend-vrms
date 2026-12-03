@@ -225,6 +225,8 @@ export async function seedRepairs(
   prisma: PrismaClient,
   ctx: {
     now: number;
+    /** The real clock: "due today" means the day of the reseed, also outside shop hours. */
+    clock?: number;
     vehicles: FleetTruck[];
     drivers: SeededDriver[];
     entries: Map<string, SeededEntry>;
@@ -692,11 +694,11 @@ export async function seedRepairs(
 
   // What each demo login still needs in its recent history, for its inbox: a cancelled job, a
   // job it was taken off, and a handoff of its own that was approved
-  type DemoNeed = 'cancel' | 'removed' | 'handedOff';
+  type DemoNeed = 'cancel' | 'removed' | 'handedOff' | 'closed';
   const needs = new Map<string, Set<DemoNeed>>(
     DEMO_MECHANICS.map((email) => [
       email,
-      new Set<DemoNeed>(['cancel', 'removed', 'handedOff']),
+      new Set<DemoNeed>(['cancel', 'removed', 'handedOff', 'closed']),
     ]),
   );
   // And what each is handed on a showcase ticket, from a mate who asked to be let off
@@ -940,6 +942,17 @@ export async function seedRepairs(
         crew.push(cancelFor);
         needs.get(cancelFor.email!)!.delete('cancel');
       }
+      // And a recent job of theirs that was verified, for the inbox
+      const closer =
+        status === RepairStatus.CLOSED &&
+        now - closedAt! < RECENT_DAYS * DAY &&
+        !crew.length
+          ? needing(garageName, 'closed')
+          : undefined;
+      if (closer) {
+        crew.push(closer);
+        needs.get(closer.email!)!.delete('closed');
+      }
       while (crew.length < Math.min(crewSize, from.length)) {
         const left = from.filter((c) => !crew.includes(c));
         const demo = demos.find((c) => !crew.includes(c));
@@ -1007,7 +1020,7 @@ export async function seedRepairs(
       ? atGarage.find((c) => !c.demo && !crew.includes(c))
       : undefined;
     const taker =
-      giver && slot?.state === 'DUE_LATER'
+      giver && (slot?.state === 'DUE_LATER' || slot?.state === 'LATE')
         ? crew.find((c) => c.email && !received.has(c.email))
         : giver && slot?.state === 'DUE_TODAY'
           ? crew.filter((c) => c.email && !received.has(c.email)).at(-1)
@@ -1496,12 +1509,16 @@ export async function seedRepairs(
         slot.state === 'DUE_TODAY' ||
         slot.state === 'DUE_LATER')
     ) {
-      const dayStart = now - manilaHour(now) * HOUR;
+      const clock = ctx.clock ?? now;
+      const dayStart = clock - manilaHour(clock) * HOUR;
       const target =
         slot.state === 'LATE'
           ? Math.max(createdAt + HOUR, now - between(3, 20) * HOUR)
           : slot.state === 'DUE_TODAY'
-            ? Math.max(dayStart + 17 * HOUR, now + 2 * HOUR)
+            ? Math.min(
+                Math.max(dayStart + 17 * HOUR, clock + 2 * HOUR),
+                dayStart + DAY - 60_000,
+              )
             : dayStart + int(2, 4) * DAY + 17 * HOUR;
       const at = Math.min(plan.assignAt! + 20 * 60_000, now);
       const moved = new Date(Math.round(target / 60_000) * 60_000);

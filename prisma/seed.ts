@@ -180,6 +180,7 @@ async function main() {
   const { entries, categoryId } = await seedKnowledge(prisma, now);
   const { opened, showcase, handoffs } = await seedRepairs(prisma, {
     now,
+    clock: Date.now(),
     vehicles,
     drivers,
     entries,

@@ -178,6 +178,23 @@ describe('demo showcase', () => {
     }
   });
 
+  it('hands each demo login a job and verifies one of theirs lately', () => {
+    for (const email of DEMO_MECHANICS) {
+      const id = idOf(email);
+      expect(story.handoffs.some((h) => h.toId === id)).toBe(true);
+      expect(
+        written.ticketAssignment.some((a) => {
+          const t = ticket(a.repairTicketId as string);
+          return (
+            a.mechanicId === id &&
+            t.repairStatus === 'CLOSED' &&
+            NOW - +(t.closedAt as Date) < 40 * 86_400_000
+          );
+        }),
+      ).toBe(true);
+    }
+  });
+
   it('keeps one open ticket a truck', () => {
     const open = written.repairTicket.filter(
       (t) => !['CLOSED', 'CANCELLED'].includes(t.repairStatus as string),
