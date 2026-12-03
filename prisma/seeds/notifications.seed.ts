@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient, RepairStatus } from '@prisma/client';
 import {
   clip,
   MESSAGE_MAX,
@@ -7,7 +7,10 @@ import {
   NotificationType,
   TITLE_MAX,
 } from '../../src/modules/notifications/notification-catalog';
-import { isFinished } from '../../src/modules/vrms/ticket-statuses';
+import {
+  isFinished,
+  STATUS_LABELS,
+} from '../../src/modules/vrms/ticket-statuses';
 import { dueSoonAt } from '../../src/modules/vrms/due-dates';
 import { around, random, uuid } from './random';
 
@@ -166,7 +169,16 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     where: {
       createdAt: { gte: since },
       repairTicketId: { not: null },
-      action: { in: ['STATUS_CHANGE', 'TICKET_EDITED', 'MECHANIC_UNASSIGNED'] },
+      action: {
+        in: [
+          'STATUS_CHANGE',
+          'STATUS_OVERRIDE',
+          'TICKET_EDITED',
+          'MECHANIC_UNASSIGNED',
+          'OUTSOURCE_APPROVED',
+          'OUTSOURCE_RETURNED',
+        ],
+      },
     },
     select: {
       repairTicketId: true,
@@ -178,6 +190,18 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
       createdAt: true,
     },
   });
+  // The shop job's sender and closer, who hear how the approval went (spec 0038, 0004 AC-46)
+  const jobs = await prisma.outsourcedJob.findMany({
+    select: {
+      repairTicketId: true,
+      shopName: true,
+      sentByUserId: true,
+      closedByUserId: true,
+      sequence: true,
+    },
+    orderBy: { sequence: 'asc' },
+  });
+  const jobOf = new Map(jobs.map((j) => [j.repairTicketId, j]));
   type Change = { field: string; before: string | null; after: string | null };
   const changesOf = (row: (typeof audit)[number]) =>
     (row.changes ?? []) as Change[];
@@ -211,7 +235,51 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     const changes = changesOf(row);
     const change = (field: string) => changes.find((c) => c.field === field);
     const at = row.createdAt;
-    if (row.action === 'STATUS_CHANGE') {
+    if (
+      row.action === 'OUTSOURCE_APPROVED' ||
+      row.action === 'OUTSOURCE_RETURNED'
+    ) {
+      const job = jobOf.get(ticket.id);
+      if (!job) continue;
+      const closer = job.closedByUserId ? [job.closedByUserId] : [];
+      if (row.action === 'OUTSOURCE_APPROVED') {
+        add(
+          'outsource.approved',
+          at,
+          [...closer, job.sentByUserId],
+          actor,
+          ticket,
+          { shop: job.shopName },
+        );
+      } else {
+        add('outsource.returned', at, closer, actor, ticket, {
+          shop: job.shopName,
+          reason: clip(row.note),
+        });
+      }
+    } else if (row.action === 'STATUS_OVERRIDE') {
+      const status = change('repairStatus');
+      if (!status?.before || !status.after) continue;
+      const data = {
+        from: STATUS_LABELS[status.before as RepairStatus],
+        to: STATUS_LABELS[status.after as RepairStatus],
+        reason: clip(row.note),
+      };
+      add(
+        'ticket.status_overridden',
+        at,
+        ticket.mechanics,
+        actor,
+        ticket,
+        data,
+      );
+      if (
+        status.before === 'FOR_VERIFICATION' ||
+        status.after === 'FOR_VERIFICATION'
+      ) {
+        add('ticket.override_verification', at, verifiers, actor, ticket, data);
+      }
+    } else if (row.action === 'STATUS_CHANGE') {
       const status = change('repairStatus');
       if (!status) continue;
       if (
@@ -275,6 +343,35 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
           oldDueAt: due.before,
         });
       }
+    }
+  }
+
+  // Handoff requests (spec 0034): whoever assigns hears of one, the requester of the answer
+  const assigners = await holders(prisma, 'ticket.assign');
+  const transfers = await prisma.transferRequest.findMany({
+    where: { createdAt: { gte: since } },
+    include: { reason: true, replacementMechanic: true },
+  });
+  for (const t of transfers) {
+    const ticket = tickets.get(t.repairTicketId) ?? null;
+    add(
+      'transfer.requested',
+      t.createdAt,
+      assigners,
+      { userId: t.requestedByUserId, name: t.requestedByName },
+      ticket,
+      { reason: t.reason.name },
+    );
+    if (!t.decidedAt) continue;
+    const by = { userId: t.decidedByUserId, name: t.decidedByName ?? 'VRMS' };
+    if (t.status === 'APPROVED') {
+      add('transfer.approved', t.decidedAt, [t.requestedByUserId], by, ticket, {
+        replacement: t.replacementMechanic?.name ?? null,
+      });
+    } else if (t.status === 'REJECTED') {
+      add('transfer.rejected', t.decidedAt, [t.requestedByUserId], by, ticket, {
+        reason: clip(t.decisionReason),
+      });
     }
   }
 

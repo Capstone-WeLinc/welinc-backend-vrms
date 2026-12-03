@@ -178,8 +178,9 @@ async function main() {
   const vehicles = fleetFacts(trucks);
   const drivers = await seedDrivers(prisma);
   const { entries, categoryId } = await seedKnowledge(prisma, now);
-  const opened = await seedRepairs(prisma, {
+  const { opened, showcase, handoffs } = await seedRepairs(prisma, {
     now,
+    clock: Date.now(),
     vehicles,
     drivers,
     entries,
@@ -190,7 +191,7 @@ async function main() {
   await seedReferrals(prisma, now, vehicles, opened);
   await seedExpedites(prisma, now);
   // Spec 0034, AC-12: one waiting, one approved and one rejected handoff request
-  await seedTransfers(prisma, now);
+  await seedTransfers(prisma, now, showcase, handoffs);
   // Spec 0037, AC-15: what the Chief and the Admin opened before, some changed since
   await seedTicketViews(prisma, now);
   // AC-15: past diagnoses read the history just written
