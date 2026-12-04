@@ -10,6 +10,7 @@ import {
   RepairStatus,
 } from '@prisma/client';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { issueText } from '../ticket-inputs';
 import { STATUS_LABELS } from '../ticket-statuses';
 import { findMove } from '../ticket-transitions';
 
@@ -41,7 +42,7 @@ export function jobOrderNumber(repairNumber: string, sequence: number): string {
 /** 0002 AC-15: the draft of the work requested, one line per issue. */
 export function workRequestedDraft(issues: { description: string }[]): string {
   return issues
-    .map((issue, i) => `Issue ${i + 1}: ${issue.description.trim()}`)
+    .map((issue, i) => `Issue ${i + 1}: ${issueText(issue.description.trim())}`)
     .join('\n');
 }
 
