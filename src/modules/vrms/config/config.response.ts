@@ -5,12 +5,27 @@ import { ApiProperty } from '@nestjs/swagger';
  * for a caller who assigns work (`ticket.assign`) or manages the team (`team.manage`); everyone
  * else gets null there, and still sees who is free or on a job.
  */
+export class MechanicGarageView {
+  @ApiProperty()
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
+}
+
 export class MechanicOptionView {
   @ApiProperty()
   id!: string;
 
   @ApiProperty()
   name!: string;
+
+  @ApiProperty({
+    type: MechanicGarageView,
+    nullable: true,
+    description: 'The home garage, or null when none is set',
+  })
+  garage!: MechanicGarageView | null;
 
   @ApiProperty({ description: 'No assignments on open tickets' })
   isAvailable!: boolean;

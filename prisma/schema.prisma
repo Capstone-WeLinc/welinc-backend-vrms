@@ -216,6 +216,7 @@ model Garage {
   repairTickets    RepairTicket[]
   vehicles         Vehicle[]
   registerRequests RegisterRequest[]
+  mechanics        Mechanic[]
 
   @@index([deletedAt])
   @@map("garages")
@@ -234,15 +235,19 @@ model Mechanic {
   assignable Boolean  @default(true)
   // Child 0002, AC-34: holds ticket.verify, the lead mark on the Team section
   isLead     Boolean  @default(false) @map("is_lead")
+  // Spec 0040: optional home garage, set on the Users page; the roster sync never writes it
+  garageId   String?  @map("garage_id") @db.Uuid
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  garage               Garage?            @relation(fields: [garageId], references: [id], onDelete: SetNull)
   assignments          TicketAssignment[]
   // Spec 0034: the requester's spot, the suggestion and the replacement
   transferRequests     TransferRequest[]  @relation("TransferRequester")
   transferSuggestions  TransferRequest[]  @relation("TransferSuggested")
   transferReplacements TransferRequest[]  @relation("TransferReplacement")
 
+  @@index([garageId])
   @@map("mechanics")
 }
 

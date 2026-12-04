@@ -25,6 +25,13 @@ type Entry = {
 
 const COVERAGE: Entry[] = [
   {
+    // Spec 0040, AC-4: about a mechanic, not a ticket
+    method: 'setGarage',
+    file: 'vrms/mechanic-work.service.ts',
+    writes: ['MECHANIC_GARAGE_CHANGED'],
+    provedBy: 'vrms/mechanic-garage.spec.ts',
+  },
+  {
     method: 'create',
     file: 'vrms/repairs.service.ts',
     writes: ['CREATED', 'MECHANIC_ASSIGNED'],

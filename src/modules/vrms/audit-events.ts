@@ -67,6 +67,8 @@ export const AUDIT_ACTIONS = [
   'JOB_ORDER_CREATED',
   // Spec 0035 child 0002: a verifier's check of one issue (issue-reviews.ts)
   'ISSUE_REVIEWED',
+  // Spec 0040: a mechanic's home garage set or cleared (about no ticket)
+  'MECHANIC_GARAGE_CHANGED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -115,6 +117,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   LOCKED: 'STATUS',
   MECHANIC_ASSIGNED: 'ASSIGNMENT',
   MECHANIC_UNASSIGNED: 'ASSIGNMENT',
+  MECHANIC_GARAGE_CHANGED: 'ASSIGNMENT',
   TRANSFER_REQUESTED: 'ASSIGNMENT',
   TRANSFER_APPROVED: 'ASSIGNMENT',
   TRANSFER_DECLINED: 'ASSIGNMENT',
@@ -249,6 +252,19 @@ export function auditData(user: RowActor, event: AuditEventData, now: Date) {
 }
 
 // ── Event builders (the Audit events table in spec 0010) ────────────────────────
+
+/** Spec 0040, AC-4: the note names the mechanic, the change names the garages. */
+export function mechanicGarageEvent(
+  mechanicName: string,
+  before: string | null,
+  after: string | null,
+): AuditEventData {
+  return {
+    action: 'MECHANIC_GARAGE_CHANGED',
+    changes: [{ field: 'mechanicGarage', before, after }],
+    note: mechanicName,
+  };
+}
 
 export function createdEvent(): AuditEventData {
   return { action: 'CREATED', changes: [], note: null };
