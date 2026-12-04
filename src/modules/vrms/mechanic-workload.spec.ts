@@ -92,6 +92,7 @@ describe('MechanicWorkService workload and openTickets', () => {
       repairStatus,
       updatedAt,
       vehicle: { plateNumber: 'ABC 1234' },
+      garage: { name: 'Marikina' },
       assignments: [
         { mechanic: { id: 'm1', name: 'Ana' } },
         { mechanic: { id: 'm2', name: 'Ben' } },
@@ -117,6 +118,7 @@ describe('MechanicWorkService workload and openTickets', () => {
       repairStatus: S.IN_PROGRESS,
       updatedAt: updatedAt.toISOString(),
       plateNumber: 'ABC 1234',
+      garageName: 'Marikina',
       mechanics: [
         { id: 'm1', name: 'Ana' },
         { id: 'm2', name: 'Ben' },
@@ -192,6 +194,7 @@ describe('MechanicWorkService.openTickets order', () => {
       repairStatus,
       updatedAt: new Date('2026-11-03T02:00:00.000Z'),
       vehicle: { plateNumber: 'ABC 1234' },
+      garage: { name: 'Marikina' },
       assignments: [{ mechanic: { id: 'm1', name: 'Ana' } }],
     });
     const prisma = {

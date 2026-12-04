@@ -155,6 +155,7 @@ export class ConfigService {
         // The Users page matches a mechanic to an account by authUserId (spec 0009, AC-9)
         authUserId: true,
         email: true,
+        garage: { select: { id: true, name: true } },
         assignments: {
           where: { repairTicket: { repairStatus: { in: OPEN_STATUSES } } },
           select: { repairTicket: { select: { repairStatus: true } } },
@@ -167,6 +168,8 @@ export class ConfigService {
     return all.map((mechanic) => ({
       id: mechanic.id,
       name: mechanic.name,
+      // Spec 0040, AC-5: for every caller, so any picker can put the ticket's garage first
+      garage: mechanic.garage,
       isAvailable: mechanic.assignments.length === 0,
       openCount: full ? mechanic.assignments.length : null,
       // The same Occupied rule as the Users page (feature 57)

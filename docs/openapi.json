@@ -3977,6 +3977,74 @@
         ]
       }
     },
+    "/vrms/mechanics/{authUserId}/garage": {
+      "put": {
+        "operationId": "ConfigController_setGarage",
+        "parameters": [
+          {
+            "name": "authUserId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetMechanicGarageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Fleet and Team"
+        ]
+      }
+    },
     "/vrms/mechanics/{authUserId}/open-tickets": {
       "get": {
         "operationId": "ConfigController_openTickets",
@@ -9498,7 +9566,8 @@
                 "OUTSOURCE_RETURNED",
                 "OUTSOURCE_BROUGHT_BACK",
                 "JOB_ORDER_CREATED",
-                "ISSUE_REVIEWED"
+                "ISSUE_REVIEWED",
+                "MECHANIC_GARAGE_CHANGED"
               ]
             }
           },
@@ -9576,7 +9645,8 @@
                   "OUTSOURCE_RETURNED",
                   "OUTSOURCE_BROUGHT_BACK",
                   "JOB_ORDER_CREATED",
-                  "ISSUE_REVIEWED"
+                  "ISSUE_REVIEWED",
+                  "MECHANIC_GARAGE_CHANGED"
                 ]
               }
             }
@@ -12746,6 +12816,21 @@
           "id"
         ]
       },
+      "MechanicGarageView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "MechanicOptionView": {
         "type": "object",
         "properties": {
@@ -12754,6 +12839,16 @@
           },
           "name": {
             "type": "string"
+          },
+          "garage": {
+            "nullable": true,
+            "description": "The home garage, or null when none is set",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MechanicGarageView"
+              }
+            ]
           },
           "isAvailable": {
             "type": "boolean",
@@ -12782,6 +12877,7 @@
         "required": [
           "id",
           "name",
+          "garage",
           "isAvailable",
           "busy",
           "openCount",
@@ -14079,6 +14175,19 @@
         "required": [
           "job",
           "ticket"
+        ]
+      },
+      "SetMechanicGarageDto": {
+        "type": "object",
+        "properties": {
+          "garageId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "garageId"
         ]
       },
       "SetMechanicsDto": {

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -11,6 +12,7 @@ import {
   SYSTEM_ACTOR,
   auditData,
   leaveReasonOf,
+  mechanicGarageEvent,
   mechanicUnassignedEvent,
   stampedAt,
   type AuditChange,
@@ -44,6 +46,8 @@ export type OpenTicket = {
   /** Sent back as lastUpdatedAt on unassign or reassign, for the stale check. */
   updatedAt: string;
   plateNumber: string;
+  /** Spec 0040: the ticket's garage, so Reassign lists its crew first. */
+  garageName: string;
   mechanics: { id: string; name: string }[];
 };
 
@@ -61,6 +65,8 @@ export type RosterRow = {
   /** Child 0002, AC-33: holds ticket.assignable, so the assign pickers offer them. */
   assignable: boolean;
   isActive: boolean;
+  /** Spec 0040: the home garage, or null. */
+  garage: { id: string; name: string } | null;
 } & Workload;
 
 /** Suite spec 0013, AC-32: how far back the Chief's released notice looks, and its row cap. */
@@ -120,6 +126,52 @@ export class MechanicWorkService {
     return { total, byStatus };
   }
 
+  /**
+   * Spec 0040, AC-4: set or clear a mechanic's home garage, with an audit row. The same garage
+   * again changes nothing and writes none.
+   */
+  async setGarage(authUserId: string, garageId: string | null, user: AuthUser) {
+    const mechanic = await this.prisma.mechanic.findUnique({
+      where: { authUserId },
+      select: {
+        id: true,
+        name: true,
+        garage: { select: { id: true, name: true } },
+      },
+    });
+    if (!mechanic) throw new NotFoundException('Mechanic not found');
+    if ((mechanic.garage?.id ?? null) === garageId) {
+      return { garage: mechanic.garage };
+    }
+    const garage = garageId
+      ? await this.prisma.garage.findFirst({
+          where: { id: garageId, isActive: true, deletedAt: null },
+          select: { id: true, name: true },
+        })
+      : null;
+    if (garageId && !garage) {
+      throw new BadRequestException('That garage is no longer available.');
+    }
+    await this.prisma.$transaction([
+      this.prisma.mechanic.update({
+        where: { id: mechanic.id },
+        data: { garageId },
+      }),
+      this.prisma.auditLog.create({
+        data: auditData(
+          user,
+          mechanicGarageEvent(
+            mechanic.name,
+            mechanic.garage?.name ?? null,
+            garage?.name ?? null,
+          ),
+          new Date(),
+        ),
+      }),
+    ]);
+    return { garage };
+  }
+
   /** Every roster row with the statuses of its open assignments, one entry per assignment. */
   private async rosterWithOpenStatuses() {
     const rows = await this.prisma.mechanic.findMany({
@@ -132,6 +184,7 @@ export class MechanicWorkService {
         role: true,
         isLead: true,
         assignable: true,
+        garage: { select: { id: true, name: true } },
         assignments: {
           where: { repairTicket: { repairStatus: { in: OPEN_STATUSES } } },
           select: { repairTicket: { select: { repairStatus: true } } },
@@ -151,8 +204,10 @@ export class MechanicWorkService {
   async workload() {
     const rows = await this.rosterWithOpenStatuses();
     return rows.map(
-      ({ authUserId, total, byStatus, occupied, assignable }) => ({
+      ({ authUserId, total, byStatus, occupied, assignable, garage }) => ({
         authUserId,
+        // Spec 0040: the home garage the Users page shows and sets
+        garage,
         total,
         byStatus,
         occupied,
@@ -179,6 +234,7 @@ export class MechanicWorkService {
         isLead: r.isLead,
         assignable: r.assignable,
         isActive: r.isActive,
+        garage: r.garage,
         occupied: r.occupied,
         total: r.total,
         byStatus: r.byStatus,
@@ -209,6 +265,7 @@ export class MechanicWorkService {
         repairStatus: true,
         updatedAt: true,
         vehicle: { select: { plateNumber: true } },
+        garage: { select: { name: true } },
         assignments: {
           select: { mechanic: { select: { id: true, name: true } } },
         },
@@ -226,6 +283,7 @@ export class MechanicWorkService {
           repairStatus: t.repairStatus,
           updatedAt: t.updatedAt.toISOString(),
           plateNumber: t.vehicle.plateNumber,
+          garageName: t.garage.name,
           mechanics: t.assignments.map((a) => a.mechanic),
         }))
         .sort(

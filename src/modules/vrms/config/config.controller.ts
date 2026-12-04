@@ -8,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   Body,
@@ -21,6 +22,7 @@ import { MechanicRoster } from '../mechanic-roster.service';
 import { MechanicWorkService } from '../mechanic-work.service';
 import { DirectorySync } from '../directory/directory-sync.service';
 import { PeopleCopy } from '../directory/people-copy';
+import { SetMechanicGarageDto } from '../dto/set-mechanic-garage.dto';
 import { ReleaseTicketsDto } from '../dto/release-tickets.dto';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -141,6 +143,17 @@ export class ConfigController {
   @Get('mechanics/:authUserId/open-tickets')
   openTickets(@Param('authUserId', ParseUUIDPipe) authUserId: string) {
     return this.mechanicWork.openTickets(authUserId);
+  }
+
+  // PUT /vrms/mechanics/:authUserId/garage (spec 0040, AC-4)
+  @RequirePermission('team.manage')
+  @Put('mechanics/:authUserId/garage')
+  setGarage(
+    @Param('authUserId', ParseUUIDPipe) authUserId: string,
+    @Body() dto: SetMechanicGarageDto,
+    @Req() req: { user: AuthUser },
+  ) {
+    return this.mechanicWork.setGarage(authUserId, dto.garageId, req.user);
   }
 
   // GET /vrms/mechanics/:authUserId/open-work (spec 0011, AC-32)
