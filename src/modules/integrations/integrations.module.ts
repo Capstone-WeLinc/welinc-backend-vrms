@@ -5,6 +5,8 @@ import {
   type NestModule,
 } from '@nestjs/common';
 import SharedModule from '../../shared/shared.module';
+import { AuthIntegrationsController } from './auth/auth-integrations.controller';
+import { OpenWorkService } from './auth/open-work.service';
 import { BmsIntegrationsController } from './bms/bms-integrations.controller';
 import { BmsRepairReadsService } from './bms/bms-repair-reads.service';
 import { BmsScheduleClient } from './bms/bms-schedule.client';
@@ -41,6 +43,7 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
   controllers: [
     VmmsIntegrationsController,
     BmsIntegrationsController,
+    AuthIntegrationsController,
     ReferralsController,
     DeliveriesController,
     RegisterRequestsController,
@@ -65,6 +68,7 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
     ExpediteIntakeService,
     BmsRepairReadsService,
     RegisterRequestsService,
+    OpenWorkService,
   ],
   exports: [
     ServiceTokens,
