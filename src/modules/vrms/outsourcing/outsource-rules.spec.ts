@@ -32,9 +32,7 @@ describe('job order numbers and the work draft (0002 AC-15)', () => {
         { description: ' [Brakes] Worn pads: grinding noise ' },
         { description: 'Leaking hub seal' },
       ]),
-    ).toBe(
-      'Issue 1: [Brakes] Worn pads: grinding noise\nIssue 2: Leaking hub seal',
-    );
+    ).toBe('Issue 1: Worn pads: grinding noise\nIssue 2: Leaking hub seal');
   });
 
   it('sends from Open, Assigned, In progress and On hold only (M9)', () => {
