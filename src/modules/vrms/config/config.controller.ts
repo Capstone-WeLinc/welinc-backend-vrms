@@ -1,3 +1,4 @@
+import { MechanicOptionView } from './config.response';
 import {
   Controller,
   Get,
@@ -21,7 +22,7 @@ import { MechanicWorkService } from '../mechanic-work.service';
 import { DirectorySync } from '../directory/directory-sync.service';
 import { PeopleCopy } from '../directory/people-copy';
 import { ReleaseTicketsDto } from '../dto/release-tickets.dto';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
   ApiErrors,
   ApiGenericErrors,
@@ -73,11 +74,12 @@ export class ConfigController {
     return this.configService.vehicleSummary(id);
   }
 
-  // GET /vrms/mechanics/available
+  // GET /vrms/mechanics/available. Load and contact details only with ticket.assign or team.manage
+  @ApiOkResponse({ type: [MechanicOptionView] })
   @RequirePermission('config.read')
   @Get('mechanics/available')
-  listAvailableMechanics() {
-    return this.configService.listAvailableMechanics();
+  listAvailableMechanics(@CurrentAbility() ability: AppAbility) {
+    return this.configService.listAvailableMechanics(ability);
   }
 
   // POST /vrms/mechanics/sync. The recovery path (spec 0005, AC-17): reads every VRMS user from
