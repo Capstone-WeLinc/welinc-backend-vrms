@@ -394,12 +394,22 @@ export async function seedRepairs(
     activity: 1,
   };
   let chiefClosed = false;
-  // Spec 0040, AC-7: each crew member's home garage is their crew's
-  for (const member of [...crews, ...(chiefCrew ? [chiefCrew] : [])]) {
+  // Spec 0040, AC-7: each crew member's home garage is their crew's, and each garage's chief's is
+  // the garage they run
+  for (const m of crews) {
     await prisma.mechanic.update({
-      where: { id: member.id },
-      data: { garageId: garages.get(member.garage)!.id },
+      where: { id: m.id },
+      data: { garageId: garages.get(m.garage)!.id },
     });
+  }
+  for (const [name, email] of Object.entries(CHIEF_AT)) {
+    const garageId = garages.get(name)?.id;
+    if (garageId) {
+      await prisma.mechanic.updateMany({
+        where: { email },
+        data: { garageId },
+      });
+    }
   }
   const crewGarages = truckGarages.filter((g) =>
     crews.some((c) => c.garage === g),
