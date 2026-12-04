@@ -7,6 +7,7 @@ import {
   NotificationType,
   TITLE_MAX,
 } from '../../src/modules/notifications/notification-catalog';
+import { actorRoleName } from '../../src/modules/notifications/actor-role-name';
 import {
   isFinished,
   STATUS_LABELS,
@@ -101,6 +102,17 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     24,
   );
 
+  const roleOf = await actorRoles(prisma);
+  /** As the API names it: a person by role, anything else by the system. */
+  const named = ({ userId, name }: Actor): Actor => ({
+    userId,
+    name: userId
+      ? roleOf(userId)
+      : name === 'VMMS' || name === 'BMS'
+        ? name
+        : 'VRMS',
+  });
+
   const rows: Row[] = [];
   const add = (
     type: NotificationType,
@@ -133,7 +145,7 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
         type,
         at,
         userId,
-        actor,
+        named(actor),
         data,
         ticket?.id ?? null,
         readTime(at, now, unreadChance),
@@ -527,6 +539,37 @@ async function holders(prisma: PrismaClient, key: string): Promise<string[]> {
     select: { authUserId: true },
   });
   return people.map((p) => p.authUserId);
+}
+
+/**
+ * Each person's role in words. Someone who lost VRMS access has no role left on the people copy,
+ * so their mechanic row's last role stands in.
+ */
+async function actorRoles(
+  prisma: PrismaClient,
+): Promise<(userId: string) => string> {
+  const people = await prisma.vrmsPerson.findMany({
+    select: { authUserId: true, roles: true },
+  });
+  const mechanics = await prisma.mechanic.findMany({
+    select: { authUserId: true, role: true },
+  });
+  const granted = await prisma.rolePermission.findMany({
+    where: { allowed: true },
+    select: { role: true },
+  });
+  const weights = new Map<string, number>();
+  for (const { role } of granted) {
+    weights.set(role, (weights.get(role) ?? 0) + 1);
+  }
+  const roles = new Map<string, string[]>();
+  for (const m of mechanics) {
+    if (m.role) roles.set(m.authUserId, [m.role]);
+  }
+  for (const p of people) {
+    if (p.roles.length) roles.set(p.authUserId, p.roles);
+  }
+  return (userId) => actorRoleName(roles.get(userId) ?? [], weights);
 }
 
 async function settingNumber(
