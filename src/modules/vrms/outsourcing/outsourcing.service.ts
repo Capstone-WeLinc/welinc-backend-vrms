@@ -55,6 +55,7 @@ import {
   workRequestedDraft,
   wrongStatus,
 } from './outsource-rules';
+import { nearGarage } from './near-garage';
 import { buildJobOrderPdf } from './job-order-pdf';
 
 type Db = Prisma.TransactionClient | PrismaService;
@@ -149,7 +150,9 @@ export class OutsourcingService {
         contactPerson: s.contactPerson ?? null,
         phone: s.phone ?? null,
         address: s.address ?? null,
+        near: nearGarage(ticket.garage.name, s.address),
       })),
+      garageName: ticket.garage.name,
       stale: list.source !== 'vmms',
       reasons,
       freeMechanics,

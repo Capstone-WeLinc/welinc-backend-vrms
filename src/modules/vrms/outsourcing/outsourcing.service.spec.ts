@@ -98,6 +98,7 @@ function setup(opts: Opts = {}) {
   const ticket = {
     id: 't1',
     repairNumber: 'REP-20261203-K7Q2',
+    garage: { name: 'Marikina' },
     repairStatus: opts.status ?? RepairStatus.IN_PROGRESS,
     updatedAt: UPDATED,
     vehicleId: 'v1',
@@ -473,7 +474,16 @@ describe('OutsourcingService.context (0002 AC-15)', () => {
     await expect(
       s.service.context('t1', defaultAbility(admin)),
     ).resolves.toEqual({
-      shops: [{ ...SHOP, contactPerson: null, phone: null, address: null }],
+      shops: [
+        {
+          ...SHOP,
+          contactPerson: null,
+          phone: null,
+          address: null,
+          near: false,
+        },
+      ],
+      garageName: 'Marikina',
       stale: false,
       reasons: [REASON],
       freeMechanics: 3,
