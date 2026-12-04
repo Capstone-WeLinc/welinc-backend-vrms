@@ -6,6 +6,7 @@ import type { PermissionKey } from '../../auth/permissions/catalog';
 import { PermissionsService } from '../../auth/permissions/permissions.service';
 import type { Env } from '../../config/env';
 import { SettingsService } from '../../settings/settings.service';
+import { actorRoleName } from './actor-role-name';
 import {
   clip,
   MESSAGE_MAX,
@@ -25,7 +26,7 @@ import { channelsFor } from './preferences';
 import { takeQueued } from './notify-queue';
 import { isFinished } from '../vrms/ticket-statuses';
 import { referralLabel } from '../integrations/referrals/referral-intake';
-import { whoName, type Actor } from '../vrms/audit-events';
+import type { Actor } from '../vrms/audit-events';
 
 type Tx = Prisma.TransactionClient;
 type TicketStatus = Parameters<typeof isFinished>[0];
@@ -50,9 +51,15 @@ export type NotifyEvent = {
   data?: NotificationData;
 };
 
-/** The actor of a person's action: their token id and display name. */
+/**
+ * The actor of a person's action: their token id and, as the name every notification shows, their
+ * VRMS role (`actorRoleName`).
+ */
 export function personActor(user: Actor): NotifyActor {
-  return { userId: user.sub, name: whoName(user) };
+  const roles = user.roles
+    .filter((r) => r.system === user.system)
+    .map((r) => r.role);
+  return { userId: user.sub, name: actorRoleName(roles) };
 }
 
 type Recipient = { userId: string; viaAssigned: boolean };

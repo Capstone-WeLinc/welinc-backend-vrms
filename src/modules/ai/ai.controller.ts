@@ -44,9 +44,10 @@ export class AiController {
   @Get('tickets/:ticketId/diagnoses/latest')
   latest(
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Req() req: AuthRequest,
     @CurrentAbility() ability: AppAbility,
   ) {
-    return this.diagnoses.latest(ticketId, ability);
+    return this.diagnoses.latest(ticketId, req.user, ability);
   }
 
   @RequirePermission('ai.use')
