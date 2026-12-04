@@ -82,7 +82,12 @@ import {
   uuid,
   weighted,
 } from './random';
-import { DEMO_MECHANICS, showcaseSlots, type Slot } from './showcase';
+import {
+  CHIEF_CREW,
+  DEMO_MECHANICS,
+  showcaseSlots,
+  type Slot,
+} from './showcase';
 
 // Plays out each linked truck's repair history over the last 12 months (spec 0032), in order, so
 // tickets never overlap on one truck and odometers only go up and stay below today's VMMS
@@ -117,6 +122,15 @@ const CHIEF_AT: Record<string, string> = {
   Pulilan: 'vrms.chief3@welinc.com',
 };
 const chiefOf = (garage: string) => CHIEF_AT[garage] ?? CHIEF.email;
+/**
+ * Who assigns and verifies a ticket: its garage's chief, unless that chief is on the crew. Nobody
+ * verifies their own work, so then another garage's chief does.
+ */
+const chiefFor = (garage: string, crewEmails: (string | null)[]) => {
+  const own = chiefOf(garage);
+  if (!crewEmails.includes(own)) return own;
+  return Object.values(CHIEF_AT).find((e) => e !== own) ?? CHIEF.email;
+};
 
 type Crew = {
   id: string;
@@ -364,6 +378,22 @@ export async function seedRepairs(
     )
       member(rest.shift()!, g, false);
   }
+  // The garage chief of the showcase's crew work sits outside `crews`, so the other draws stay as
+  // they were; the chief's Mechanic row already exists
+  const chiefRow = [...mechanicRows.values()].find(
+    (m) => m.email === CHIEF_CREW,
+  );
+  const chiefCrew: Crew | undefined = chiefRow && {
+    id: chiefRow.id,
+    name: chiefRow.name,
+    email: chiefRow.email,
+    garage: Object.keys(CHIEF_AT).find((g) => CHIEF_AT[g] === CHIEF_CREW)!,
+    demo: false,
+    busyUntil: 0,
+    inProgress: false,
+    activity: 1,
+  };
+  let chiefClosed = false;
   const crewGarages = truckGarages.filter((g) =>
     crews.some((c) => c.garage === g),
   );
@@ -868,7 +898,6 @@ export async function seedRepairs(
     const garageName =
       args.open || chance(0.92) || !others.length ? truck.garage : pick(others);
     const garage = garages.get(garageName)!;
-    const chief = chiefOf(garageName);
     const pool = driversAt(truck.garage);
     // A ticket from a referral has no driver: VMMS sent the truck, no driver brought it in
     const driver: Driver | undefined = args.referral
@@ -923,9 +952,24 @@ export async function seedRepairs(
     const crew: Crew[] = [];
     if (slot) {
       for (const email of slot.crew) {
-        const c = atGarage.find((x) => x.email === email);
+        const c = [...atGarage, ...(chiefCrew ? [chiefCrew] : [])].find(
+          (x) => x.email === email,
+        );
         if (c) crew.push(c);
       }
+    }
+    // The chief also did one job of the last week, closed and verified by another chief
+    if (
+      chiefCrew &&
+      !chiefClosed &&
+      !slot &&
+      status === RepairStatus.CLOSED &&
+      garageName === chiefCrew.garage &&
+      now - closedAt! < 7 * DAY &&
+      !crew.length
+    ) {
+      crew.push(chiefCrew);
+      chiefClosed = true;
     }
     if (!crew.length && plan.assignAt != null && atGarage.length) {
       const canTake = (c: Crew) => !(working && c.inProgress);
@@ -966,6 +1010,10 @@ export async function seedRepairs(
         }
       }
     }
+    const chief = chiefFor(
+      garageName,
+      crew.map((c) => c.email),
+    );
     const worker = crew[0]?.email ?? chief;
 
     // ── Ticket ──

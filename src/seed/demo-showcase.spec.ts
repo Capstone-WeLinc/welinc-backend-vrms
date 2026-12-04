@@ -5,7 +5,11 @@ import { seedKnowledge } from '../../prisma/seeds/knowledge.seed';
 import { setStoryNow } from '../../prisma/seeds/random';
 import { seedRepairs, RepairStory } from '../../prisma/seeds/repairs.seed';
 import { MANIFEST_PEOPLE, vrmsRole } from '../../prisma/seeds/shared-ids';
-import { DEMO_MECHANICS, showcaseSlots } from '../../prisma/seeds/showcase';
+import {
+  CHIEF_CREW,
+  DEMO_MECHANICS,
+  showcaseSlots,
+} from '../../prisma/seeds/showcase';
 
 // Spec 0032, the demo showcase: the repair story on a 36 truck fleet, run against a stand in
 // database that only keeps what is written.
@@ -74,7 +78,16 @@ describe('demo showcase', () => {
     const garages = Object.keys(GARAGES).map((name) => ({ id: name, name }));
     const db = standIn({
       garage: garages,
-      mechanic: mechanics,
+      mechanic: [
+        ...mechanics,
+        {
+          id: 'mech-chief',
+          authUserId: 'chief',
+          email: CHIEF_CREW,
+          name: 'Sta. Rosa Chief',
+          isActive: true,
+        },
+      ],
       issueCategory: [
         'Brakes',
         'Cooling',
@@ -224,6 +237,32 @@ describe('demo showcase', () => {
             ticket(a.repairTicketId as string).repairStatus === 'CANCELLED',
         ),
       ).toBe(true);
+    }
+  });
+
+  it('gives the garage chief one open and one closed job of their own, never verified by one of the crew', () => {
+    const mine = written.ticketAssignment
+      .filter((a) => a.mechanicId === 'mech-chief')
+      .map((a) => ticket(a.repairTicketId as string));
+    expect(mine.filter((t) => t.repairStatus === 'IN_PROGRESS')).toHaveLength(
+      1,
+    );
+    expect(mine.filter((t) => t.repairStatus === 'CLOSED')).toHaveLength(1);
+    expect(mine).toHaveLength(2);
+    for (const t of written.repairTicket.filter(
+      (x) => x.repairStatus === 'CLOSED',
+    )) {
+      const crew = written.ticketAssignment
+        .filter((a) => a.repairTicketId === t.id)
+        .map((a) => a.mechanicId);
+      const verifier = t.verifiedByUserId;
+      const verifierRow = [
+        ...mechanics,
+        { id: 'mech-chief', authUserId: 'chief' },
+      ]
+        .filter((m) => crew.includes(m.id))
+        .map((m) => m.authUserId);
+      expect(verifierRow).not.toContain(verifier);
     }
   });
 });
