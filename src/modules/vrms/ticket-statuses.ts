@@ -14,6 +14,18 @@ export const OPEN_STATUSES: RepairStatus[] = Object.values(RepairStatus).filter(
   (s) => !FINISHED_STATUSES.includes(s),
 );
 
+/**
+ * The statuses a person leaving VRMS is taken off (spec 0011, AC-33; suite spec 0012, AC-24),
+ * and the jobs the open jobs check lists (suite spec 0021, AC-8, AC-13). FOR_VERIFICATION and
+ * later are the verifier's and are left alone.
+ */
+export const RELEASABLE_STATUSES: RepairStatus[] = [
+  RepairStatus.OPEN,
+  RepairStatus.ASSIGNED,
+  RepairStatus.IN_PROGRESS,
+  RepairStatus.ON_HOLD,
+];
+
 export function isFinished(status: RepairStatus) {
   return FINISHED_STATUSES.includes(status);
 }

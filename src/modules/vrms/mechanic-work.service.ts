@@ -22,7 +22,7 @@ import {
   type DirectoryUser,
 } from './directory/auth-directory.client';
 import { MechanicRoster } from './mechanic-roster.service';
-import { OPEN_STATUSES } from './ticket-statuses';
+import { OPEN_STATUSES, RELEASABLE_STATUSES } from './ticket-statuses';
 import { applyStatusMove } from './apply-status-move';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
 import { findMove } from './ticket-transitions';
@@ -81,14 +81,6 @@ export type ReleasedTicket = {
   reason: LeaveReason | null;
   releasedAt: string;
 };
-
-/** Tickets a release changes. FOR_VERIFICATION and later are the verifier's and are left alone. */
-const RELEASABLE_STATUSES: RepairStatus[] = [
-  RepairStatus.OPEN,
-  RepairStatus.ASSIGNED,
-  RepairStatus.IN_PROGRESS,
-  RepairStatus.ON_HOLD,
-];
 
 @Injectable()
 export class MechanicWorkService {

@@ -1637,6 +1637,132 @@
         ]
       }
     },
+    "/vrms/integrations/auth/people/{authUserId}/open-work": {
+      "get": {
+        "operationId": "AuthIntegrationsController_openWorkOf",
+        "parameters": [
+          {
+            "name": "authUserId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenWorkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`TOKEN_EXPIRED`, `WRONG_AUDIENCE` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TOKEN_EXPIRED",
+                            "WRONG_AUDIENCE"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`FORBIDDEN` or `WRONG_TOKEN_USE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "FORBIDDEN",
+                            "WRONG_TOKEN_USE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`AUTH_UNAVAILABLE`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "AUTH_UNAVAILABLE"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "serviceToken": []
+          }
+        ],
+        "summary": "AC-8: the person's open repair jobs, oldest first; `total: 0` for someone VRMS doesn't know.",
+        "tags": [
+          "Integrations: welinc-auth"
+        ]
+      }
+    },
     "/vrms/integrations/bms/expedite-requests": {
       "post": {
         "operationId": "BmsIntegrationsController_receiveExpedite",
@@ -11207,6 +11333,9 @@
       "name": "Integrations: VMMS"
     },
     {
+      "name": "Integrations: welinc-auth"
+    },
+    {
       "name": "Knowledge Base"
     },
     {
@@ -12879,6 +13008,66 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "OpenJobStatus": {
+        "type": "string",
+        "enum": [
+          "OPEN",
+          "ASSIGNED",
+          "IN_PROGRESS",
+          "ON_HOLD"
+        ]
+      },
+      "OpenJobView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The ticket's id, for the VRMS link"
+          },
+          "number": {
+            "type": "string",
+            "example": "REP-20261127-0007"
+          },
+          "plate": {
+            "type": "string",
+            "example": "NAB 1234"
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OpenJobStatus"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "plate",
+          "status"
+        ]
+      },
+      "OpenWorkResponse": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "How many jobs they hold; 0 for someone VRMS does not know"
+          },
+          "jobs": {
+            "description": "Oldest first",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenJobView"
+            }
+          }
+        },
+        "required": [
+          "total",
+          "jobs"
         ]
       },
       "OutsideShopsResponse": {
