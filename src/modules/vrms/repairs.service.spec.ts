@@ -80,6 +80,11 @@ function ticket(status: RepairStatus, totalCost: number | null) {
     vehicle: { plateNumber: 'ABC 123', model: 'Hilux' },
     driver: { name: 'Driver' },
     garage: { name: 'Sta. Rosa' },
+    issues: [
+      { description: '[Brakes] Worn pads' },
+      { description: '[Engine] Oil leak' },
+    ],
+    assignments: [{ mechanic: { id: 'mech-1', name: 'Ana Cruz' } }],
   };
 }
 
@@ -163,6 +168,8 @@ describe('RepairsService.findHistory', () => {
       totalCost: 4000,
       closedAt: '2026-10-02T00:00:00.000Z',
       isUnlocked: false,
+      issueDescription: '[Brakes] Worn pads, [Engine] Oil leak',
+      mechanics: [{ id: 'mech-1', name: 'Ana Cruz' }],
     });
   });
 
