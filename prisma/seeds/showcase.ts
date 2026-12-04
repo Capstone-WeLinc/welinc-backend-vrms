@@ -7,6 +7,8 @@ export const PEDRO = 'mech.pedro@welinc.com';
 export const ROMMEL = 'mech.rommel@welinc.com';
 export const ISABEL = 'mech.isabel@welinc.com';
 export const CARL = 'mech.carl@welinc.com';
+/** Sta. Rosa's chief covers a bay on a busy day, so the chief's own My work and Done have jobs. */
+export const CHIEF_CREW = 'vrms.chief@welinc.com';
 export const DEMO_MECHANICS = [JUAN, PEDRO, ROMMEL, ISABEL, CARL];
 
 export type ShowcaseState =
@@ -28,7 +30,7 @@ const slot = (state: ShowcaseState, ...crew: string[]): Slot => ({
 /** In order of importance: a small fleet keeps the first ones. */
 export const SHOWCASE: Record<string, Slot[]> = {
   'Sta. Rosa': [
-    slot('IN_PROGRESS', JUAN, PEDRO),
+    slot('IN_PROGRESS', JUAN, PEDRO, CHIEF_CREW),
     slot('SENT_BACK', JUAN, PEDRO),
     slot('FOR_VERIFICATION', JUAN),
     slot('FOR_VERIFICATION', PEDRO),
