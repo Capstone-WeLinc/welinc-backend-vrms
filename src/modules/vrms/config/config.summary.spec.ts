@@ -1,40 +1,49 @@
+import {
+  buildAbility,
+  type AppAbility,
+} from '../../../auth/permissions/ability.factory';
+import { defaultAbility } from '../../../auth/permissions/permissions.fake';
+import { UserRole } from '../../../auth/built-in-roles.testing';
 import { FakeSettings } from '../../../settings/settings.fake';
 import { NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma.service';
 import { ConfigService } from './config.service';
 
-// Spec 0016, AC-11 and AC-14: the vehicle summary and the mechanic open counts.
+// Spec 0016, AC-11 and AC-14: the vehicle summary and the mechanic open counts. The counts, email
+// and account id go only to callers with ticket.assign or team.manage.
 
 describe('ConfigService.listAvailableMechanics', () => {
-  it('counts open assignments and flags a mechanic with one In Progress', async () => {
-    const prisma = {
-      mechanic: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: 'm1',
-            name: 'Ana',
-            authUserId: 'u1',
-            email: 'a@x.com',
-            assignments: [
-              { repairTicket: { repairStatus: 'ASSIGNED' } },
-              { repairTicket: { repairStatus: 'IN_PROGRESS' } },
-            ],
-          },
-          {
-            id: 'm2',
-            name: 'Ben',
-            authUserId: 'u2',
-            email: 'b@x.com',
-            assignments: [],
-          },
-        ]),
-      },
-    };
-    const service = new ConfigService(
-      prisma as unknown as PrismaService,
+  const rowsIn = [
+    {
+      id: 'm1',
+      name: 'Ana',
+      authUserId: 'u1',
+      email: 'a@x.com',
+      assignments: [
+        { repairTicket: { repairStatus: 'ASSIGNED' } },
+        { repairTicket: { repairStatus: 'IN_PROGRESS' } },
+      ],
+    },
+    {
+      id: 'm2',
+      name: 'Ben',
+      authUserId: 'u2',
+      email: 'b@x.com',
+      assignments: [],
+    },
+  ];
+  const list = (ability: AppAbility) =>
+    new ConfigService(
+      {
+        mechanic: { findMany: jest.fn().mockResolvedValue(rowsIn) },
+      } as unknown as PrismaService,
       new FakeSettings(),
-    );
-    const rows = await service.listAvailableMechanics();
+    ).listAvailableMechanics(ability);
+  const as = (role: UserRole) =>
+    defaultAbility({ sub: 'me', roles: [{ role, system: 'VRMS' }] });
+
+  it('counts open assignments and flags a mechanic with one In Progress', async () => {
+    const rows = await list(as(UserRole.CHIEF_MECHANIC));
     expect(rows[0]).toMatchObject({
       openCount: 2,
       busy: true,
@@ -44,6 +53,61 @@ describe('ConfigService.listAvailableMechanics', () => {
       openCount: 0,
       busy: false,
       isAvailable: true,
+    });
+  });
+
+  it('gives a chief and an admin the load, email and account id (ticket.assign)', async () => {
+    for (const role of [UserRole.CHIEF_MECHANIC, UserRole.ADMIN]) {
+      expect((await list(as(role)))[0]).toEqual({
+        id: 'm1',
+        name: 'Ana',
+        isAvailable: false,
+        openCount: 2,
+        busy: true,
+        email: 'a@x.com',
+        authUserId: 'u1',
+      });
+    }
+  });
+
+  it('gives a mechanic only who is free or on a job, the rest null', async () => {
+    const rows = await list(as(UserRole.MECHANIC));
+    expect(rows).toEqual([
+      {
+        id: 'm1',
+        name: 'Ana',
+        isAvailable: false,
+        openCount: null,
+        busy: true,
+        email: null,
+        authUserId: null,
+      },
+      {
+        id: 'm2',
+        name: 'Ben',
+        isAvailable: true,
+        openCount: null,
+        busy: false,
+        email: null,
+        authUserId: null,
+      },
+    ]);
+  });
+
+  it('gives a custom role with team.manage only the full row (the Users page)', async () => {
+    const rows = await list(
+      buildAbility('me', new Set(['config.read', 'team.manage'])),
+    );
+    expect(rows[1]).toMatchObject({
+      openCount: 0,
+      email: 'b@x.com',
+      authUserId: 'u2',
+    });
+    const plain = await list(buildAbility('me', new Set(['config.read'])));
+    expect(plain[1]).toMatchObject({
+      openCount: null,
+      email: null,
+      authUserId: null,
     });
   });
 });

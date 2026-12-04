@@ -4232,7 +4232,17 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MechanicOptionView"
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "The input failed validation",
@@ -12734,6 +12744,49 @@
         },
         "required": [
           "id"
+        ]
+      },
+      "MechanicOptionView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isAvailable": {
+            "type": "boolean",
+            "description": "No assignments on open tickets"
+          },
+          "busy": {
+            "type": "boolean",
+            "description": "Occupied: at least one assigned ticket is In Progress"
+          },
+          "openCount": {
+            "type": "number",
+            "nullable": true,
+            "description": "Assignments on open tickets; null without ticket.assign or team.manage"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null without ticket.assign or team.manage"
+          },
+          "authUserId": {
+            "type": "string",
+            "nullable": true,
+            "description": "The welinc-auth user id the Users page matches on; null without ticket.assign or team.manage"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "isAvailable",
+          "busy",
+          "openCount",
+          "email",
+          "authUserId"
         ]
       },
       "MoveAttachmentDto": {

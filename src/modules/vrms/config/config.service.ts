@@ -139,7 +139,12 @@ export class ConfigService {
 
   // ─── Available In-house Mechanics ───────────────────────────────────────────
 
-  async listAvailableMechanics() {
+  async listAvailableMechanics(ability: AppAbility) {
+    // The load and the contact details go only to people who give out work or manage the team;
+    // a mechanic's own pickers need just who is free or on a job
+    const full =
+      ability.can('ticket.assign', 'Permission') ||
+      ability.can('team.manage', 'Permission');
     // Every Mechanic row is an in house mechanic linked to a welinc-auth user (spec 0010)
     const all = await this.prisma.mechanic.findMany({
       // Suite spec 0018 child 0002, AC-33: only people who hold ticket.assignable are offered
@@ -163,13 +168,13 @@ export class ConfigService {
       id: mechanic.id,
       name: mechanic.name,
       isAvailable: mechanic.assignments.length === 0,
-      openCount: mechanic.assignments.length,
+      openCount: full ? mechanic.assignments.length : null,
       // The same Occupied rule as the Users page (feature 57)
       busy: isOccupied(
         mechanic.assignments.map((a) => a.repairTicket.repairStatus),
       ),
-      email: mechanic.email,
-      authUserId: mechanic.authUserId,
+      email: full ? mechanic.email : null,
+      authUserId: full ? mechanic.authUserId : null,
     }));
   }
 
