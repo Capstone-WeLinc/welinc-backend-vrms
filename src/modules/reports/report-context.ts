@@ -42,6 +42,7 @@ const FILTER_NAMES: FilterName[] = [
   'categoryId',
   'sourcing',
   'shopId',
+  'reasonId',
   'verifiedBy',
   'dueResult',
 ];
@@ -63,7 +64,11 @@ function csv(value: string | undefined): string[] {
   ];
 }
 
-function checkValues(name: FilterName, values: string[]): string[] {
+function checkValues(
+  def: ReportDefinition,
+  name: FilterName,
+  values: string[],
+): string[] {
   switch (name) {
     case 'status':
       if (values.some((v) => !(v in RepairStatus))) {
@@ -85,13 +90,39 @@ function checkValues(name: FilterName, values: string[]): string[] {
     case 'mechanicId':
     case 'categoryId':
     case 'shopId':
+    case 'reasonId':
+    case 'verifiedBy':
       if (values.some((v) => !UUID.test(v))) {
         badRequest(`${name} holds a value that is not an id.`);
+      }
+      return values;
+    case 'dueResult':
+      if (values.some((v) => !def.dueResults?.includes(v))) {
+        badRequest('dueResult holds an unknown value.');
       }
       return values;
     default:
       return values;
   }
+}
+
+/** A single valued option the report offers (dateBy, group); ignored elsewhere (AC-34). */
+function option<T extends string>(
+  def: ReportDefinition,
+  name: 'dateBy' | 'group',
+  value: string | undefined,
+  allowed: readonly [T, ...T[]],
+  ignored: string[],
+): T {
+  if (!value) return allowed[0];
+  if (!def.filters.includes(name)) {
+    ignored.push(name);
+    return allowed[0];
+  }
+  if (!(allowed as readonly string[]).includes(value)) {
+    badRequest(`${name} is one of ${allowed.join(', ')}.`);
+  }
+  return value as T;
 }
 
 function intParam(
@@ -185,7 +216,7 @@ export function buildContext(
       ignored.filters.push(name);
       continue;
     }
-    let checked = checkValues(name, values);
+    let checked = checkValues(def, name, values);
     if (name === 'status' && def.dateBasis === 'none') {
       // Snapshots hold open tickets only
       const open = checked.filter((v) =>
@@ -196,6 +227,21 @@ export function buildContext(
     }
     if (checked.length > 0) filters[name] = checked;
   }
+
+  const dateBy = option(
+    def,
+    'dateBy',
+    query.dateBy,
+    ['created', 'closed', 'due'],
+    ignored.filters,
+  );
+  const group = option(
+    def,
+    'group',
+    query.group,
+    ['month', 'year'],
+    ignored.filters,
+  );
 
   // Columns (AC-16, AC-33, AC-34)
   const requested = csv(query.cols);
@@ -225,7 +271,9 @@ export function buildContext(
   // Sort: a column that isn't visible falls back to the default sort (AC-33)
   const wanted = query.sort;
   const visibleSortable = (id: string | undefined) =>
-    !!id && id in def.sortSql && columns.some((c) => c.id === id && c.sortable);
+    !!id &&
+    Object.hasOwn(def.sorts, id) &&
+    columns.some((c) => c.id === id && c.sortable);
   const dir =
     query.dir === 'desc' ? 'desc' : query.dir === 'asc' ? 'asc' : null;
   const sort = visibleSortable(wanted)
@@ -250,6 +298,8 @@ export function buildContext(
     period,
     periodPreset,
     filters,
+    dateBy,
+    group,
     columns,
     hiddenForRole: hidden,
     summary: allowedSummary(def, ability),
@@ -259,6 +309,10 @@ export function buildContext(
     ignored,
     userId,
     showCosts: canViewCosts(ability),
+    showOutsideCosts: holdsAll(ability, [
+      'ticket.costs.view',
+      'ticket.outsource.costs',
+    ]),
     dueSoonHours,
     scope: scopeSql(ability, userId),
   };

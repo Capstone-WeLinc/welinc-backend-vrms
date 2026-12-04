@@ -420,8 +420,8 @@ describe('lastReturnAt', () => {
 // ── Spec 0021 ───────────────────────────────────────────────────────────────────
 
 describe('categories (spec 0021, AC-7, AC-8)', () => {
-  it('puts every event type in exactly one of the seven categories (AC-7)', () => {
-    expect(AUDIT_CATEGORIES).toHaveLength(7);
+  it('puts every event type in exactly one of the eight categories (AC-7; REPORTS is spec 0041)', () => {
+    expect(AUDIT_CATEGORIES).toHaveLength(8);
     for (const action of AUDIT_ACTIONS) {
       expect(AUDIT_CATEGORIES).toContain(AUDIT_CATEGORY[action]);
     }
@@ -472,7 +472,7 @@ describe('auditCatalog (spec 0021, AC-11, AC-12)', () => {
   it('leaves COSTS out without ticket.costs.view', () => {
     const catalog = auditCatalog(false);
     expect(catalog.map((c) => c.category)).not.toContain('COSTS');
-    expect(catalog).toHaveLength(6);
+    expect(catalog).toHaveLength(7);
     expect(catalog.flatMap((c) => c.types)).not.toContain('COST_UPDATE');
   });
 });

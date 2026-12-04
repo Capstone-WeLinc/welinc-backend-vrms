@@ -15,6 +15,7 @@ import {
   type ReportQuery,
 } from './report-context';
 import { findReport, REPORT_DEFINITIONS } from './report-registry';
+import { countRows, pageRows } from './report-query';
 import type { ReportDefinition } from './report-types';
 
 // Spec 0041: catalog and preview. Rights are applied here and in report-context, never on the web.
@@ -57,7 +58,8 @@ export class ReportsService {
     );
   }
 
-  private definition(key: string, ability: AppAbility): ReportDefinition {
+  /** 404 for an unknown key, 403 without the report's keys (AC-31). */
+  definition(key: string, ability: AppAbility): ReportDefinition {
     const def = findReport(key);
     if (!def) throw new NotFoundException('No such report.');
     if (!canRunReport(def, ability)) {
@@ -87,13 +89,14 @@ export class ReportsService {
       this.settings.get('tickets.due_soon_hours'),
     );
 
-    const { rows, total, summary } = await this.prisma.$transaction(
+    const { rows, total, summary, totalsRow } = await this.prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-        const total = await def.count(tx, ctx);
-        const rows = total > 0 ? await def.rows(tx, ctx) : [];
+        const total = await countRows(tx, def, ctx);
+        const rows = total > 0 ? await pageRows(tx, def, ctx) : [];
         const summary = await def.summarize(tx, ctx);
-        return { rows, total, summary };
+        const totalsRow = def.totals ? await def.totals(tx, ctx) : null;
+        return { rows, total, summary, totalsRow };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -117,7 +120,9 @@ export class ReportsService {
         type: s.type,
         value: summary[s.id] ?? null,
       })),
-      totalsRow: null,
+      totalsRow:
+        totalsRow &&
+        Object.fromEntries(ids.map((id) => [id, totalsRow[id] ?? null])),
     };
   }
 }

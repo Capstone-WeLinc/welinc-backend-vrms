@@ -1,12 +1,15 @@
 import { Module } from '@nestjs/common';
 import SharedModule from '../../shared/shared.module';
+import { ReportExportService } from './report-export.service';
 import { ReportsController } from './reports.controller';
+import { ReportThrottlerGuard } from './reports.guard';
 import { ReportsService } from './reports.service';
 
 // Spec 0041: the report engine. Definitions live in report-definitions/, one file per report.
 @Module({
   imports: [SharedModule],
   controllers: [ReportsController],
-  providers: [ReportsService],
+  // The throttler's options and storage are global (registered by the attachments module)
+  providers: [ReportsService, ReportExportService, ReportThrottlerGuard],
 })
 export class ReportsModule {}

@@ -23,11 +23,16 @@ function setup(rows: unknown[] = [], total = 0) {
     $queryRaw: jest.fn((strings: TemplateStringsArray) => {
       const text = strings.join('?');
       calls.push(text);
-      if (text.includes('COUNT(*)::int AS n'))
+      if (text.includes('COUNT(*)::int AS n FROM'))
         return Promise.resolve([{ n: total }]);
-      if (text.includes('AS overdue')) {
+      if (text.includes('AS "overdue"')) {
         return Promise.resolve([
-          { overdue: total, avg: 2.5, oldest: 9, crit: 1 },
+          {
+            overdue: total,
+            avgDaysOverdue: 2.5,
+            oldestDays: 9,
+            criticalOrHigh: 1,
+          },
         ]);
       }
       return Promise.resolve(rows);

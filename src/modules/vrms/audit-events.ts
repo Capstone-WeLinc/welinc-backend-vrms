@@ -69,6 +69,8 @@ export const AUDIT_ACTIONS = [
   'ISSUE_REVIEWED',
   // Spec 0040: a mechanic's home garage set or cleared (about no ticket)
   'MECHANIC_GARAGE_CHANGED',
+  // Spec 0041, AC-25: a report file left the system (about no ticket)
+  'REPORT_EXPORTED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -81,6 +83,8 @@ export const AUDIT_CATEGORIES = [
   'FILES',
   'CHECKLIST',
   'KNOWLEDGE',
+  // Spec 0041, AC-26
+  'REPORTS',
 ] as const;
 export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
@@ -138,6 +142,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   STEP_EDITED: 'CHECKLIST',
   STEP_MOVED: 'CHECKLIST',
   KNOWLEDGE_LINK: 'KNOWLEDGE',
+  REPORT_EXPORTED: 'REPORTS',
 };
 
 /** The category of a stored action, or null for one outside the catalog (AC-8). */
@@ -252,6 +257,27 @@ export function auditData(user: RowActor, event: AuditEventData, now: Date) {
 }
 
 // ── Event builders (the Audit events table in spec 0010) ────────────────────────
+
+/** Spec 0041, AC-25: what was exported, with which filters, and how it ended. */
+export function reportExportedEvent(facts: {
+  report: string;
+  format: string;
+  filters: string;
+  columns: string;
+  rows: number | null;
+  fileName: string;
+  outcome: string;
+}): AuditEventData {
+  return {
+    action: 'REPORT_EXPORTED',
+    changes: Object.entries(facts).map(([field, value]) => ({
+      field,
+      before: null,
+      after: value === null ? null : String(value),
+    })),
+    note: null,
+  };
+}
 
 /**
  * Spec 0040, AC-4: who was moved and between which garages. The name sits in `changes`, not the

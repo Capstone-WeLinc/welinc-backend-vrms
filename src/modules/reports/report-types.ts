@@ -29,6 +29,7 @@ export type FilterName =
   | 'categoryId'
   | 'sourcing'
   | 'shopId'
+  | 'reasonId'
   | 'verifiedBy'
   | 'dueResult'
   | 'dateBy'
@@ -70,6 +71,10 @@ export type ReportContext = {
   period: { from: Date; to: Date } | null;
   periodPreset: PeriodPreset | null;
   filters: ReportFilters;
+  /** Which ticket date the period reads (repair-tickets) */
+  dateBy: 'created' | 'closed' | 'due';
+  /** How repair-costs groups */
+  group: 'month' | 'year';
   /** The columns shown, requested ∩ allowed, in requested order */
   columns: ColumnDef[];
   hiddenForRole: number;
@@ -81,12 +86,21 @@ export type ReportContext = {
   ignored: { columns: string[]; filters: string[] };
   userId: string;
   showCosts: boolean;
+  /** ticket.costs.view and ticket.outsource.costs: outside shop money (AC-33) */
+  showOutsideCosts: boolean;
   dueSoonHours: number;
   /** A SQL boolean over `t` (repair_tickets): the rows the caller may read (AC-32) */
   scope: Prisma.Sql;
 };
 
-export type ReportRow = Record<string, string | number | null>;
+/** A value as the database returns it; the engine turns dates into ISO strings. */
+export type ReportRow = Record<string, string | number | Date | null>;
+
+/** One sortable column: the column of `source` it orders by and that column's SQL type. */
+export type SortDef = {
+  column: string;
+  cast: 'text' | 'int4' | 'float8' | 'timestamptz';
+};
 
 export type ReportDefinition = {
   key: string;
@@ -95,19 +109,27 @@ export type ReportDefinition = {
   group: ReportGroup;
   dateBasis: 'created' | 'closed' | 'due' | 'sent' | 'none';
   filters: FilterName[];
+  /** The values the dueResult filter takes on this report */
+  dueResults?: string[];
   columns: ColumnDef[];
   defaultSort: { key: string; dir: 'asc' | 'desc' };
-  /** Sort key → fixed SQL expression; never built from the request */
-  sortSql: Record<string, Prisma.Sql>;
+  /** Sort key → a fixed column of `source`; never built from the request */
+  sorts: Record<string, SortDef>;
   summary: SummaryDef[];
   frequencies: Frequency[];
   /** Keys beyond reports.view the report needs to run at all (AC-31) */
   extraKeys: PermissionKey[];
-  /** Rows of one page, already shaped by column id (all columns; the service trims) */
-  rows(tx: Prisma.TransactionClient, ctx: ReportContext): Promise<ReportRow[]>;
-  count(tx: Prisma.TransactionClient, ctx: ReportContext): Promise<number>;
+  /**
+   * The whole result as one SELECT: a quoted column per column id, a unique text "_id", and the
+   * hidden columns the sorts and the summary read. Count, pages and export batches all wrap it.
+   */
+  source(ctx: ReportContext): Prisma.Sql;
+  /** Excel also gets an Issues sheet for the exported tickets; "_id" is then the ticket id */
+  issuesSheet?: boolean;
   summarize(
     tx: Prisma.TransactionClient,
     ctx: ReportContext,
   ): Promise<Record<string, number | null>>;
+  /** Repair costs only: the bold last row */
+  totals?(tx: Prisma.TransactionClient, ctx: ReportContext): Promise<ReportRow>;
 };
