@@ -11,6 +11,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
 import { AiModule } from './modules/ai/ai.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { AttachmentsModule } from './modules/attachments/attachments.module';
 import { SessionModule } from './session/session.module';
 import { HealthController } from './health/health.controller';
@@ -31,6 +32,7 @@ import { MonitoringModule } from './monitoring/monitoring.module';
     KnowledgeModule,
     AiModule,
     AnalyticsModule,
+    ReportsModule,
     AttachmentsModule,
     // Spec 0029: VMMS and BMS integration (service routes and the delivery outbox)
     IntegrationsModule,

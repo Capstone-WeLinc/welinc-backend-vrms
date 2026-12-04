@@ -380,6 +380,8 @@ model RepairTicket {
   @@index([repairStatus, statusChangedAt])
   @@index([dueAt])
   @@index([vehicleId])
+  @@index([closedAt]) // spec 0041: report periods on closed date
+  @@index([garageId, createdAt]) // spec 0041: garage filter with a created period
   @@map("repair_tickets")
 }
 
@@ -618,6 +620,7 @@ model OutsourcedJob {
   @@unique([repairTicketId, sequence])
   @@index([vmmsProviderId, sentAt])
   @@index([state, expectedAt])
+  @@index([sentAt]) // spec 0041: Outsourced repairs period
   @@map("outsourced_jobs")
 }
 
