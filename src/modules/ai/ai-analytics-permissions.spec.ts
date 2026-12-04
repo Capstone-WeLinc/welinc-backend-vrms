@@ -47,9 +47,9 @@ describe('AiController delegation', () => {
     expect(diagnoses.run).toHaveBeenCalledWith('t1', user, ability);
   });
 
-  it('passes the ticket and ability to latest', async () => {
-    await controller.latest('t1', ability);
-    expect(diagnoses.latest).toHaveBeenCalledWith('t1', ability);
+  it('passes the ticket, the caller and the ability to latest', async () => {
+    await controller.latest('t1', { user }, ability);
+    expect(diagnoses.latest).toHaveBeenCalledWith('t1', user, ability);
   });
 
   it('passes the id, body, caller and ability to feedback', async () => {

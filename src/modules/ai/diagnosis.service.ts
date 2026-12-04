@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { AiDiagnosis, Prisma } from '@prisma/client';
+import { AiDiagnosis, AiDiagnosisFeedback, Prisma } from '@prisma/client';
 import type { AuthUser } from '../../auth/account-check';
 import {
   type AppAbility,
@@ -39,6 +39,27 @@ const HISTORY_LIMIT = 5;
 const RUN_TIMEOUT_MS = 30_000;
 const RUN_MAX_WAIT_MS = 5_000;
 
+/** What a similar case's ticket says today: never a person's name or a cost. */
+export type CaseSummary = {
+  plate: string | null;
+  category: string | null;
+  problem: string;
+  fix: string | null;
+  /** The parts of the whole ticket. */
+  parts: { name: string; quantity: number }[];
+  hours: number | null;
+  closedAt: string | null;
+  followedKnownFix: boolean | null;
+};
+
+/** The caller's own rating of a diagnosis. */
+export type FeedbackView = {
+  helpful: boolean;
+  rating: number | null;
+  comment: string | null;
+  updatedAt: Date;
+};
+
 /** A diagnosis as the API returns it (AC-9), camelCase. */
 export type DiagnosisView = {
   id: string;
@@ -48,15 +69,31 @@ export type DiagnosisView = {
   confidence: string;
   latencyMs: number;
   symptom: string;
-  similar: SimilarCase[];
+  /** `summary` is null when the case's issue is gone. */
+  similar: (SimilarCase & { summary: CaseSummary | null })[];
   vehicleHistory: HistoryItem[];
   result: DiagnosisResult;
+  myFeedback: FeedbackView | null;
 };
 
-/** The stored snapshot, never recomputed; part prices nulled without ticket.costs.view. */
+function feedbackView(row: AiDiagnosisFeedback): FeedbackView {
+  return {
+    helpful: row.helpful,
+    rating: row.rating,
+    comment: row.comment,
+    updatedAt: row.updatedAt,
+  };
+}
+
+/**
+ * The stored snapshot, never recomputed; part prices nulled without ticket.costs.view. The case
+ * summaries and the caller's feedback are read at request time and passed in.
+ */
 export function presentDiagnosis(
   row: AiDiagnosis,
   ability: AppAbility,
+  summaries: ReadonlyMap<string, CaseSummary>,
+  myFeedback: FeedbackView | null,
 ): DiagnosisView {
   const input = row.input as unknown as DiagnosisInput;
   const result = row.result as unknown as DiagnosisResult;
@@ -69,7 +106,10 @@ export function presentDiagnosis(
     confidence: row.confidence,
     latencyMs: row.latencyMs,
     symptom: input.symptom,
-    similar: row.similar as unknown as SimilarCase[],
+    similar: (row.similar as unknown as SimilarCase[]).map((c) => ({
+      ...c,
+      summary: summaries.get(c.issueId) ?? null,
+    })),
     vehicleHistory: input.vehicleHistory,
     result: {
       ...result,
@@ -78,6 +118,7 @@ export function presentDiagnosis(
         estCostPhp: costs ? part.estCostPhp : null,
       })),
     },
+    myFeedback,
   };
 }
 
@@ -163,7 +204,13 @@ export class DiagnosisService {
         },
         { timeout: RUN_TIMEOUT_MS, maxWait: RUN_MAX_WAIT_MS },
       );
-      return presentDiagnosis(row, ability);
+      // A new diagnosis has no feedback yet
+      return presentDiagnosis(
+        row,
+        ability,
+        await this.caseSummaries(row),
+        null,
+      );
     } catch (err) {
       // Nothing is stored on a provider failure, and there is no rule based fallback (AC-10)
       if (err instanceof AiProviderError) {
@@ -175,13 +222,30 @@ export class DiagnosisService {
   }
 
   /** GET /vrms/ai/tickets/:ticketId/diagnoses/latest (AC-9). */
-  async latest(ticketId: string, ability: AppAbility) {
+  async latest(ticketId: string, user: AuthUser, ability: AppAbility) {
     await this.readableTicket(ticketId, ability, {});
     const row = await this.prisma.aiDiagnosis.findFirst({
       where: { repairTicketId: ticketId },
       orderBy: { createdAt: 'desc' },
     });
-    return { data: row ? presentDiagnosis(row, ability) : null };
+    if (!row) return { data: null };
+
+    const [summaries, feedback] = await Promise.all([
+      this.caseSummaries(row),
+      this.prisma.aiDiagnosisFeedback.findUnique({
+        where: {
+          diagnosisId_userId: { diagnosisId: row.id, userId: user.sub },
+        },
+      }),
+    ]);
+    return {
+      data: presentDiagnosis(
+        row,
+        ability,
+        summaries,
+        feedback ? feedbackView(feedback) : null,
+      ),
+    };
   }
 
   /** PUT /vrms/ai/diagnoses/:id/feedback (AC-12): one row per caller, replaced on resend. */
@@ -208,12 +272,7 @@ export class DiagnosisService {
       create: { diagnosisId, userId: user.sub, ...values },
       update: values,
     });
-    return {
-      helpful: row.helpful,
-      rating: row.rating,
-      comment: row.comment,
-      updatedAt: row.updatedAt,
-    };
+    return feedbackView(row);
   }
 
   /** GET /vrms/ai/stats (AC-13): counts from the two tables, zeros when empty. */
@@ -321,6 +380,55 @@ export class DiagnosisService {
       description: r.description,
       similarity: Math.round(r.similarity * 1000) / 1000,
     }));
+  }
+
+  /** Every similar case's summary by issue id, read in one query. */
+  private async caseSummaries(
+    row: AiDiagnosis,
+  ): Promise<Map<string, CaseSummary>> {
+    const ids = (row.similar as unknown as SimilarCase[]).map((c) => c.issueId);
+    if (!ids.length) return new Map();
+
+    // The select is the whole of what leaves: no cost and no person
+    const issues = await this.prisma.repairIssue.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        description: true,
+        resolutionNote: true,
+        hoursSpent: true,
+        followedKnownFix: true,
+        category: { select: { name: true } },
+        repairTicket: {
+          select: {
+            closedAt: true,
+            vehicle: { select: { plateNumber: true } },
+            repairParts: {
+              orderBy: { createdAt: 'asc' },
+              select: { description: true, quantity: true },
+            },
+          },
+        },
+      },
+    });
+    return new Map(
+      issues.map((issue) => [
+        issue.id,
+        {
+          plate: issue.repairTicket.vehicle.plateNumber,
+          category: issue.category?.name ?? null,
+          problem: issue.description,
+          fix: issue.resolutionNote,
+          parts: issue.repairTicket.repairParts.map((p) => ({
+            name: p.description,
+            quantity: p.quantity,
+          })),
+          hours: issue.hoursSpent === null ? null : Number(issue.hoursSpent),
+          closedAt: issue.repairTicket.closedAt?.toISOString() ?? null,
+          followedKnownFix: issue.followedKnownFix,
+        },
+      ]),
+    );
   }
 
   /** Step 3: the vehicle's last 5 other tickets, newest closed first, open ones last. */

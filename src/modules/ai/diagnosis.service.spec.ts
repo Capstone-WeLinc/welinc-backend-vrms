@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { RepairStatus } from '@prisma/client';
+import { Prisma, RepairStatus } from '@prisma/client';
 import type { AuthUser } from '../../auth/account-check';
 import { defaultAbility } from '../../auth/permissions/permissions.fake';
 import { UserRole } from '../../auth/built-in-roles.testing';
@@ -125,6 +125,7 @@ describe('DiagnosisService.run', () => {
       { partName: 'Brake pads', estCostPhp: 1200 },
     ]);
     expect(provider.prompts[0]).toContain('ABC 123');
+    expect(view.myFeedback).toBeNull();
   });
 
   it('hides part prices from a caller without ticket.costs.view (AC-8)', async () => {
@@ -241,5 +242,143 @@ describe('DiagnosisService.run', () => {
       service.run(TICKET, admin, defaultAbility(admin)),
     ).rejects.toMatchObject({ response: { code: 'AI_UNAVAILABLE' } });
     expect(provider.prompts).toHaveLength(0);
+  });
+});
+
+describe('DiagnosisService.latest', () => {
+  const stored = (issueIds: string[]) => ({
+    id: 'diag-1',
+    createdAt: new Date(),
+    repairTicketId: TICKET,
+    model: 'fake',
+    confidence: 'low',
+    latencyMs: 1,
+    input: { symptom: 'Squeal', vehicleHistory: [] },
+    similar: issueIds.map((issueId) => ({
+      issueId,
+      ticketId: `t-${issueId}`,
+      repairNumber: 'REP-20261101-0001',
+      description: 'Pads worn',
+      similarity: 0.8,
+    })),
+    result: goodReply,
+  });
+  const issueRow = {
+    id: 'i-1',
+    description: '[Brakes] Pads worn: squeal',
+    resolutionNote: 'Replaced the front pads',
+    hoursSpent: new Prisma.Decimal('2.50'),
+    followedKnownFix: true,
+    category: { name: 'Brakes' },
+    repairTicket: {
+      closedAt: new Date('2026-11-02T03:00:00.000Z'),
+      vehicle: { plateNumber: 'XYZ 789' },
+      repairParts: [{ description: 'Brake pads', quantity: 2 }],
+    },
+  };
+
+  function latestSetup({
+    issueIds = ['i-1', 'i-gone'],
+    feedback = null as Record<string, unknown> | null,
+    readable = true,
+  } = {}) {
+    const issues = jest.fn().mockResolvedValue([issueRow]);
+    const mine = jest.fn().mockResolvedValue(feedback);
+    const prisma = {
+      repairTicket: {
+        findFirst: jest.fn().mockResolvedValue(readable ? ticket() : null),
+      },
+      aiDiagnosis: {
+        findFirst: jest.fn().mockResolvedValue(stored(issueIds)),
+      },
+      aiDiagnosisFeedback: { findUnique: mine },
+      repairIssue: { findMany: issues },
+    };
+    const service = new DiagnosisService(
+      prisma as unknown as PrismaService,
+      new FakeSettings(),
+      {} as EmbeddingService,
+      new FakeAiProvider(),
+    );
+    return { service, issues, mine };
+  }
+
+  it('summarizes every similar case with one query, null for a gone issue', async () => {
+    const { service, issues } = latestSetup();
+
+    const { data } = await service.latest(TICKET, admin, defaultAbility(admin));
+
+    expect(issues).toHaveBeenCalledTimes(1);
+    expect(issues).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: { in: ['i-1', 'i-gone'] } } }),
+    );
+    expect(data?.similar.map((c) => c.summary)).toEqual([
+      {
+        plate: 'XYZ 789',
+        category: 'Brakes',
+        problem: '[Brakes] Pads worn: squeal',
+        fix: 'Replaced the front pads',
+        parts: [{ name: 'Brake pads', quantity: 2 }],
+        hours: 2.5,
+        closedAt: '2026-11-02T03:00:00.000Z',
+        followedKnownFix: true,
+      },
+      null,
+    ]);
+  });
+
+  it('asks the database for no cost and no person', async () => {
+    const { service, issues } = latestSetup();
+
+    await service.latest(TICKET, admin, defaultAbility(admin));
+
+    const [[query]] = issues.mock.calls as [[unknown]];
+    expect(JSON.stringify(query)).not.toMatch(/cost|subtotal|ByName|driver/i);
+  });
+
+  it("returns only the caller's own feedback row", async () => {
+    const updatedAt = new Date();
+    const { service, mine } = latestSetup({
+      feedback: {
+        id: 'f-1',
+        userId: 'chief',
+        helpful: true,
+        rating: 4,
+        comment: null,
+        updatedAt,
+      },
+    });
+
+    const { data } = await service.latest(TICKET, chief, defaultAbility(chief));
+
+    expect(mine).toHaveBeenCalledWith({
+      where: {
+        diagnosisId_userId: { diagnosisId: 'diag-1', userId: 'chief' },
+      },
+    });
+    expect(data?.myFeedback).toEqual({
+      helpful: true,
+      rating: 4,
+      comment: null,
+      updatedAt,
+    });
+  });
+
+  it('answers null feedback when the caller gave none', async () => {
+    const { service } = latestSetup();
+
+    const { data } = await service.latest(TICKET, admin, defaultAbility(admin));
+
+    expect(data?.myFeedback).toBeNull();
+  });
+
+  it('reads nothing more for a ticket the caller cannot read', async () => {
+    const { service, issues, mine } = latestSetup({ readable: false });
+
+    await expect(
+      service.latest(TICKET, chief, defaultAbility(chief)),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(issues).not.toHaveBeenCalled();
+    expect(mine).not.toHaveBeenCalled();
   });
 });
