@@ -4,6 +4,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Response } from 'express';
@@ -31,6 +32,7 @@ import {
   type Cursor,
 } from './report-query';
 import { ReportsService } from './reports.service';
+import { SavedReportsService } from './saved-reports.service';
 import type { ReportContext, ReportDefinition } from './report-types';
 import { fileName, filtersInWords } from './report-words';
 import { csvHeader, csvRows } from './writers/csv';
@@ -82,6 +84,7 @@ export class ReportExportService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly reports: ReportsService,
+    private readonly saved: SavedReportsService,
   ) {}
 
   async export(
@@ -109,7 +112,15 @@ export class ReportExportService {
       now,
       this.settings.get('tickets.due_soon_hours'),
     );
-    const name = fileName(def, ctx, format);
+    // AC-23 and AC-25: an export of a saved report is named and logged as it
+    const saved = query.savedId
+      ? await this.saved.visible(query.savedId, user.sub, ability)
+      : null;
+    if (saved && saved.row.reportKey !== def.key) {
+      throw new NotFoundException('No such saved report.');
+    }
+    const savedName = saved?.row.name;
+    const name = fileName(def, ctx, format, savedName);
     const words = await filtersInWords(this.prisma, def, ctx);
 
     let rows: number | null = null;
@@ -134,6 +145,7 @@ export class ReportExportService {
             name,
             words,
             rows,
+            savedName,
           });
         },
         {
@@ -173,6 +185,10 @@ export class ReportExportService {
         fileName: name,
         outcome,
         query: rerunQuery(query, ctx),
+        ...(saved && {
+          savedReportId: saved.row.id,
+          savedReportName: saved.row.name,
+        }),
       });
     }
   }
@@ -212,7 +228,12 @@ export class ReportExportService {
     ability: AppAbility,
     user: AuthUser,
     res: Response,
-    file: { name: string; words: string; rows: number },
+    file: {
+      name: string;
+      words: string;
+      rows: number;
+      savedName?: string;
+    },
   ) {
     let gone = false;
     res.on('close', () => {
@@ -308,6 +329,9 @@ export class ReportExportService {
     const hidden = def.columns.filter((c) => !holdsAll(ability, c.requires));
     await book.finish([
       ['Report', def.title],
+      ...(file.savedName
+        ? [['Saved report', file.savedName] as [string, string]]
+        : []),
       ['Filters', file.words],
       [
         'Columns hidden for your role',

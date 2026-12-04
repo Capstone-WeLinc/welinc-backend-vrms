@@ -14,11 +14,17 @@ export function fileName(
   def: ReportDefinition,
   ctx: ReportContext,
   ext: string,
+  savedName?: string,
 ): string {
   const when = ctx.period
     ? `${manilaDate(ctx.period.from.toISOString())}_to_${lastDay(ctx.period.to)}`
     : manilaDate(ctx.now.toISOString());
-  return `vrms_${def.key}_${when}.${ext}`;
+  // AC-23: a saved report's file carries its name
+  const slug = savedName
+    ?.toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `vrms_${slug || def.key}_${when}.${ext}`;
 }
 
 type Names = (ids: string[]) => Promise<string[]>;

@@ -9,6 +9,7 @@ import type { PrismaService } from '../../shared/prisma.service';
 import type { SettingsService } from '../../settings/settings.service';
 import { MAX_RUNNING, ReportExportService } from './report-export.service';
 import { ReportsService } from './reports.service';
+import type { SavedReportsService } from './saved-reports.service';
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const user = {
@@ -75,6 +76,7 @@ function setup(total = 1) {
     prisma,
     settings,
     new ReportsService(prisma, settings),
+    {} as SavedReportsService,
   );
   const outcome = (i = 0) =>
     audits[i].changes.find((c) => c.field === 'outcome')?.after;

@@ -71,6 +71,12 @@ export const AUDIT_ACTIONS = [
   'MECHANIC_GARAGE_CHANGED',
   // Spec 0041, AC-25: a report file left the system (about no ticket)
   'REPORT_EXPORTED',
+  // Spec 0041, AC-30: saved reports (about no ticket)
+  'SAVED_REPORT_CREATED',
+  'SAVED_REPORT_UPDATED',
+  'SAVED_REPORT_SHARED',
+  'SAVED_REPORT_UNSHARED',
+  'SAVED_REPORT_DELETED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -143,6 +149,11 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   STEP_MOVED: 'CHECKLIST',
   KNOWLEDGE_LINK: 'KNOWLEDGE',
   REPORT_EXPORTED: 'REPORTS',
+  SAVED_REPORT_CREATED: 'REPORTS',
+  SAVED_REPORT_UPDATED: 'REPORTS',
+  SAVED_REPORT_SHARED: 'REPORTS',
+  SAVED_REPORT_UNSHARED: 'REPORTS',
+  SAVED_REPORT_DELETED: 'REPORTS',
 };
 
 /** The category of a stored action, or null for one outside the catalog (AC-8). */
@@ -268,6 +279,8 @@ export function reportExportedEvent(facts: {
   fileName: string;
   outcome: string;
   query: string; // AC-45: to run it again; the Audit logs page leaves it out
+  savedReportId?: string;
+  savedReportName?: string;
 }): AuditEventData {
   return {
     action: 'REPORT_EXPORTED',
@@ -276,6 +289,32 @@ export function reportExportedEvent(facts: {
       before: null,
       after: value === null ? null : String(value),
     })),
+    note: null,
+  };
+}
+
+/**
+ * Spec 0041, AC-30: which saved report, and for an update the fields that changed. The report's
+ * id, name and base report are always named.
+ */
+export function savedReportEvent(
+  action: Extract<AuditAction, `SAVED_REPORT_${string}`>,
+  saved: { id: string; name: string; reportKey: string },
+  changed: AuditChange[] = [],
+): AuditEventData {
+  const fact = (field: string, value: string) => ({
+    field,
+    before: null,
+    after: value,
+  });
+  return {
+    action,
+    changes: [
+      fact('savedReportId', saved.id),
+      fact('savedReportName', saved.name),
+      fact('report', saved.reportKey),
+      ...changed,
+    ],
     note: null,
   };
 }

@@ -1,10 +1,14 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
   Put,
   Query,
   Req,
@@ -20,10 +24,16 @@ import { CurrentAbility } from '../../auth/permissions/current-ability.decorator
 import { RequirePermission } from '../../auth/permissions/permission.decorators';
 import { ApiGenericErrors, ApiUserToken } from '../../openapi/decorators';
 import type { ReportQuery } from './report-context';
+import {
+  CopySavedReportDto,
+  CreateSavedReportDto,
+  UpdateSavedReportDto,
+} from './dto/saved-report.dto';
 import { ReportExportService } from './report-export.service';
 import { ReportLandingService } from './report-landing.service';
 import { ReportThrottlerGuard } from './reports.guard';
 import { ReportsService } from './reports.service';
+import { SavedReportsService } from './saved-reports.service';
 
 // Spec 0041, AC-31: reports.view opens every route; a report's extra keys are checked in the
 // service (403). `catalog` is declared before `:key` so it is never read as a report key.
@@ -36,6 +46,7 @@ export class ReportsController {
     private readonly reports: ReportsService,
     private readonly files: ReportExportService,
     private readonly landing: ReportLandingService,
+    private readonly saved: SavedReportsService,
   ) {}
 
   @RequirePermission('reports.view')
@@ -78,6 +89,69 @@ export class ReportsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.landing.recentExports(req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Get('saved')
+  savedList(
+    @Query('scope') scope: string | undefined,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.saved.list(scope, req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Post('saved')
+  createSaved(
+    @Body() dto: CreateSavedReportDto,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.saved.create(dto, req.user, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Get('saved/:id')
+  getSaved(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.saved.get(id, req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Patch('saved/:id')
+  updateSaved(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSavedReportDto,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.saved.update(id, dto, req.user, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Post('saved/:id/copy')
+  copySaved(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CopySavedReportDto,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.saved.copy(id, dto.name, req.user, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Delete('saved/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removeSaved(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.saved.remove(id, req.user, ability);
   }
 
   @RequirePermission('reports.view')

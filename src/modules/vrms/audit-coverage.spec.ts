@@ -25,6 +25,31 @@ type Entry = {
 
 const COVERAGE: Entry[] = [
   {
+    // Spec 0041, AC-30: about no ticket
+    method: 'create',
+    file: 'reports/saved-reports.service.ts',
+    writes: ['SAVED_REPORT_CREATED'],
+    provedBy: 'reports/saved-reports.service.spec.ts',
+  },
+  {
+    // Spec 0041, AC-30: about no ticket
+    method: 'update',
+    file: 'reports/saved-reports.service.ts',
+    writes: [
+      'SAVED_REPORT_UPDATED',
+      'SAVED_REPORT_SHARED',
+      'SAVED_REPORT_UNSHARED',
+    ],
+    provedBy: 'reports/saved-reports.service.spec.ts',
+  },
+  {
+    // Spec 0041, AC-30: about no ticket
+    method: 'remove',
+    file: 'reports/saved-reports.service.ts',
+    writes: ['SAVED_REPORT_DELETED'],
+    provedBy: 'reports/saved-reports.service.spec.ts',
+  },
+  {
     // Spec 0041, AC-25: about no ticket
     method: 'export',
     file: 'reports/report-export.service.ts',

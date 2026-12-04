@@ -5,6 +5,7 @@ import { ReportLandingService } from './report-landing.service';
 import { ReportsController } from './reports.controller';
 import { ReportThrottlerGuard } from './reports.guard';
 import { ReportsService } from './reports.service';
+import { SavedReportsService } from './saved-reports.service';
 
 // Spec 0041: the report engine. Definitions live in report-definitions/, one file per report.
 @Module({
@@ -15,6 +16,7 @@ import { ReportsService } from './reports.service';
     ReportsService,
     ReportExportService,
     ReportLandingService,
+    SavedReportsService,
     ReportThrottlerGuard,
   ],
 })

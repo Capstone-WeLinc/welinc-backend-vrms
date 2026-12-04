@@ -21,6 +21,13 @@ const PARTIAL_INDEXES = [
     in: '20261203000000_transfer_requests',
   },
   { name: 'outsourced_jobs_one_open', in: '20261205000000_outsourced_jobs' },
+  // Spec 0041
+  { name: 'report_subscriptions_due_idx', in: '20261209010000_saved_reports' },
+];
+
+/** Raw SQL expression indexes: no WHERE, but Prisma can't describe them either. */
+const EXPRESSION_INDEXES = [
+  { name: 'saved_reports_owner_name', in: '20261209010000_saved_reports' },
 ];
 
 const folders = readdirSync(MIGRATIONS, { withFileTypes: true })
@@ -52,6 +59,21 @@ describe('raw SQL partial indexes (spec 0034)', () => {
       const dropping = later.filter((f) =>
         new RegExp(`DROP INDEX[^;]*"${index.name}"`).test(sql(f)),
       );
+      expect(dropping).toEqual([]);
+    },
+  );
+
+  it.each(EXPRESSION_INDEXES)(
+    '$name is created and never dropped later (spec 0041)',
+    (index) => {
+      expect(sql(index.in)).toMatch(
+        new RegExp(`CREATE UNIQUE INDEX "${index.name}"`),
+      );
+      const dropping = folders
+        .filter((f) => f > index.in)
+        .filter((f) =>
+          new RegExp(`DROP INDEX[^;]*"${index.name}"`).test(sql(f)),
+        );
       expect(dropping).toEqual([]);
     },
   );
