@@ -1,3 +1,4 @@
+import { IssueReviewsService } from './issue-reviews.service';
 import { Module } from '@nestjs/common';
 import SharedModule from '../../shared/shared.module';
 import { AiModule } from '../ai/ai.module';
@@ -53,6 +54,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     OutsideShopsController,
   ],
   providers: [
+    IssueReviewsService,
     NavCountsService,
     RepairsService,
     TicketTimelineService,

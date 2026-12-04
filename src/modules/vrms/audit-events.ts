@@ -65,6 +65,8 @@ export const AUDIT_ACTIONS = [
   'OUTSOURCE_RETURNED',
   'OUTSOURCE_BROUGHT_BACK',
   'JOB_ORDER_CREATED',
+  // Spec 0035 child 0002: a verifier's check of one issue (issue-reviews.ts)
+  'ISSUE_REVIEWED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -107,6 +109,8 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   OUTSOURCE_RETURNED: 'STATUS',
   OUTSOURCE_BROUGHT_BACK: 'STATUS',
   JOB_ORDER_CREATED: 'STATUS',
+  // Spec 0035 child 0002: the check of each issue sits beside the verify row it leads to
+  ISSUE_REVIEWED: 'STATUS',
   UNLOCK: 'STATUS',
   LOCKED: 'STATUS',
   MECHANIC_ASSIGNED: 'ASSIGNMENT',
@@ -531,6 +535,29 @@ export function stepTickEvent(
     ],
     note: null,
   };
+}
+
+/**
+ * Spec 0035 child 0002: a verifier marked one issue Good or Not fixed, or cleared the mark (after
+ * null). The note rides beside it; the issue id is an extra, as on KNOWLEDGE_LINK.
+ */
+export function issueReviewEvent(
+  issueId: string,
+  before: { mark: string | null; note: string | null },
+  after: { mark: string | null; note: string | null },
+): AuditEventData {
+  const changes: AuditEventData['changes'] = [
+    { field: 'reviewMark', before: before.mark, after: after.mark },
+  ];
+  if (before.note !== after.note) {
+    changes.push({
+      field: 'reviewNote',
+      before: before.note,
+      after: after.note,
+    });
+  }
+  changes.push({ field: 'issueId', before: null, after: issueId });
+  return { action: 'ISSUE_REVIEWED', changes, note: null };
 }
 
 /** Garage names before and after. */

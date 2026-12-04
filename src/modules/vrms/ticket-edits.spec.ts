@@ -1,3 +1,4 @@
+import { NO_REVIEW } from './issue-reviews';
 import {
   BadRequestException,
   ConflictException,
@@ -877,6 +878,7 @@ describe('TicketEditsService issues (AC-14 to AC-17)', () => {
         description: '[Engine] Overheating: Fan stuck',
         categoryId: ENGINE.id,
         knowledgeEntryId: null,
+        ...NO_REVIEW,
       },
     });
     const audit = auditOf(tx);

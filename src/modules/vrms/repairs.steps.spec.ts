@@ -60,6 +60,8 @@ function setup(
         checkedByEmail: opts.checkedAt ? 'someone@welinc.com' : null,
       }),
     },
+    // Spec 0035 child 0002, AC-44: a tick clears the issue's review mark
+    repairIssue: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
@@ -121,6 +123,10 @@ describe('RepairsService.checkStep (spec 0021, AC-4, AC-5)', () => {
       data: { lastActivityAt: row.createdAt, updatedAt: LOADED },
     });
     expect(result).toMatchObject({ id: STEP, checkedAt: LOADED });
+    expect(tx.repairIssue.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: [ISSUE] }, reviewMark: { not: null } },
+      data: expect.objectContaining({ reviewMark: null }) as object,
+    });
   });
 
   it('unticks with STEP_UNCHECKED, matching only a ticked step', async () => {

@@ -1,3 +1,4 @@
+import { NO_REVIEW } from '../vrms/issue-reviews';
 import { Prisma, RepairStatus } from '@prisma/client';
 import { UserRole } from '../../auth/built-in-roles.testing';
 import { PrismaService } from '../../shared/prisma.service';
@@ -82,6 +83,7 @@ describe('KnowledgeEntryEditorService linkGroup (spec 0023, AC-14)', () => {
       data: {
         knowledgeEntryId: 'e1',
         categoryId: 'c1',
+        ...NO_REVIEW,
         checklistVersion: { increment: 1 },
         steps: {
           create: [
@@ -98,7 +100,7 @@ describe('KnowledgeEntryEditorService linkGroup (spec 0023, AC-14)', () => {
     await run();
     expect(tx.repairIssue.update).toHaveBeenCalledWith({
       where: { id: 'i2' },
-      data: { knowledgeEntryId: 'e1', categoryId: 'c1' },
+      data: { knowledgeEntryId: 'e1', categoryId: 'c1', ...NO_REVIEW },
     });
   });
 });

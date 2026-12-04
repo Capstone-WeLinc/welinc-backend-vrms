@@ -18,6 +18,7 @@ import {
   PhotoSwitches,
 } from './photo-rules';
 import { STALE_TICKET } from './ticket-knowledge';
+import { closeReviews, markedWork, resetOnResend } from './issue-reviews';
 import { isFinished, STATUS_LABELS } from './ticket-statuses';
 import { overrideMechanicProblem } from './status-override';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
@@ -236,10 +237,24 @@ export async function applyStatusMove(
     });
   }
 
+  // Spec 0035 child 0002: Verify and close refuses a Not fixed issue and marks the unmarked ones
+  // Good, under the row lock just taken. The override close skips it, like the other rules
+  if (move.id === 'M5' && !isSystemActor(actor)) {
+    await closeReviews(
+      tx,
+      ticket.id,
+      { sub: actor.sub, name: whoName(actor) },
+      now,
+    );
+  }
+
   // 2. Issue writes: the caller's, then the backward rule (AC-9)
+  // Child 0002: Send for verification again clears Not fixed marks, and Good ones whose work changed
+  const resent = move.id === 'M4' ? await markedWork(tx, ticket.id) : [];
   for (const issue of options.issues ?? []) {
     await tx.repairIssue.update({ where: { id: issue.id }, data: issue.data });
   }
+  await resetOnResend(tx, resent);
   if (REOPENS_WORK.includes(move.to)) {
     // Ticks, notes, hours and the followed choice stay; only resolvedAt is cleared (spec 0033,
     // AC-3: an override back to Open or Assigned too)

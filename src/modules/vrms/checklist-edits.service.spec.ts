@@ -70,11 +70,12 @@ function setup(
     };
   const tx = {
     repairIssue: {
-      updateMany: jest
-        .fn()
-        .mockImplementation(
-          track('lock', { count: opts.locked === false ? 0 : 1 }),
-        ),
+      // The checklist lock, or (spec 0035 child 0002, AC-44) the review mark clear
+      updateMany: jest.fn((args: { data: object }) =>
+        'reviewMark' in args.data
+          ? track('clearReview', { count: 0 })()
+          : track('lock', { count: opts.locked === false ? 0 : 1 })(),
+      ),
       count: jest.fn().mockResolvedValue(opts.issueOnTicket === false ? 0 : 1),
     },
     repairTicket: {
@@ -155,6 +156,7 @@ describe('ChecklistEditsService.save (spec 0023)', () => {
       'lock',
       'ticket',
       'read',
+      'clearReview',
       'offset',
       'place',
       'place',
@@ -221,7 +223,13 @@ describe('ChecklistEditsService.save (spec 0023)', () => {
       { id: stored[1].id, text: 'Step 2' },
       { id: stored[2].id, text: 'Step 3' },
     ]);
-    expect(order.slice(0, 4)).toEqual(['lock', 'ticket', 'read', 'delete']);
+    expect(order.slice(0, 5)).toEqual([
+      'lock',
+      'ticket',
+      'read',
+      'clearReview',
+      'delete',
+    ]);
     expect(tx.repairIssueStep.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: [stored[0].id] } },
     });

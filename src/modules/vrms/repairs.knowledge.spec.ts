@@ -1,3 +1,4 @@
+import { NO_REVIEW } from './issue-reviews';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { RepairStatus } from '@prisma/client';
 import { UserRole } from '../../auth/built-in-roles.testing';
@@ -253,6 +254,7 @@ describe('RepairsService.linkKnowledge', () => {
       where: { id: ISSUE },
       data: {
         knowledgeEntryId: entry.id,
+        ...NO_REVIEW,
         steps: { create: entry.steps },
       },
     });
@@ -300,7 +302,7 @@ describe('RepairsService.linkKnowledge', () => {
     expect(prisma.knowledgeEntry.findFirst).not.toHaveBeenCalled();
     expect(tx.repairIssue.update).toHaveBeenCalledWith({
       where: { id: ISSUE },
-      data: { knowledgeEntryId: null, steps: undefined },
+      data: { knowledgeEntryId: null, ...NO_REVIEW, steps: undefined },
     });
     expect(tx.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({

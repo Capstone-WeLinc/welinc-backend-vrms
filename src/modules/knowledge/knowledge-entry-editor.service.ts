@@ -5,6 +5,7 @@ import {
   RepairStatus,
   SuggestionStatus,
 } from '@prisma/client';
+import { NO_REVIEW } from '../vrms/issue-reviews';
 import { PrismaService } from '../../shared/prisma.service';
 import { CreateEntryDto } from './dto/create-entry.dto';
 import { EntryFieldsDto, UpdateEntryDto } from './dto/entry-fields.dto';
@@ -178,6 +179,8 @@ export class KnowledgeEntryEditorService {
         data: {
           knowledgeEntryId: entry.id,
           categoryId: issue.categoryId ?? entry.categoryId,
+          // Spec 0035 child 0002: a newly linked fix is checked again
+          ...NO_REVIEW,
           // Spec 0023, AC-14: the checklist lock moves with the copy, so an open Edit steps
           // dialog on this issue gets 409
           ...(copies

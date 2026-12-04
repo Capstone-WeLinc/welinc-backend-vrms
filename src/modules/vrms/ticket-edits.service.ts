@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { subject } from '@casl/ability';
 import { KnowledgeEntryStatus, Prisma, RepairStatus } from '@prisma/client';
+import { NO_REVIEW } from './issue-reviews';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import { applyStatusMove } from './apply-status-move';
@@ -619,6 +620,8 @@ export class TicketEditsService {
           description,
           categoryId: category.id,
           ...(clearsFix && { knowledgeEntryId: null }),
+          // Spec 0035 child 0002: an edited issue is checked again
+          ...NO_REVIEW,
         },
       });
       await tx.auditLog.create({

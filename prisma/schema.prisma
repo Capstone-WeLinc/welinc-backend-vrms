@@ -429,20 +429,27 @@ model TransferRequest {
 }
 
 model RepairIssue {
-  id                    String    @id @default(uuid()) @db.Uuid
-  repairTicketId        String    @map("repair_ticket_id") @db.Uuid
-  description           String    @db.Text
-  categoryId            String?   @map("category_id") @db.Uuid
-  knowledgeEntryId      String?   @map("knowledge_entry_id") @db.Uuid
-  resolutionNote        String?   @map("resolution_note") @db.Text // 5..500, "What fixed it"
-  hoursSpent            Decimal?  @map("hours_spent") @db.Decimal(5, 2)
-  followedKnownFix      Boolean?  @map("followed_known_fix")
-  resolvedAt            DateTime? @map("resolved_at") @db.Timestamptz(6)
-  suggestionDismissedAt DateTime? @map("suggestion_dismissed_at") @db.Timestamptz(6)
+  id                    String           @id @default(uuid()) @db.Uuid
+  repairTicketId        String           @map("repair_ticket_id") @db.Uuid
+  description           String           @db.Text
+  categoryId            String?          @map("category_id") @db.Uuid
+  knowledgeEntryId      String?          @map("knowledge_entry_id") @db.Uuid
+  resolutionNote        String?          @map("resolution_note") @db.Text // 5..500, "What fixed it"
+  hoursSpent            Decimal?         @map("hours_spent") @db.Decimal(5, 2)
+  followedKnownFix      Boolean?         @map("followed_known_fix")
+  resolvedAt            DateTime?        @map("resolved_at") @db.Timestamptz(6)
+  suggestionDismissedAt DateTime?        @map("suggestion_dismissed_at") @db.Timestamptz(6)
   // Spec 0023: the checklist lock. Only the checklist paths move it (save, relink, clearsFix, approved suggestion)
-  checklistVersion      Int       @default(0) @map("checklist_version")
-  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  checklistVersion      Int              @default(0) @map("checklist_version")
+  // Spec 0035 child 0002: the verifier's check of this issue. One current mark per issue (history
+  // is in audit_logs); the work paths clear it (clearIssueReviews), the close fills unmarked as GOOD
+  reviewMark            IssueReviewMark? @map("review_mark")
+  reviewNote            String?          @map("review_note") @db.VarChar(500)
+  reviewedByUserId      String?          @map("reviewed_by_user_id") @db.Uuid
+  reviewedByName        String?          @map("reviewed_by_name") @db.VarChar(100)
+  reviewedAt            DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   repairTicket   RepairTicket          @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
   category       IssueCategory?        @relation(fields: [categoryId], references: [id])
@@ -455,6 +462,12 @@ model RepairIssue {
   @@index([knowledgeEntryId])
   @@index([knowledgeEntryId, suggestionDismissedAt])
   @@map("repair_issues")
+}
+
+/// Spec 0035 child 0002: a verifier's mark on one issue.
+enum IssueReviewMark {
+  GOOD
+  NOT_FIXED
 }
 
 /// Spec 0023: where a ticket's checklist step came from.

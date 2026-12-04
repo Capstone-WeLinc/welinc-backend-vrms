@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { subject } from '@casl/ability';
 import { Prisma, StepOrigin } from '@prisma/client';
+import { clearIssueReviews } from './issue-reviews';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import { Actor, auditData, stampedAt } from './audit-events';
@@ -115,6 +116,8 @@ export class ChecklistEditsService {
         // AC-11: nothing to write, and the bump rolls back with the transaction
         if (!hasChanges(diff)) throw new NothingChanged();
         const now = new Date();
+        // Spec 0035 child 0002: changed steps are changed work, so the verifier's mark goes
+        await clearIssueReviews(tx, [issueId]);
 
         // (4) removed steps go
         if (diff.removed.length > 0) {

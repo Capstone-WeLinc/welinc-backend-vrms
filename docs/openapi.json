@@ -7737,6 +7737,113 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/issues/{issueId}/review": {
+      "put": {
+        "operationId": "RepairsController_reviewIssue",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issueId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIssueDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueReviewResultView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`TICKET_NOT_FOR_VERIFICATION` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "TICKET_NOT_FOR_VERIFICATION"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Repair Tickets"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/issues/{issueId}/steps": {
       "put": {
         "operationId": "RepairsController_saveChecklist",
@@ -8846,16 +8953,6 @@
               }
             }
           },
-          "400": {
-            "description": "The input failed validation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodedError"
-                }
-              }
-            }
-          },
           "401": {
             "description": "No valid credentials",
             "content": {
@@ -8872,6 +8969,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ISSUES_NOT_FIXED` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "ISSUES_NOT_FIXED"
+                          ]
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -9366,7 +9487,8 @@
                 "OUTSOURCE_APPROVED",
                 "OUTSOURCE_RETURNED",
                 "OUTSOURCE_BROUGHT_BACK",
-                "JOB_ORDER_CREATED"
+                "JOB_ORDER_CREATED",
+                "ISSUE_REVIEWED"
               ]
             }
           },
@@ -9443,7 +9565,8 @@
                   "OUTSOURCE_APPROVED",
                   "OUTSOURCE_RETURNED",
                   "OUTSOURCE_BROUGHT_BACK",
-                  "JOB_ORDER_CREATED"
+                  "JOB_ORDER_CREATED",
+                  "ISSUE_REVIEWED"
                 ]
               }
             }
@@ -12473,6 +12596,79 @@
           "issueId"
         ]
       },
+      "IssueReviewerView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "IssueReviewResultView": {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "string"
+          },
+          "review": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueReviewView"
+              }
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The ticket's updatedAt, unchanged by a mark"
+          }
+        },
+        "required": [
+          "issueId",
+          "review",
+          "updatedAt"
+        ]
+      },
+      "IssueReviewView": {
+        "type": "object",
+        "properties": {
+          "mark": {
+            "enum": [
+              "GOOD",
+              "NOT_FIXED"
+            ],
+            "type": "string"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "by": {
+            "$ref": "#/components/schemas/IssueReviewerView"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "mark",
+          "note",
+          "by",
+          "at"
+        ]
+      },
       "JobOrderAttachmentView": {
         "type": "object",
         "properties": {
@@ -13720,6 +13916,31 @@
           "lastUpdatedAt"
         ]
       },
+      "ReviewIssueDto": {
+        "type": "object",
+        "properties": {
+          "mark": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "GOOD",
+              "NOT_FIXED"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "lastUpdatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mark",
+          "lastUpdatedAt"
+        ]
+      },
       "SaveChecklistDto": {
         "type": "object",
         "properties": {
@@ -14104,6 +14325,10 @@
           "editChecklist": {
             "type": "boolean"
           },
+          "reviewIssues": {
+            "type": "boolean",
+            "description": "Spec 0035 child 0002: may mark issues Good or Not fixed (verify, while For verification)"
+          },
           "editDueDate": {
             "type": "boolean",
             "description": "Spec 0030: may change or reset the due date (open tickets only)."
@@ -14126,6 +14351,7 @@
           "assign",
           "edit",
           "editChecklist",
+          "reviewIssues",
           "editDueDate",
           "outsource",
           "bringBack"
@@ -14648,6 +14874,16 @@
             "nullable": true,
             "format": "date-time"
           },
+          "review": {
+            "nullable": true,
+            "description": "Spec 0035 child 0002: the verifier's check of this issue; null when unmarked",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueReviewView"
+              }
+            ]
+          },
           "knowledgeHint": {
             "nullable": true,
             "description": "Null without knowledge.suggest or while the knowledge module is off",
@@ -14671,6 +14907,7 @@
           "hoursSpent",
           "followedKnownFix",
           "resolvedAt",
+          "review",
           "knowledgeHint"
         ]
       },
@@ -15199,6 +15436,16 @@
             "type": "string",
             "nullable": true,
             "format": "date-time"
+          },
+          "review": {
+            "nullable": true,
+            "description": "Spec 0035 child 0002: the verifier's check of this issue; null when unmarked",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueReviewView"
+              }
+            ]
           }
         },
         "required": [
@@ -15212,7 +15459,8 @@
           "resolutionNote",
           "hoursSpent",
           "followedKnownFix",
-          "resolvedAt"
+          "resolvedAt",
+          "review"
         ]
       },
       "TicketKnowledgeEntryView": {
