@@ -996,6 +996,14 @@ export class RepairsService {
           vehicle: { select: { plateNumber: true, model: true } },
           driver: { select: { name: true } },
           garage: { select: { name: true } },
+          issues: {
+            orderBy: issueInclude.orderBy,
+            select: { description: true },
+          },
+          assignments: {
+            orderBy: { assignedAt: 'asc' },
+            select: { mechanic: { select: { id: true, name: true } } },
+          },
         },
         orderBy: [
           { closedAt: { sort: 'desc', nulls: 'last' } },
@@ -1052,6 +1060,9 @@ export class RepairsService {
         // Spec 0029, AC-12: null on a ticket opened from a VMMS referral
         driverName: t.driver?.name ?? null,
         garageLocation: t.garage.name,
+        // Spec 0035 child 0002: the phone's "Checked by you" rows, same shape as the ticket list
+        issueDescription: t.issues.map((i) => i.description).join(', '),
+        mechanics: t.assignments.map((a) => a.mechanic),
         createdAt: t.createdAt.toISOString(),
         updatedAt: t.updatedAt.toISOString(),
         closedAt: t.closedAt?.toISOString() ?? null,
