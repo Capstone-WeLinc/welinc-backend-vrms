@@ -8,6 +8,7 @@ import { buildAbility } from '../../auth/permissions/ability.factory';
 import type { PermissionKey } from '../../auth/permissions/catalog';
 import type { PrismaService } from '../../shared/prisma.service';
 import type { SettingsService } from '../../settings/settings.service';
+import type { NotificationsService } from '../notifications/notifications.service';
 import { ReportsService } from './reports.service';
 import { SavedReportsService } from './saved-reports.service';
 
@@ -48,7 +49,11 @@ const row = (over: Partial<SavedReport> = {}): SavedReport => ({
 
 function setup(
   stored: SavedReport | null = row(),
-  { owned = 0, count = 1 } = {},
+  {
+    owned = 0,
+    count = 1,
+    subscribers = [] as { id: string; userId: string }[],
+  } = {},
 ) {
   const audits: { action: string; changes: { field: string }[] }[] = [];
   const created: Record<string, unknown>[] = [];
@@ -64,8 +69,14 @@ function setup(
     updateMany: jest.fn(() => Promise.resolve({ count })),
     delete: jest.fn(() => Promise.resolve(stored)),
   };
+  const reportSubscription = {
+    findMany: jest.fn(() => Promise.resolve(subscribers)),
+    deleteMany: jest.fn(() => Promise.resolve({ count: subscribers.length })),
+  };
+  const notify = jest.fn(() => Promise.resolve({}));
   const tx = {
     savedReport,
+    reportSubscription,
     $executeRaw: jest.fn(() => Promise.resolve(1)),
     auditLog: {
       create: jest.fn(({ data }: { data: (typeof audits)[number] }) => {
@@ -81,8 +92,16 @@ function setup(
   const service = new SavedReportsService(
     prisma,
     new ReportsService(prisma, {} as SettingsService),
+    { notify } as unknown as NotificationsService,
   );
-  return { service, savedReport, audits, created };
+  return {
+    service,
+    savedReport,
+    reportSubscription,
+    notify,
+    audits,
+    created,
+  };
 }
 
 const dto = {
@@ -201,6 +220,18 @@ describe('SavedReportsService (spec 0041)', () => {
     const { service, audits } = setup();
     await service.remove(ID, user, ability(), NOW);
     expect(audits.map((a) => a.action)).toEqual(['SAVED_REPORT_DELETED']);
+  });
+
+  it('tells other subscribers once when a report is deleted (AC-38)', async () => {
+    const { service, reportSubscription, notify } = setup(row(), {
+      subscribers: [
+        { id: 's1', userId: OTHER },
+        { id: 's2', userId: OTHER },
+      ],
+    });
+    await service.remove(ID, user, ability(), NOW);
+    expect(reportSubscription.deleteMany).toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledTimes(1);
   });
 
   it('copies a shared report as a private one (AC-29)', async () => {

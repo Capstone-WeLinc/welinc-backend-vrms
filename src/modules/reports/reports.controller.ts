@@ -29,11 +29,16 @@ import {
   CreateSavedReportDto,
   UpdateSavedReportDto,
 } from './dto/saved-report.dto';
+import {
+  CreateSubscriptionDto,
+  UpdateSubscriptionDto,
+} from './dto/subscription.dto';
 import { ReportExportService } from './report-export.service';
 import { ReportLandingService } from './report-landing.service';
 import { ReportThrottlerGuard } from './reports.guard';
 import { ReportsService } from './reports.service';
 import { SavedReportsService } from './saved-reports.service';
+import { SubscriptionsService } from './subscriptions.service';
 
 // Spec 0041, AC-31: reports.view opens every route; a report's extra keys are checked in the
 // service (403). `catalog` is declared before `:key` so it is never read as a report key.
@@ -47,6 +52,7 @@ export class ReportsController {
     private readonly files: ReportExportService,
     private readonly landing: ReportLandingService,
     private readonly saved: SavedReportsService,
+    private readonly subscriptions: SubscriptionsService,
   ) {}
 
   @RequirePermission('reports.view')
@@ -152,6 +158,46 @@ export class ReportsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.saved.remove(id, req.user, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Get('subscriptions')
+  subscriptionList(
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.subscriptions.list(req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Post('subscriptions')
+  subscribe(
+    @Body() dto: CreateSubscriptionDto,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.subscriptions.create(dto, req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Patch('subscriptions/:id')
+  updateSubscription(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSubscriptionDto,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.subscriptions.update(id, dto, req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Delete('subscriptions/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  unsubscribe(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: { user: AuthUser },
+  ) {
+    return this.subscriptions.remove(id, req.user.sub);
   }
 
   @RequirePermission('reports.view')

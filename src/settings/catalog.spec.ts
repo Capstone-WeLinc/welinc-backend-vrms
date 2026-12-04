@@ -16,7 +16,7 @@ import {
 // Spec 0012, AC-1: the one definition of settings
 
 describe('SETTINGS_CATALOG', () => {
-  it('holds exactly the 46 entries of the specs, in order (0038 AC-41, 0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
+  it('holds exactly the 51 entries of the specs, in order (0038 AC-41, 0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
     expect(SETTINGS_CATALOG.map((entry) => entry.key)).toEqual([
       'module.ai',
       'module.analytics',
@@ -70,6 +70,8 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.expedite_received',
       'notifications.email.retirement_requested',
       'notifications.email.retirement_decided',
+      'notifications.email.report_ready',
+      'notifications.email.report_subscription_paused',
       'notifications.push.ticket_assigned',
       'notifications.push.ticket_unassigned',
       'notifications.push.transfer_requested',
@@ -92,9 +94,13 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.push.expedite_received',
       'notifications.push.retirement_requested',
       'notifications.push.retirement_decided',
+      'notifications.push.report_ready',
+      'notifications.push.report_subscription_paused',
       'notifications.email_delay_minutes',
       'notifications.read_retention_days',
       'notifications.unread_retention_days',
+      // Spec 0041, AC-36
+      'reports.subscription_hour',
     ]);
   });
 
@@ -113,6 +119,9 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.outsource_approval_needed',
       'notifications.email.outsource_returned',
       'notifications.email.ticket_overdue',
+      // Spec 0041, AC-37 and AC-38
+      'notifications.email.report_ready',
+      'notifications.email.report_subscription_paused',
     ]);
   });
 

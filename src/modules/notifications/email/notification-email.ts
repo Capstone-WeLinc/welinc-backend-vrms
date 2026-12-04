@@ -12,7 +12,7 @@ export type EmailItem = {
   message: string;
   targetType: string | null;
   targetId: string | null;
-  /** The notification's frozen snapshot; only `repairNumber` is read here. */
+  /** The notification's frozen snapshot: `repairNumber`, or a report's name and tiles. */
   data: unknown;
 };
 
@@ -40,10 +40,18 @@ export function webAppHost(webAppUrl: string): string {
   return new URL(webAppUrl).host;
 }
 
-function repairNumber(data: unknown): string | null {
+function dataText(data: unknown, key: string): string | null {
   if (!data || typeof data !== 'object') return null;
-  const value = (data as Record<string, unknown>).repairNumber;
+  const value = (data as Record<string, unknown>)[key];
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+const repairNumber = (data: unknown) => dataText(data, 'repairNumber');
+
+/** Spec 0041: a report email's summary counts, or none for every other item. */
+function tiles(data: unknown): { label: string; value: string }[] {
+  const raw = dataText(data, 'tiles');
+  return raw ? (JSON.parse(raw) as { label: string; value: string }[]) : [];
 }
 
 /**
@@ -61,6 +69,13 @@ export function whereToFind(
     }
     case 'REFERRAL':
       return 'go to Repair tickets, then Referrals';
+    // Spec 0041, said in words like every other item (AC-24 of spec 0031: no links)
+    case 'REPORT': {
+      const name = dataText(item.data, 'reportName');
+      return name ? `go to Reports, then ${name}` : 'go to Reports';
+    }
+    case 'REPORT_SUBSCRIPTIONS':
+      return 'go to Reports, then Sent to you';
     default:
       return null;
   }
@@ -96,11 +111,17 @@ export function buildNotificationEmail(
     const [item] = items;
     const place = placeLine(item, host);
     const subject = `[VRMS] ${oneLine(item.title)}`;
+    const counts = tiles(item.data);
+    const filters = dataText(item.data, 'filters');
     const text = [
       item.title,
       '',
       item.message,
       '',
+      ...(counts.length
+        ? [...counts.map((c) => `${c.label}: ${c.value}`), '']
+        : []),
+      ...(filters ? [filters, ''] : []),
       place,
       '',
       EMAIL_FOOTER,
@@ -108,7 +129,7 @@ export function buildNotificationEmail(
     const html = layout(
       `<h1 style="font-size:18px;margin:0 0 8px">${escapeHtml(item.title)}</h1>
 <p style="margin:0 0 16px">${escapeHtml(item.message)}</p>
-<p style="margin:0;font-weight:600">${escapeHtml(place)}</p>`,
+${countsTable(counts)}${filters ? `<p style="margin:0 0 16px;color:#5b6475">${escapeHtml(filters)}</p>` : ''}<p style="margin:0;font-weight:600">${escapeHtml(place)}</p>`,
     );
     return { subject, text, html };
   }
@@ -155,6 +176,17 @@ ${more > 0 ? `<p style="margin:0 0 16px">and ${more} more</p>` : ''}
 <p style="margin:0;font-weight:600">${escapeHtml(open)}</p>`,
   );
   return { subject, text, html };
+}
+
+function countsTable(counts: { label: string; value: string }[]): string {
+  if (!counts.length) return '';
+  const rows = counts
+    .map(
+      (c) =>
+        `<tr><td style="padding:4px 24px 4px 0">${escapeHtml(c.label)}</td><td style="padding:4px 0;font-weight:600;text-align:right">${escapeHtml(c.value)}</td></tr>`,
+    )
+    .join('');
+  return `<table style="border-collapse:collapse;margin:0 0 16px">${rows}</table>\n`;
 }
 
 function layout(body: string): string {

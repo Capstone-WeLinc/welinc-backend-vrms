@@ -77,6 +77,8 @@ export const AUDIT_ACTIONS = [
   'SAVED_REPORT_SHARED',
   'SAVED_REPORT_UNSHARED',
   'SAVED_REPORT_DELETED',
+  // Spec 0041, AC-39: a subscription's send
+  'REPORT_SENT',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -154,6 +156,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   SAVED_REPORT_SHARED: 'REPORTS',
   SAVED_REPORT_UNSHARED: 'REPORTS',
   SAVED_REPORT_DELETED: 'REPORTS',
+  REPORT_SENT: 'REPORTS',
 };
 
 /** The category of a stored action, or null for one outside the catalog (AC-8). */
@@ -284,6 +287,27 @@ export function reportExportedEvent(facts: {
 }): AuditEventData {
   return {
     action: 'REPORT_EXPORTED',
+    changes: Object.entries(facts).map(([field, value]) => ({
+      field,
+      before: null,
+      after: value === null ? null : String(value),
+    })),
+    note: null,
+  };
+}
+
+/** Spec 0041, AC-39: one send of one subscription. */
+export function reportSentEvent(facts: {
+  report: string;
+  savedReportId: string | null;
+  frequency: string;
+  period: string;
+  rows: number | null;
+  recipients: number;
+  outcome: string;
+}): AuditEventData {
+  return {
+    action: 'REPORT_SENT',
     changes: Object.entries(facts).map(([field, value]) => ({
       field,
       before: null,

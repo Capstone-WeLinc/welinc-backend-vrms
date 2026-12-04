@@ -11,6 +11,7 @@ import { Prisma, type SavedReport } from '@prisma/client';
 import type { AuthUser } from '../../auth/account-check';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   auditData,
   savedReportEvent,
@@ -31,6 +32,7 @@ import {
 } from './report-context';
 import { findReport } from './report-registry';
 import type { ReportDefinition } from './report-types';
+import { dropSubscriptions } from './subscription-notices';
 import { ReportsService } from './reports.service';
 
 // Spec 0041, AC-27 to AC-30, AC-33 and AC-34: reports saved under a name. A private one is its
@@ -65,6 +67,7 @@ export class SavedReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly reports: ReportsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** The caller's own, the shared ones, or both; a report they can't run is left out (AC-31). */
@@ -237,6 +240,16 @@ export class SavedReportsService {
         });
         if (count === 0) throw stale();
         await this.writeAudit(tx, user, events, now);
+        // AC-38: unshared, so other people's subscriptions go
+        if (sharing && !shared) {
+          await dropSubscriptions(
+            this.notifications,
+            tx,
+            saved,
+            [row.ownerUserId, user.sub],
+            'It is no longer shared.',
+          );
+        }
         return tx.savedReport.findUniqueOrThrow({ where: { id } });
       });
       return this.view(updated, def, user.sub, ability);
@@ -255,6 +268,14 @@ export class SavedReportsService {
     const { row } = await this.visible(id, user.sub, ability);
     this.mayChange(row, user.sub, ability);
     await this.prisma.$transaction(async (tx) => {
+      // AC-38: before the cascade takes them
+      await dropSubscriptions(
+        this.notifications,
+        tx,
+        row,
+        [user.sub],
+        'It was deleted.',
+      );
       await tx.savedReport.delete({ where: { id } });
       await this.writeAudit(
         tx,

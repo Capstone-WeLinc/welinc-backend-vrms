@@ -25,6 +25,13 @@ type Entry = {
 
 const COVERAGE: Entry[] = [
   {
+    // Spec 0041, AC-39: about no ticket
+    method: 'handle',
+    file: 'reports/report-subscriptions.job.ts',
+    writes: ['REPORT_SENT'],
+    provedBy: 'reports/report-subscriptions.job.spec.ts',
+  },
+  {
     // Spec 0041, AC-30: about no ticket
     method: 'create',
     file: 'reports/saved-reports.service.ts',
