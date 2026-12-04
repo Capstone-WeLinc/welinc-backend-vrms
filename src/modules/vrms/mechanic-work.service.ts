@@ -46,6 +46,8 @@ export type OpenTicket = {
   /** Sent back as lastUpdatedAt on unassign or reassign, for the stale check. */
   updatedAt: string;
   plateNumber: string;
+  /** Spec 0040: the ticket's garage, so Reassign lists its crew first. */
+  garageName: string;
   mechanics: { id: string; name: string }[];
 };
 
@@ -263,6 +265,7 @@ export class MechanicWorkService {
         repairStatus: true,
         updatedAt: true,
         vehicle: { select: { plateNumber: true } },
+        garage: { select: { name: true } },
         assignments: {
           select: { mechanic: { select: { id: true, name: true } } },
         },
@@ -280,6 +283,7 @@ export class MechanicWorkService {
           repairStatus: t.repairStatus,
           updatedAt: t.updatedAt.toISOString(),
           plateNumber: t.vehicle.plateNumber,
+          garageName: t.garage.name,
           mechanics: t.assignments.map((a) => a.mechanic),
         }))
         .sort(

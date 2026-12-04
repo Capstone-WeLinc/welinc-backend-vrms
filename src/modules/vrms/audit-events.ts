@@ -253,7 +253,10 @@ export function auditData(user: RowActor, event: AuditEventData, now: Date) {
 
 // ── Event builders (the Audit events table in spec 0010) ────────────────────────
 
-/** Spec 0040, AC-4: the note names the mechanic, the change names the garages. */
+/**
+ * Spec 0040, AC-4: who was moved and between which garages. The name sits in `changes`, not the
+ * note, so an erasure rewrites it (suite spec 0012).
+ */
 export function mechanicGarageEvent(
   mechanicName: string,
   before: string | null,
@@ -261,8 +264,11 @@ export function mechanicGarageEvent(
 ): AuditEventData {
   return {
     action: 'MECHANIC_GARAGE_CHANGED',
-    changes: [{ field: 'mechanicGarage', before, after }],
-    note: mechanicName,
+    changes: [
+      { field: 'mechanic', before: mechanicName, after: mechanicName },
+      { field: 'mechanicGarage', before, after },
+    ],
+    note: null,
   };
 }
 

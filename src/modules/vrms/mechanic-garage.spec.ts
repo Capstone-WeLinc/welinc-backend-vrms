@@ -47,8 +47,8 @@ describe('setGarage (spec 0040, AC-4)', () => {
     ];
     expect(row.data).toMatchObject({
       action: 'MECHANIC_GARAGE_CHANGED',
-      note: 'Juan',
       changes: [
+        { field: 'mechanic', before: 'Juan', after: 'Juan' },
         { field: 'mechanicGarage', before: 'Marikina', after: 'Pulilan' },
       ],
     });
