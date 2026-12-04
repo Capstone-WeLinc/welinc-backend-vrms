@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import SharedModule from '../../shared/shared.module';
 import { ReportExportService } from './report-export.service';
+import { ReportLandingService } from './report-landing.service';
 import { ReportsController } from './reports.controller';
 import { ReportThrottlerGuard } from './reports.guard';
 import { ReportsService } from './reports.service';
@@ -10,6 +11,11 @@ import { ReportsService } from './reports.service';
   imports: [SharedModule],
   controllers: [ReportsController],
   // The throttler's options and storage are global (registered by the attachments module)
-  providers: [ReportsService, ReportExportService, ReportThrottlerGuard],
+  providers: [
+    ReportsService,
+    ReportExportService,
+    ReportLandingService,
+    ReportThrottlerGuard,
+  ],
 })
 export class ReportsModule {}

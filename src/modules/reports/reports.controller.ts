@@ -1,7 +1,11 @@
 import {
   Controller,
+  Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
+  Put,
   Query,
   Req,
   Res,
@@ -17,6 +21,7 @@ import { RequirePermission } from '../../auth/permissions/permission.decorators'
 import { ApiGenericErrors, ApiUserToken } from '../../openapi/decorators';
 import type { ReportQuery } from './report-context';
 import { ReportExportService } from './report-export.service';
+import { ReportLandingService } from './report-landing.service';
 import { ReportThrottlerGuard } from './reports.guard';
 import { ReportsService } from './reports.service';
 
@@ -30,12 +35,49 @@ export class ReportsController {
   constructor(
     private readonly reports: ReportsService,
     private readonly files: ReportExportService,
+    private readonly landing: ReportLandingService,
   ) {}
 
   @RequirePermission('reports.view')
   @Get('catalog')
   catalog(@CurrentAbility() ability: AppAbility) {
     return this.reports.catalog(ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Get('favorites')
+  favorites(
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.landing.favorites(req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Put('favorites/:key')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  star(
+    @Param('key') key: string,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.landing.star(key, req.user.sub, ability);
+  }
+
+  @RequirePermission('reports.view')
+  @Delete('favorites/:key')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  unstar(@Param('key') key: string, @Req() req: { user: AuthUser }) {
+    return this.landing.unstar(key, req.user.sub);
+  }
+
+  @RequirePermission('reports.view')
+  @Get('exports')
+  recentExports(
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.landing.recentExports(req.user.sub, ability);
   }
 
   @RequirePermission('reports.view')

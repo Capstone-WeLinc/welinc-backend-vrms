@@ -17,7 +17,12 @@ import {
   auditData,
   reportExportedEvent,
 } from '../vrms/audit-events';
-import { buildContext, holdsAll, type ReportQuery } from './report-context';
+import {
+  buildContext,
+  holdsAll,
+  rerunQuery,
+  type ReportQuery,
+} from './report-context';
 import { countIssues, ISSUE_COLUMNS, issueBatch } from './report-issues';
 import {
   batchRows,
@@ -167,6 +172,7 @@ export class ReportExportService {
         rows,
         fileName: name,
         outcome,
+        query: rerunQuery(query, ctx),
       });
     }
   }

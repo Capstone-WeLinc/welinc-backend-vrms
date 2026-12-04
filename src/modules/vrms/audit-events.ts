@@ -267,6 +267,7 @@ export function reportExportedEvent(facts: {
   rows: number | null;
   fileName: string;
   outcome: string;
+  query: string; // AC-45: to run it again; the Audit logs page leaves it out
 }): AuditEventData {
   return {
     action: 'REPORT_EXPORTED',

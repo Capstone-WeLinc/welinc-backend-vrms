@@ -58,10 +58,16 @@ export class ReportsService {
     );
   }
 
-  /** 404 for an unknown key, 403 without the report's keys (AC-31). */
-  definition(key: string, ability: AppAbility): ReportDefinition {
+  /** 404 for an unknown key. */
+  known(key: string): ReportDefinition {
     const def = findReport(key);
     if (!def) throw new NotFoundException('No such report.');
+    return def;
+  }
+
+  /** 404 for an unknown key, 403 without the report's keys (AC-31). */
+  definition(key: string, ability: AppAbility): ReportDefinition {
+    const def = this.known(key);
     if (!canRunReport(def, ability)) {
       throw new ForbiddenException('You do not have permission to do that.');
     }

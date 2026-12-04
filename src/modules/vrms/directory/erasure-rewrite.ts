@@ -246,6 +246,9 @@ export async function rewriteErased(
        AND "actor_name" IS DISTINCT FROM ${ERASED_NAME}
        AND "actor_name" <> ''`;
 
+  // Spec 0041, AC-44: their starred reports are theirs alone, so the rows go
+  await tx.reportFavorite.deleteMany({ where: { userId: authUserId } });
+
   for (const copy of ERASURE_COPY_COLUMNS) {
     const sets: string[] = [];
     if (copy.nameColumn) sets.push(`${q(copy.nameColumn)} = '${ERASED_NAME}'`);

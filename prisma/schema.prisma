@@ -1213,3 +1213,13 @@ model PushSend {
   @@index([deliveryId])
   @@map("push_sends")
 }
+
+// Spec 0041, AC-44: a ready made report a person starred
+model ReportFavorite {
+  userId    String   @map("user_id") @db.Uuid // welinc-auth User.id, no FK
+  reportKey String   @map("report_key") @db.VarChar(40) // a registry key
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([userId, reportKey])
+  @@map("report_favorites")
+}

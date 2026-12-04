@@ -128,6 +128,10 @@ describe('ReportExportService (AC-18 to AC-25)', () => {
     expect(audits).toHaveLength(1);
     expect(audits[0].action).toBe('REPORT_EXPORTED');
     expect(outcome()).toBe('ok');
+    // AC-45: what runs it again, without format or paging
+    expect(audits[0].changes.find((c) => c.field === 'query')?.after).toBe(
+      'cols=ticketId%2CdaysOverdue',
+    );
   });
 
   it('builds an Excel file with Report and About sheets', async () => {

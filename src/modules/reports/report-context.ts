@@ -48,6 +48,28 @@ const FILTER_NAMES: FilterName[] = [
 ];
 const PERIOD_PARAMS = ['period', 'from', 'to'];
 
+/**
+ * AC-45: the request as a query string that runs the same export again: what was asked for
+ * (a preset period stays relative) plus the columns shown. Paging and format are not part of it.
+ */
+export function rerunQuery(query: ReportQuery, ctx: ReportContext): string {
+  const names = [
+    ...PERIOD_PARAMS,
+    ...FILTER_NAMES,
+    'dateBy',
+    'group',
+    'sort',
+    'dir',
+  ];
+  const params = new URLSearchParams();
+  for (const name of names) {
+    const value = query[name];
+    if (value) params.set(name, value);
+  }
+  params.set('cols', ctx.columns.map((c) => c.id).join(','));
+  return params.toString();
+}
+
 function badRequest(message: string): never {
   throw new BadRequestException({ code: 'BAD_FILTER', message });
 }
