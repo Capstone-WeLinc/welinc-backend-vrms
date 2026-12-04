@@ -64,30 +64,9 @@ export function fleetFacts(
 
 // ── Rates (AC-8): reasoned, not even ────────────────────────────────────────
 
-/**
- * How many trucks are in the shop at the time of the run: about one in ten (`r` between 8 and
- * 12%), raised toward one truck per open status (5) but never above 15% of the fleet, and at
- * least 1. 6 trucks give 1, 20 give 3, 36 give 5.
- */
-export function inShopCount(trucks: number) {
-  if (trucks === 0) return 0;
-  const r = between(0.08, 0.12);
-  return Math.max(
-    1,
-    Math.round(trucks * r),
-    Math.min(OPEN_ORDER.length, Math.floor(trucks * 0.15)),
-  );
-}
-
-/** AC-9: the open statuses the in shop trucks show, in pick order (by how long shops sit in each). */
-export const OPEN_ORDER = [
-  'IN_PROGRESS',
-  'ON_HOLD',
-  'FOR_VERIFICATION',
-  'ASSIGNED',
-  'OPEN',
-] as const;
-export type OpenStatus = (typeof OPEN_ORDER)[number];
+/** The open statuses a truck in the shop can be built back from (AC-9). */
+export type OpenStatus =
+  'IN_PROGRESS' | 'ON_HOLD' | 'FOR_VERIFICATION' | 'ASSIGNED' | 'OPEN';
 
 /** June to October, the rainy season: brakes, lights and wiring fail more. */
 export const rainySeason = (t: number) => {
@@ -134,36 +113,6 @@ export function problemWeight(p: Problem, size: SizeClass, at: number) {
     w *= 1.5;
   }
   return w;
-}
-
-/**
- * AC-8: the trucks in the shop today, in pick order (the order AC-9's statuses go to). From 3 in
- * the shop, the most worn truck of each garage comes first (garages by name); the rest follow by
- * the visit factor weights, most worn first, ties by plate.
- */
-export function pickInShop(
-  trucks: FleetTruck[],
-  busiestGarage: string,
-): FleetTruck[] {
-  const want = inShopCount(trucks.length);
-  const ranked = [...trucks].sort(
-    (a, b) =>
-      visitFactor(a, busiestGarage) - visitFactor(b, busiestGarage) ||
-      a.vehicle.plateNumber.localeCompare(b.vehicle.plateNumber),
-  );
-  const picked: FleetTruck[] = [];
-  if (want >= 3) {
-    const garages = [...new Set(trucks.map((t) => t.garage))].sort();
-    for (const g of garages) {
-      const first = ranked.find((t) => t.garage === g);
-      if (first && picked.length < want) picked.push(first);
-    }
-  }
-  for (const t of ranked) {
-    if (picked.length >= want) break;
-    if (!picked.includes(t)) picked.push(t);
-  }
-  return picked;
 }
 
 /** The garage with the most linked trucks (the first by name on a tie). */

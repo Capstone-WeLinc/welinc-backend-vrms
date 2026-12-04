@@ -24,9 +24,7 @@ import {
   crewSizes,
   daysUntilNextVisit,
   FleetTruck,
-  OPEN_ORDER,
   OpenStatus,
-  pickInShop,
   problemWeight,
 } from './fleet';
 import { SeededEntry } from './knowledge.seed';
@@ -59,6 +57,7 @@ import {
   mechanicsChangedEvent,
   referralOpenedEvent,
   statusEvent,
+  statusOverrideEvent,
   unlockEvent,
 } from '../../src/modules/vrms/audit-events';
 import { ticketTotal } from '../../src/modules/vrms/ticket-total';
@@ -83,6 +82,7 @@ import {
   uuid,
   weighted,
 } from './random';
+import { DEMO_MECHANICS, showcaseSlots, type Slot } from './showcase';
 
 // Plays out each linked truck's repair history over the last 12 months (spec 0032), in order, so
 // tickets never overlap on one truck and odometers only go up and stay below today's VMMS
@@ -188,6 +188,29 @@ type Rows = {
   assignments: Prisma.TicketAssignmentCreateManyInput[];
 };
 
+/** A showcase ticket as built, for the seeds that add to it (transfers). */
+export type ShowcaseTicket = {
+  ticketId: string;
+  state: Slot['state'];
+  mechanicIds: string[];
+};
+
+/** An approved handoff already played into a ticket's history; transfers writes its rows. */
+export type Handoff = {
+  ticketId: string;
+  fromId: string;
+  toId: string;
+  chiefEmail: string;
+  requestedAt: number;
+  decidedAt: number;
+};
+
+export type RepairStory = {
+  opened: Map<number, OpenedReferral>;
+  showcase: ShowcaseTicket[];
+  handoffs: Handoff[];
+};
+
 type IssueMeta = {
   id: string;
   ticketId: string;
@@ -202,6 +225,8 @@ export async function seedRepairs(
   prisma: PrismaClient,
   ctx: {
     now: number;
+    /** The real clock: "due today" means the day of the reseed, also outside shop hours. */
+    clock?: number;
     vehicles: FleetTruck[];
     drivers: SeededDriver[];
     entries: Map<string, SeededEntry>;
@@ -209,7 +234,9 @@ export async function seedRepairs(
     /** AC-16: accepted referrals, each opening the truck's first ticket from its date. */
     referrals: ReferralPlan[];
   },
-): Promise<Map<number, OpenedReferral>> {
+): Promise<RepairStory> {
+  const showcase: ShowcaseTicket[] = [];
+  const handoffs: Handoff[] = [];
   const opened = new Map<number, OpenedReferral>();
   const { now, entries, categoryId } = ctx;
   console.log(
@@ -626,14 +653,61 @@ export async function seedRepairs(
     };
   };
 
-  // AC-8: the trucks in the shop today, in pick order, each with its open status (AC-9)
-  const inShop = pickInShop(ctx.vehicles, busiest);
-  const openPlans = new Map(
-    inShop.map((t, i) => [
-      t.vehicle.id,
-      openPlan(OPEN_ORDER[i % OPEN_ORDER.length]),
+  /** A showcase ticket's timeline: a state of AC-9, or one of the demo's variants of it. */
+  const showcasePlan = (state: Slot['state']): Plan => {
+    if (state === 'DUE_TODAY' || state === 'DUE_LATER' || state === 'LATE') {
+      return openPlan('ASSIGNED');
+    }
+    if (state !== 'SENT_BACK') return openPlan(state);
+    const createdAt = subtractWorkHours(now, between(18, 36));
+    const returnAt = subtractWorkHours(now, between(1, 6));
+    const firstFvAt = subtractWorkHours(returnAt, between(1, 4));
+    const assignAt = assignAfter(createdAt, firstFvAt);
+    return {
+      ...blankPlan(createdAt),
+      status: RepairStatus.IN_PROGRESS,
+      assignAt,
+      startAt: Math.min(
+        addWorkHours(assignAt, between(0.25, 3)),
+        inside(assignAt, firstFvAt, 0.3),
+      ),
+      firstFvAt,
+      returnAt,
+    };
+  };
+
+  // The demo showcase takes each garage's first trucks by plate; one more truck waits unassigned
+  const openPlans = new Map<string, { plan: Plan; slot?: Slot }>();
+  for (const garage of truckGarages) {
+    const here = ctx.vehicles.filter((t) => t.garage === garage);
+    showcaseSlots(garage, here.length).forEach((slot, i) => {
+      openPlans.set(here[i].vehicle.id, {
+        plan: showcasePlan(slot.state),
+        slot,
+      });
+    });
+  }
+  const spare = [...ctx.vehicles]
+    .reverse()
+    .find((t) => t.garage === busiest && !openPlans.has(t.vehicle.id));
+  if (spare) openPlans.set(spare.vehicle.id, { plan: openPlan('OPEN') });
+
+  // What each demo login still needs in its recent history, for its inbox: a cancelled job, a
+  // job it was taken off, and a handoff of its own that was approved
+  type DemoNeed = 'cancel' | 'removed' | 'handedOff' | 'closed';
+  const needs = new Map<string, Set<DemoNeed>>(
+    DEMO_MECHANICS.map((email) => [
+      email,
+      new Set<DemoNeed>(['cancel', 'removed', 'handedOff', 'closed']),
     ]),
   );
+  // And what each is handed on a showcase ticket, from a mate who asked to be let off
+  const received = new Set<string>();
+  const needing = (garage: string, need: DemoNeed) =>
+    crews.find(
+      (c) => c.garage === garage && c.email && needs.get(c.email)?.has(need),
+    );
+
   const owed = new Set<Example>([
     'hold',
     'sentBack',
@@ -645,7 +719,8 @@ export async function seedRepairs(
 
   for (const truck of ctx.vehicles) {
     const { vehicle } = truck;
-    const open = openPlans.get(vehicle.id);
+    const todays = openPlans.get(vehicle.id);
+    const open = todays?.plan;
     // AC-5a and AC-8a: the history ends at today's VMMS odometer, so it starts that many working
     // days back; a low kilometre truck drives less a day, so it never starts below 0
     const todayKm = vehicle.odometer;
@@ -709,8 +784,27 @@ export async function seedRepairs(
 
     if (open) {
       drive(open.createdAt, (open.createdAt - freeSince) / DAY);
-      buildTicket({ truck, createdAt: open.createdAt, km, regular, open });
+      buildTicket({
+        truck,
+        createdAt: open.createdAt,
+        km,
+        regular,
+        open,
+        slot: todays?.slot,
+      });
     }
+  }
+
+  /** A known fix that is active at `at`, so its checklist can be copied. */
+  function hasFix(key: string, at: number) {
+    const entry = entries.get(key);
+    return (
+      !!entry &&
+      entry.steps.length > 1 &&
+      entry.activeFrom != null &&
+      entry.activeFrom <= at &&
+      (entry.inactiveFrom == null || at < entry.inactiveFrom)
+    );
   }
 
   /**
@@ -724,9 +818,10 @@ export async function seedRepairs(
     regular: Driver | undefined;
     limit?: number;
     open?: Plan;
+    slot?: Slot;
     referral?: ReferralPlan;
   }): number | null {
-    const { truck, createdAt, km } = args;
+    const { truck, createdAt, km, slot } = args;
     const { vehicle } = truck;
     // Counted from Manila midnight today, so the same day gives the same problems (AC-7)
     const daysAgo = (today - createdAt) / DAY;
@@ -743,7 +838,8 @@ export async function seedRepairs(
       (p) =>
         p.weight > 0 &&
         (!p.recentDays || daysAgo <= p.recentDays) &&
-        (!p.beforeDaysAgo || daysAgo >= p.beforeDaysAgo),
+        (!p.beforeDaysAgo || daysAgo >= p.beforeDaysAgo) &&
+        (!slot || hasFix(p.key, createdAt)),
     );
     const issueCount = weighted([1, 2, 3], (n) =>
       n === 1 ? 78 : n === 2 ? 18 : 4,
@@ -788,12 +884,22 @@ export async function seedRepairs(
     const totalHours = issueHours.reduce((a, b) => a + b, 0);
     const atGarage = crews.filter((c) => c.garage === garageName);
     const crewSize =
+      !slot &&
       atGarage.length >= 2 &&
       ((want('removal') && !args.open) || (totalHours > 4 && chance(0.45)))
         ? 2
         : 1;
     const workHours = totalHours / (crewSize === 2 ? 1.6 : 1);
-    const plan = args.open ?? forwardPlan(createdAt, priority, workHours, want);
+    // A demo login still owed a cancelled job gets the next recent one at its garage
+    const cancelFor = recent ? needing(garageName, 'cancel') : undefined;
+    const plan =
+      args.open ??
+      forwardPlan(
+        createdAt,
+        priority,
+        workHours,
+        (e) => (e === 'cancel' && !!cancelFor) || want(e),
+      );
     const { status } = plan;
     const isOpen =
       status !== RepairStatus.CLOSED && status !== RepairStatus.CANCELLED;
@@ -815,7 +921,13 @@ export async function seedRepairs(
     // work (AC-8b); one In progress truck at a time. Past work: whoever was free, close to even
     const working = status === RepairStatus.IN_PROGRESS;
     const crew: Crew[] = [];
-    if (plan.assignAt != null && atGarage.length) {
+    if (slot) {
+      for (const email of slot.crew) {
+        const c = atGarage.find((x) => x.email === email);
+        if (c) crew.push(c);
+      }
+    }
+    if (!crew.length && plan.assignAt != null && atGarage.length) {
       const canTake = (c: Crew) => !(working && c.inProgress);
       const candidates = isOpen
         ? atGarage.filter(canTake)
@@ -826,6 +938,21 @@ export async function seedRepairs(
             .filter((c) => c.demo)
             .sort((a, b) => (a.email ?? '').localeCompare(b.email ?? ''))
         : [];
+      if (status === RepairStatus.CANCELLED && cancelFor) {
+        crew.push(cancelFor);
+        needs.get(cancelFor.email!)!.delete('cancel');
+      }
+      // And a recent job of theirs that was verified, for the inbox
+      const closer =
+        status === RepairStatus.CLOSED &&
+        now - closedAt! < RECENT_DAYS * DAY &&
+        !crew.length
+          ? needing(garageName, 'closed')
+          : undefined;
+      if (closer) {
+        crew.push(closer);
+        needs.get(closer.email!)!.delete('closed');
+      }
       while (crew.length < Math.min(crewSize, from.length)) {
         const left = from.filter((c) => !crew.includes(c));
         const demo = demos.find((c) => !crew.includes(c));
@@ -888,6 +1015,34 @@ export async function seedRepairs(
       }
     }
 
+    // One mate on a showcase ticket was put on first and handed it to a demo login
+    const giver = slot
+      ? atGarage.find((c) => !c.demo && !crew.includes(c))
+      : undefined;
+    const taker =
+      giver && (slot?.state === 'DUE_LATER' || slot?.state === 'LATE')
+        ? crew.find((c) => c.email && !received.has(c.email))
+        : giver && slot?.state === 'DUE_TODAY'
+          ? crew.filter((c) => c.email && !received.has(c.email)).at(-1)
+          : undefined;
+    if (taker) received.add(taker.email!);
+
+    // A demo login first put on a recent job it then leaves
+    let leaverNeed: DemoNeed | undefined;
+    let leaver: Crew | undefined;
+    if (!slot && recent && plan.assignAt != null && crew.length) {
+      for (const need of ['removed', 'handedOff'] as const) {
+        const found = needing(garageName, need);
+        const gap = (startAt ?? closedAt ?? 0) - plan.assignAt;
+        if (found && !crew.includes(found) && gap > 20 * 60_000) {
+          leaverNeed = need;
+          leaver = found;
+          break;
+        }
+      }
+    }
+    const extra = leaver ? [leaver.name] : [];
+
     // The garage's chief assigns the crew (move M1, one row as the API writes it)
     if (plan.assignAt != null && crew.length) {
       audit(
@@ -896,11 +1051,45 @@ export async function seedRepairs(
         chief,
         mechanicsChangedEvent(
           'added',
-          crew.map((c) => c.name),
+          [...crew.map((c) => (c === taker ? giver!.name : c.name)), ...extra],
           { from: RepairStatus.OPEN, to: RepairStatus.ASSIGNED },
         ),
       );
       lastChange = plan.assignAt;
+    }
+
+    // An approved handoff, asked and answered before the work starts
+    const handoff = (fromId: string, toId: string) => {
+      const requestedAt = plan.assignAt! + 5 * 60_000;
+      const decidedAt = plan.assignAt! + 12 * 60_000;
+      handoffs.push({
+        ticketId,
+        fromId,
+        toId,
+        chiefEmail: chief,
+        requestedAt,
+        decidedAt,
+      });
+      return decidedAt;
+    };
+    const takenAt = taker ? handoff(giver!.id, taker.id) : null;
+    if (takenAt) lastChange = Math.max(lastChange, takenAt);
+
+    // Recent history only: a demo login taken off a job, or handing one off
+    const room =
+      !!plan.assignAt &&
+      recent &&
+      crew.length > 0 &&
+      (startAt ?? closedAt ?? 0) - plan.assignAt > 20 * 60_000;
+    if (room && leaver) {
+      const at = plan.assignAt! + 15 * 60_000;
+      if (leaverNeed === 'removed') {
+        removeMechanic(ticketId, leaver, at, garageName);
+      } else {
+        handoff(leaver.id, crew[0].id);
+      }
+      needs.get(leaver.email!)!.delete(leaverNeed!);
+      lastChange = Math.max(lastChange, at);
     }
 
     if (reachedProgress) {
@@ -915,11 +1104,22 @@ export async function seedRepairs(
 
     // Holds (M7) with their note, each ended by M8 unless it is still on
     for (const hold of plan.holds) {
+      // A showcase hold is the Admin's status override, so the crew hears of one
       audit(
         ticketId,
         hold.at,
-        worker,
-        statusEvent(RepairStatus.IN_PROGRESS, RepairStatus.ON_HOLD, hold.note),
+        slot ? ADMIN : worker,
+        slot
+          ? statusOverrideEvent(
+              RepairStatus.IN_PROGRESS,
+              RepairStatus.ON_HOLD,
+              hold.note,
+            )
+          : statusEvent(
+              RepairStatus.IN_PROGRESS,
+              RepairStatus.ON_HOLD,
+              hold.note,
+            ),
       );
       lastChange = hold.at;
       if (hold.until != null) {
@@ -946,7 +1146,7 @@ export async function seedRepairs(
       // Linked at create (picked in the form), later by the mechanic, or by an editor's backfill
       let linkAt: number | null = null;
       let linkBy: string | null = null;
-      if (entry && pickable(createdAt) && chance(0.94)) {
+      if (entry && pickable(createdAt) && (chance(0.94) || slot)) {
         linkAt = createdAt;
       } else if (entry && reachedProgress && pickable(startAt) && chance(0.4)) {
         linkAt = startAt + between(5, 40) * 60_000;
@@ -986,13 +1186,19 @@ export async function seedRepairs(
       if (linkedWhileOpen) {
         const total = entry!.steps.length;
         const followed = chance(0.9);
-        const doneCount = reachedVerification
-          ? followed
+        const partly = Math.max(1, Math.floor(total * between(0.3, 0.7)));
+        const doneCount =
+          returned && isOpen
             ? total
-            : Math.max(0, total - int(1, 2))
-          : reachedProgress && status !== RepairStatus.CANCELLED
-            ? Math.floor(total * between(0.2, 0.8))
-            : 0;
+            : slot && reachedProgress && !reachedVerification
+              ? Math.min(partly, total - 1)
+              : reachedVerification
+                ? followed
+                  ? total
+                  : Math.max(0, total - int(1, 2))
+                : reachedProgress && status !== RepairStatus.CANCELLED
+                  ? Math.floor(total * between(0.2, 0.8))
+                  : 0;
         const from = Math.max(startAt ?? createdAt, linkAt!);
         const to = reachedVerification ? fvDoneAt : workedUntil;
         entry!.steps.forEach((text, i) => {
@@ -1085,7 +1291,19 @@ export async function seedRepairs(
       lastChange = plan.returnAt!;
     }
 
-    if (reachedVerification) {
+    if (reachedVerification && slot?.crew.length === 1) {
+      audit(
+        ticketId,
+        fvDoneAt,
+        ADMIN,
+        statusOverrideEvent(
+          RepairStatus.IN_PROGRESS,
+          RepairStatus.FOR_VERIFICATION,
+          'The mechanic reported it done by phone; moved for checking',
+        ),
+      );
+      lastChange = fvDoneAt;
+    } else if (reachedVerification) {
       audit(
         ticketId,
         fvDoneAt,
@@ -1258,7 +1476,7 @@ export async function seedRepairs(
     const raise =
       editAt != null &&
       priority !== 'CRITICAL' &&
-      (want('raise') || editKind < 0.05);
+      (slot ? slot.state === 'IN_PROGRESS' : want('raise') || editKind < 0.05);
     if (raise) {
       const raised = raisePriority(
         ticketId,
@@ -1273,6 +1491,7 @@ export async function seedRepairs(
       edited = raised.edit;
       made.add('raise');
     } else if (
+      !slot &&
       editAt != null &&
       ((want('dueMove') && !want('raise')) ||
         (editKind >= 0.05 && editKind < 0.09))
@@ -1283,8 +1502,43 @@ export async function seedRepairs(
       edited = moved.edit;
       made.add('dueMove');
     }
+    // The showcase's due dates are set by hand, so each list has its late, today and later job
+    if (
+      slot &&
+      (slot.state === 'LATE' ||
+        slot.state === 'DUE_TODAY' ||
+        slot.state === 'DUE_LATER')
+    ) {
+      const clock = ctx.clock ?? now;
+      const dayStart = clock - manilaHour(clock) * HOUR;
+      const target =
+        slot.state === 'LATE'
+          ? Math.max(createdAt + HOUR, now - between(3, 20) * HOUR)
+          : slot.state === 'DUE_TODAY'
+            ? Math.min(
+                Math.max(dayStart + 17 * HOUR, clock + 2 * HOUR),
+                dayStart + DAY - 60_000,
+              )
+            : dayStart + int(2, 4) * DAY + 17 * HOUR;
+      const at = Math.min(plan.assignAt! + 20 * 60_000, now);
+      const moved = new Date(Math.round(target / 60_000) * 60_000);
+      audit(
+        ticketId,
+        at,
+        ADMIN,
+        dueDateEvent(
+          dueAt,
+          moved,
+          pick(+moved < +dueAt ? DUE_EARLIER_REASONS : DUE_LATER_REASONS),
+        ),
+      );
+      dueAt = moved;
+      dueAtSource = 'MANUAL';
+      edited = { at, email: ADMIN };
+    }
     let assigned = crew;
     if (
+      !slot &&
       editAt != null &&
       crew.length === 2 &&
       (want('removal') || chance(0.25))
@@ -1339,6 +1593,7 @@ export async function seedRepairs(
       cancellationReason,
       remarks,
       unlockReason,
+      sentBackAt: returned && isOpen ? new Date(plan.returnAt!) : null,
       createdAt: new Date(createdAt),
       updatedAt: new Date(lastChange),
       // Set again from the newest audit row before writing (AC-15)
@@ -1350,12 +1605,19 @@ export async function seedRepairs(
         id: uuid(),
         repairTicketId: ticketId,
         mechanicId: c.id,
-        assignedAt: new Date(plan.assignAt!),
+        assignedAt: new Date(c === taker ? takenAt! : plan.assignAt!),
         assignedByUserId: chiefActor.actorUserId,
         assignedByName: chiefActor.actorName,
       });
     }
     counts[status]++;
+    if (slot) {
+      showcase.push({
+        ticketId,
+        state: slot.state,
+        mechanicIds: assigned.map((c) => c.id),
+      });
+    }
 
     return closedAt;
   }
@@ -1508,5 +1770,5 @@ export async function seedRepairs(
     `  ${rows.issues.length} issues (${linked} linked to a known fix), ${rows.steps.length} checklist steps, ` +
       `${rows.parts.length} parts lines, ${rows.audits.length} audit rows, ${suggestions.length} open suggestions\n`,
   );
-  return opened;
+  return { opened, showcase, handoffs };
 }
