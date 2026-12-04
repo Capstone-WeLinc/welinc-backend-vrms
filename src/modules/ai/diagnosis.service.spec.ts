@@ -316,7 +316,7 @@ describe('DiagnosisService.latest', () => {
       {
         plate: 'XYZ 789',
         category: 'Brakes',
-        problem: '[Brakes] Pads worn: squeal',
+        problem: 'Pads worn: squeal',
         fix: 'Replaced the front pads',
         parts: [{ name: 'Brake pads', quantity: 2 }],
         hours: 2.5,

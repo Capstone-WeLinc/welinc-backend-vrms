@@ -417,7 +417,7 @@ export class DiagnosisService {
         {
           plate: issue.repairTicket.vehicle.plateNumber,
           category: issue.category?.name ?? null,
-          problem: issue.description,
+          problem: withoutSystemPrefix(issue.description),
           fix: issue.resolutionNote,
           parts: issue.repairTicket.repairParts.map((p) => ({
             name: p.description,
