@@ -958,14 +958,14 @@ export async function seedRepairs(
         if (c) crew.push(c);
       }
     }
-    // The chief also did one job of the last week, closed and verified by another chief
+    // The chief also did one job of the last two weeks, closed and verified by another chief
     if (
       chiefCrew &&
       !chiefClosed &&
       !slot &&
       status === RepairStatus.CLOSED &&
       garageName === chiefCrew.garage &&
-      now - closedAt! < 7 * DAY &&
+      now - closedAt! < 14 * DAY &&
       !crew.length
     ) {
       crew.push(chiefCrew);
