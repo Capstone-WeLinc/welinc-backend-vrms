@@ -49,6 +49,12 @@ export const ERASURE_COPY_COLUMNS: readonly {
     idColumn: 'requested_by_user_id',
     nameColumn: 'requested_by_name',
   },
+  // Spec 0035 child 0002: who checked an issue on review
+  {
+    table: 'repair_issues',
+    idColumn: 'reviewed_by_user_id',
+    nameColumn: 'reviewed_by_name',
+  },
   {
     table: 'ticket_assignments',
     idColumn: 'assigned_by_user_id',

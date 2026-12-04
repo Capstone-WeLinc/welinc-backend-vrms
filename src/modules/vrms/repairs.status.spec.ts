@@ -139,6 +139,8 @@ function setup(
       findUniqueOrThrow: jest.fn().mockResolvedValue(loaded),
     },
     repairIssue: {
+      // Spec 0035 child 0002: no review marks
+      findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },

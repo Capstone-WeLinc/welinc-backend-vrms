@@ -12,6 +12,7 @@ import { TicketTimelineService } from '../modules/vrms/ticket-timeline.service';
 import { UpcomingTripsService } from '../modules/integrations/bms/upcoming-trips.service';
 import { TicketViewsService } from '../modules/vrms/ticket-views.service';
 import { TicketRowFactsService } from '../modules/vrms/ticket-row-facts.service';
+import { IssueReviewsService } from '../modules/vrms/issue-reviews.service';
 import { expectReplyMatches } from './expect-reply';
 
 // covers: VRMS spec 0026 AC-6. The four ticket routes of AC-5 run through a testing module with the
@@ -54,6 +55,13 @@ const ISSUE = {
   hoursSpent: null,
   followedKnownFix: null,
   resolvedAt: null,
+  // Spec 0035 child 0002, AC-42
+  review: {
+    mark: 'NOT_FIXED',
+    note: 'Still pulls left',
+    by: { id: ID, name: 'Ramon Cruz' },
+    at: ISO,
+  },
 };
 
 /** A list row as `formatTicket` builds it for a caller who may not read costs. */
@@ -118,6 +126,7 @@ const ROW = {
     assign: false,
     edit: false,
     editChecklist: true,
+    reviewIssues: false,
     editDueDate: true,
     outsource: false,
     bringBack: false,
@@ -312,6 +321,7 @@ afterEach(async () => {
 /** The controller in a testing module, with the real app's strict pipe. */
 async function start(
   repairs: Partial<Record<keyof RepairsService, jest.Mock>>,
+  issueReviews: Partial<Record<keyof IssueReviewsService, jest.Mock>> = {},
 ) {
   const moduleRef = await Test.createTestingModule({
     controllers: [RepairsController],
@@ -322,6 +332,7 @@ async function start(
       { provide: UpcomingTripsService, useValue: {} },
       { provide: TicketViewsService, useValue: {} },
       { provide: TicketTimelineService, useValue: {} },
+      { provide: IssueReviewsService, useValue: issueReviews },
       {
         provide: TicketRowFactsService,
         useValue: {
@@ -415,6 +426,33 @@ describe('the ticket replies match docs/openapi.json', () => {
       .send({ status: 'FOR_VERIFICATION', lastUpdatedAt: ISO })
       .expect(200);
     expectReplyMatches(res.body, 'PATCH /vrms/repairs/{id}/status', 200);
+  });
+
+  it('PUT /vrms/repairs/:id/issues/:issueId/review (spec 0035 child 0002)', async () => {
+    const http = await start(
+      {},
+      {
+        review: jest.fn().mockResolvedValue({
+          issueId: ID,
+          review: {
+            mark: 'GOOD',
+            note: null,
+            by: { id: ID, name: 'Ramon Cruz' },
+            at: ISO,
+          },
+          updatedAt: ISO,
+        }),
+      },
+    );
+    const res = await http
+      .put(`/vrms/repairs/${ID}/issues/${ID}/review`)
+      .send({ mark: 'GOOD', lastUpdatedAt: ISO })
+      .expect(200);
+    expectReplyMatches(
+      res.body,
+      'PUT /vrms/repairs/{id}/issues/{issueId}/review',
+      200,
+    );
   });
 
   it('fails a reply field the schema does not name', async () => {

@@ -75,6 +75,13 @@ const COVERAGE: Entry[] = [
     provedBy: 'vrms/repairs.steps.spec.ts',
   },
   {
+    // Spec 0035 child 0002, AC-43: a verifier's check of one issue
+    method: 'review',
+    file: 'vrms/issue-reviews.service.ts',
+    writes: ['ISSUE_REVIEWED'],
+    provedBy: 'vrms/issue-reviews.service.spec.ts',
+  },
+  {
     // Spec 0023: one row per changed step of a checklist save
     method: 'save',
     file: 'vrms/checklist-edits.service.ts',

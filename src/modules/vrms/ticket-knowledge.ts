@@ -1,3 +1,4 @@
+import { issueReview } from './issue-reviews';
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RepairStatus } from '@prisma/client';
 
@@ -82,6 +83,8 @@ export function formatIssue(
     hoursSpent: num(issue.hoursSpent),
     followedKnownFix: issue.followedKnownFix,
     resolvedAt: issue.resolvedAt,
+    // Spec 0035 child 0002: the verifier's check, kept in every status for the record
+    review: issueReview(issue),
   };
 }
 

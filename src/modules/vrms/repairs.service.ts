@@ -16,6 +16,7 @@ import {
   RepairStatus,
   type RepairTicket,
 } from '@prisma/client';
+import { clearIssueReviews, NO_REVIEW } from './issue-reviews';
 import { applyStatusMove } from './apply-status-move';
 import {
   canRequestTransfer,
@@ -1585,6 +1586,8 @@ export class RepairsService {
         where: { id: issueId },
         data: {
           knowledgeEntryId: entry?.id ?? null,
+          // Spec 0035 child 0002: another known fix is other work, so the verifier's mark goes
+          ...NO_REVIEW,
           ...(entry && !issue.categoryId
             ? { categoryId: entry.categoryId }
             : {}),
@@ -1679,6 +1682,8 @@ export class RepairsService {
           : { checkedAt: null, checkedByEmail: null },
       });
       if (count > 0) {
+        // Spec 0035 child 0002: a tick changes the work, so the verifier's mark goes
+        await clearIssueReviews(tx, [issueId]);
         await tx.auditLog.create({
           data: {
             repairTicketId: id,
@@ -2291,6 +2296,10 @@ export class RepairsService {
         administer: ability.can('administer', target),
         // Spec 0014, AC-13: false on a ticket the caller is assigned to
         verify: ability.can('verify', target),
+        // Spec 0035 child 0002: the per issue Good and Not fixed marks
+        reviewIssues:
+          ticket.repairStatus === RepairStatus.FOR_VERIFICATION &&
+          ability.can('verify', target),
         editCosts: ability.can('editCosts', target),
         unlock: ability.can('unlock', target),
         assign: ability.can('assign', target),

@@ -83,6 +83,8 @@ function makeTx(
       }),
     },
     repairIssue: {
+      // Spec 0035 child 0002: no review marks unless a test says so
+      findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn(() => {
         calls.push('issue.update');
         return Promise.resolve();
@@ -336,7 +338,93 @@ describe('applyStatusMove', () => {
       NOW,
       { issues: [{ id: 'issue-1', data: { resolutionNote: 'fixed' } }] },
     );
-    expect(calls).toEqual(['ticket', 'issue.update', 'audit']);
+    // Spec 0035 child 0002, AC-46: the close marks unmarked issues Good before the issue writes
+    expect(calls).toEqual([
+      'ticket',
+      'issue.updateMany',
+      'issue.update',
+      'audit',
+    ]);
+  });
+
+  it('refuses Verify and close with ISSUES_NOT_FIXED and the ids (child 0002, AC-46)', async () => {
+    const { tx, raw } = makeTx();
+    raw.repairIssue.findMany.mockResolvedValueOnce([{ id: 'issue-2' }]);
+    const error = await applyStatusMove(
+      tx,
+      ticket(RepairStatus.FOR_VERIFICATION),
+      move(RepairStatus.FOR_VERIFICATION, RepairStatus.CLOSED),
+      actor,
+      null,
+      NOW,
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      code: 'ISSUES_NOT_FIXED',
+      issueIds: ['issue-2'],
+    });
+    expect(raw.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it('marks every unmarked issue Good by the closer on Verify and close (child 0002, AC-46)', async () => {
+    const { tx, raw } = makeTx();
+    await applyStatusMove(
+      tx,
+      ticket(RepairStatus.FOR_VERIFICATION),
+      move(RepairStatus.FOR_VERIFICATION, RepairStatus.CLOSED),
+      actor,
+      null,
+      NOW,
+    );
+    expect(raw.repairIssue.updateMany).toHaveBeenCalledWith({
+      where: { repairTicketId: 'ticket-1', reviewMark: null },
+      data: {
+        reviewMark: 'GOOD',
+        reviewNote: null,
+        reviewedByUserId: 'chief-1',
+        reviewedByName: 'Ramon Villanueva',
+        reviewedAt: NOW,
+      },
+    });
+  });
+
+  it('clears Not fixed and changed Good marks on Send for verification again (child 0002, AC-45)', async () => {
+    const { tx, raw } = makeTx();
+    const facts = (id: string, mark: string, note: string) => ({
+      id,
+      reviewMark: mark,
+      resolutionNote: note,
+      hoursSpent: null,
+      followedKnownFix: null,
+    });
+    raw.repairIssue.findMany
+      .mockResolvedValueOnce([
+        facts('same', 'GOOD', 'Bled the brakes'),
+        facts('changed', 'GOOD', 'Bled the brakes'),
+        facts('redo', 'NOT_FIXED', 'Bled the brakes'),
+      ])
+      .mockResolvedValueOnce([
+        facts('same', 'GOOD', 'Bled the brakes'),
+        facts('changed', 'GOOD', 'Replaced the pads'),
+        facts('redo', 'NOT_FIXED', 'Bled the brakes'),
+      ]);
+    await applyStatusMove(
+      tx,
+      ticket(RepairStatus.IN_PROGRESS),
+      move(RepairStatus.IN_PROGRESS, RepairStatus.FOR_VERIFICATION),
+      actor,
+      null,
+      NOW,
+      {
+        issues: [
+          { id: 'changed', data: { resolutionNote: 'Replaced the pads' } },
+        ],
+      },
+    );
+    expect(raw.repairIssue.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['changed', 'redo'] }, reviewMark: { not: null } },
+      data: expect.objectContaining({ reviewMark: null }) as object,
+    });
   });
 
   it('records the caller as verifier and closes the ticket on Verify (AC-7)', async () => {
@@ -725,6 +813,8 @@ describe('applyStatusMove with the override option', () => {
     });
     expect(data).not.toHaveProperty('verifiedByUserId');
     expect(calls).not.toContain('photos');
+    // Spec 0035 child 0002, AC-46: the override close skips the issue check rule
+    expect(raw.repairIssue.findMany).not.toHaveBeenCalled();
     expect(queued).toHaveBeenCalledWith(
       expect.anything(),
       'ticket-1',

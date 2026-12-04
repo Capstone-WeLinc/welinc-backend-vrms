@@ -113,6 +113,52 @@ export class TicketIssueView {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   resolvedAt!: string | null;
+
+  @ApiProperty({
+    type: () => IssueReviewView,
+    nullable: true,
+    description:
+      "Spec 0035 child 0002: the verifier's check of this issue; null when unmarked",
+  })
+  review!: IssueReviewView | null;
+}
+
+export class IssueReviewerView {
+  @ApiProperty({ type: String, nullable: true })
+  id!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  name!: string | null;
+}
+
+export class IssueReviewView {
+  @ApiProperty({ enum: ['GOOD', 'NOT_FIXED'] })
+  mark!: 'GOOD' | 'NOT_FIXED';
+
+  @ApiProperty({ type: String, nullable: true })
+  note!: string | null;
+
+  @ApiProperty({ type: IssueReviewerView })
+  by!: IssueReviewerView;
+
+  @ApiProperty({ type: String, format: 'date-time' })
+  at!: string;
+}
+
+/** Spec 0035 child 0002: the answer to PUT /vrms/repairs/:id/issues/:issueId/review. */
+export class IssueReviewResultView {
+  @ApiProperty()
+  issueId!: string;
+
+  @ApiProperty({ type: IssueReviewView, nullable: true })
+  review!: IssueReviewView | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    description: "The ticket's updatedAt, unchanged by a mark",
+  })
+  updatedAt!: string;
 }
 
 export class TicketMechanicView {
@@ -165,6 +211,12 @@ export class TicketAbilitiesView {
 
   @ApiProperty()
   editChecklist!: boolean;
+
+  @ApiProperty({
+    description:
+      'Spec 0035 child 0002: may mark issues Good or Not fixed (verify, while For verification)',
+  })
+  reviewIssues!: boolean;
 
   @ApiProperty({
     description:

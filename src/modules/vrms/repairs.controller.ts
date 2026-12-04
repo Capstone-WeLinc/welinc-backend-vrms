@@ -24,9 +24,12 @@ import {
   TicketDetailResponse,
   TicketListResponse,
   TicketCreatedResponse,
+  IssueReviewResultView,
 } from './repairs.response';
 import { TicketEditsService } from './ticket-edits.service';
 import { ChecklistEditsService } from './checklist-edits.service';
+import { IssueReviewsService } from './issue-reviews.service';
+import { ReviewIssueDto } from './dto/review-issue.dto';
 import { SaveChecklistDto } from './dto/save-checklist.dto';
 import {
   AddIssueDto,
@@ -80,6 +83,7 @@ export class RepairsController {
     private readonly views: TicketViewsService,
     private readonly timeline: TicketTimelineService,
     private readonly rowFacts: TicketRowFactsService,
+    private readonly issueReviews: IssueReviewsService,
   ) {}
 
   @ApiCreatedResponse({ type: TicketCreatedResponse })
@@ -218,6 +222,8 @@ export class RepairsController {
 
   // Status moves; each move's own right is checked in the service (spec 0014, AC-5, AC-6)
   @ApiOkResponse({ type: TicketDetailResponse })
+  // Spec 0035 child 0002: Verify and close with an issue marked Not fixed
+  @ApiErrors(409, [null, 'ISSUES_NOT_FIXED'])
   @RequirePermission('ticket.work', 'ticket.administer', 'ticket.verify')
   @Patch(':id/status')
   updateStatus(
@@ -295,6 +301,25 @@ export class RepairsController {
       req.user,
       ability,
     );
+  }
+
+  // Spec 0035 child 0002: mark one issue Good or Not fixed, or clear it, while For verification.
+  // 409 with no code is the stale ticket
+  @ApiOkResponse({ type: IssueReviewResultView })
+  @ApiErrorMap({
+    404: [null],
+    409: [null, 'TICKET_NOT_FOR_VERIFICATION'],
+  })
+  @RequirePermission('ticket.verify')
+  @Put(':id/issues/:issueId/review')
+  reviewIssue(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('issueId', ParseUUIDPipe) issueId: string,
+    @Body() dto: ReviewIssueDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.issueReviews.review(id, issueId, dto, req.user, ability);
   }
 
   // Add, reword, remove and reorder one issue's checklist (spec 0023, AC-6)

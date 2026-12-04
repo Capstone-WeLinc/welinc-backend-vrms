@@ -114,6 +114,8 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
       findUnique: jest.fn().mockResolvedValue(row),
     },
     repairIssue: {
+      // Spec 0035 child 0002: no review marks
+      findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
@@ -185,6 +187,8 @@ describe('ticket can flags (AC-12a)', () => {
       editDueDate: false,
       outsource: false,
       bringBack: false,
+      // Spec 0035 child 0002: only while For verification
+      reviewIssues: false,
     };
     // Spec 0014, AC-6: verify on any readable ticket except their own. Spec 0023, AC-1: the
     // chief holds ticket.view_all, so checklist editing reaches every ticket
@@ -226,6 +230,7 @@ describe('ticket can flags (AC-12a)', () => {
       editDueDate: true,
       outsource: true,
       bringBack: false,
+      reviewIssues: false,
     });
   });
 
