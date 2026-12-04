@@ -136,3 +136,14 @@ describe('buildAbility', () => {
     expect(ability.can('read', 'RepairTicket')).toBe(false);
   });
 });
+
+// Spec 0041, AC-31
+describe('reports keys', () => {
+  it.each(['reports.view', 'reports.export', 'reports.manage'] as const)(
+    '%s is a plain Permission flag',
+    (key) => {
+      expect(buildAbility(ME, keys(key)).can(key, 'Permission')).toBe(true);
+      expect(buildAbility(ME, keys()).can(key, 'Permission')).toBe(false);
+    },
+  );
+});
