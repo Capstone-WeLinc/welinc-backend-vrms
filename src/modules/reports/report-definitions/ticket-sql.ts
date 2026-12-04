@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { PermissionKey } from '../../../auth/permissions/catalog';
 import type { ColumnDef, ReportContext } from '../report-types';
 
 // Spec 0041: the SQL pieces every ticket based report shares. `t` is repair_tickets; values are
@@ -24,7 +25,7 @@ export function ticketWhere(ctx: ReportContext): Prisma.Sql[] {
     parts.push(Prisma.sql`t.priority = ANY(${f.priority}::"RepairPriority"[])`);
   }
   if (f.vehicleId) {
-    parts.push(Prisma.sql`t.vehicle_id = ANY(${f.vehicleId}::text[])`);
+    parts.push(Prisma.sql`t.vehicle_id = ANY(${f.vehicleId}::uuid[])`);
   }
   if (f.mechanicId) {
     parts.push(Prisma.sql`EXISTS (SELECT 1 FROM ticket_assignments ta
@@ -119,7 +120,11 @@ export function column(
 }
 
 export const OPTIONAL = { default: false } as const;
-export const MONEY = { requires: ['ticket.costs.view' as const] };
-export const OUTSIDE_MONEY = {
-  requires: ['ticket.costs.view' as const, 'ticket.outsource.costs' as const],
+export const MONEY: { requires: PermissionKey[] } = {
+  requires: ['ticket.costs.view'],
 };
+export const OUTSIDE_MONEY: { requires: PermissionKey[] } = {
+  requires: ['ticket.costs.view', 'ticket.outsource.costs'],
+};
+
+export const MAKE_MODEL = Prisma.sql`concat_ws(' ', v.make, v.model)`;

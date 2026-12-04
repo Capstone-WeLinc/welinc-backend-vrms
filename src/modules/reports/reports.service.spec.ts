@@ -56,9 +56,17 @@ describe('ReportsService', () => {
     const { service } = setup();
     expect(service.catalog(ability())).toEqual([]);
     const list = service.catalog(ability('reports.view'));
-    expect(list.map((r) => r.key)).toEqual(['overdue-tickets']);
-    expect(list[0].columns.map((c) => c.id)).toContain('daysOverdue');
-    expect(list[0].frequencies).toEqual(['DAILY']);
+    expect(list.map((r) => r.key)).toEqual([
+      'active-repairs',
+      'overdue-tickets',
+      'repair-tickets',
+      'completed-repairs',
+      'repairs-per-vehicle',
+      'outsourced-repairs',
+    ]);
+    const overdue = list[1];
+    expect(overdue.columns.map((c) => c.id)).toContain('daysOverdue');
+    expect(overdue.frequencies).toEqual(['DAILY']);
   });
 
   it('answers 404 for an unknown key and 403 without reports.view', async () => {
