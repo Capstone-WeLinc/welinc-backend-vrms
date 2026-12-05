@@ -93,8 +93,8 @@ describe('GeminiProvider.embed', () => {
     ]);
     expect(request.config.taskType).toBe('RETRIEVAL_QUERY');
     expect(request.config.outputDimensionality).toBe(EMBED_DIMENSIONS);
-    expect(result).toHaveLength(2);
-    expect(Math.hypot(...result[0])).toBeCloseTo(1);
+    expect(result.value).toHaveLength(2);
+    expect(Math.hypot(...result.value[0])).toBeCloseTo(1);
   });
 
   it('refuses more texts than the batch size without calling the SDK', async () => {
@@ -114,6 +114,8 @@ describe('GeminiProvider.embed', () => {
       .catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(AiProviderError);
+    // No HTTP status: the call never got an answer, so it counts toward the pause
+    expect((error as AiProviderError).kind).toBe('DOWN');
     expect((error as AiProviderError).message).toBe('429 quota');
     expect((error as AiProviderError).cause).toBe(boom);
   });
@@ -136,11 +138,11 @@ describe('GeminiProvider.generateJson', () => {
       schema,
     );
 
-    expect(result).toEqual({ causes: ['pads'] });
+    expect(result.value).toEqual({ causes: ['pads'] });
     const request = generateContent.mock.calls[0][0];
     expect(request.contents).toBe('diagnose');
     expect(request.config.responseMimeType).toBe('application/json');
-    expect(request.config.responseSchema).toBe(schema);
+    expect(request.config.responseJsonSchema).toBe(schema);
   });
 
   it('fails when the reply has no text (a safety block)', async () => {

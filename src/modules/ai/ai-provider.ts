@@ -10,25 +10,54 @@ export const EMBED_BATCH_SIZE = 50;
 
 export type EmbedTask = 'RETRIEVAL_DOCUMENT' | 'RETRIEVAL_QUERY';
 
+/** A provider's answer and the tokens it reported, null when it reports none (AC-5). */
+export interface AiReply<T> {
+  value: T;
+  tokensIn: number | null;
+  tokensOut: number | null;
+}
+
 export interface AiProvider {
-  /** The generation model's name, stored on each diagnosis. */
+  /** The generation model's name, stored on each result. */
   readonly generationModel: string;
   /** The embedding model's name; a stored vector from another model is stale. */
   readonly embedModel: string;
-  /** False when no key is set: runs answer AI_UNAVAILABLE and embedding is skipped (AC-20). */
+  /** False when the provider has no settings to call with (Gemini with no key). */
   readonly configured: boolean;
+  /** The longest one call may take; a pause trial and a job lease are sized from these. */
+  readonly generateTimeoutMs: number;
+  readonly embedTimeoutMs: number;
   /** One normalized vector of EMBED_DIMENSIONS per text, in order. */
-  embed(texts: string[], task: EmbedTask): Promise<number[][]>;
-  /** A JSON answer matching the schema, parsed but not yet validated. */
-  generateJson<T>(prompt: string, schema: object): Promise<T>;
+  embed(texts: string[], task: EmbedTask): Promise<AiReply<number[][]>>;
+  /** A JSON answer matching the plain JSON Schema, parsed but not yet validated. */
+  generateJson<T>(prompt: string, schema: object): Promise<AiReply<T>>;
 }
+
+/**
+ * What a failure means for the pause (spec 0042, AC-2): DOWN (timeout, network, 5xx) and
+ * RATE_LIMITED (429) count; BAD_REPLY (a reply that is unusable, or another 4xx) counts as neither.
+ */
+export type AiFailureKind = 'DOWN' | 'RATE_LIMITED' | 'BAD_REPLY';
 
 /** Any provider failure: network, timeout, 4xx or 5xx, a safety block, or a malformed reply. */
 export class AiProviderError extends Error {
-  constructor(message: string, options?: { cause?: unknown }) {
+  readonly kind: AiFailureKind;
+
+  constructor(
+    message: string,
+    options?: { cause?: unknown; kind?: AiFailureKind },
+  ) {
     super(message, options);
     this.name = 'AiProviderError';
+    this.kind = options?.kind ?? 'BAD_REPLY';
   }
+}
+
+/** The kind for an HTTP status; no status means the call never got an answer. */
+export function failureKind(status: number | undefined): AiFailureKind {
+  if (status === 429) return 'RATE_LIMITED';
+  if (status === undefined || status >= 500) return 'DOWN';
+  return 'BAD_REPLY';
 }
 
 /** Scales a vector to length 1; cosine similarity then reads the same for every model. */

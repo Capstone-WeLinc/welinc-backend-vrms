@@ -6,6 +6,7 @@ import { UserRole } from '../../auth/built-in-roles.testing';
 import { FakeSettings } from '../../settings/settings.fake';
 import type { PrismaService } from '../../shared/prisma.service';
 import { AiProviderError } from './ai-provider';
+import { fakeGateway } from './ai-gateway.fake';
 import { FakeAiProvider, fakeVector } from './ai-provider.fake';
 import { HOURLY_LIMIT, DiagnosisService } from './diagnosis.service';
 import type { EmbeddingService } from './embedding.service';
@@ -107,7 +108,7 @@ function setup({
     prisma as unknown as PrismaService,
     new FakeSettings(),
     embeddings as unknown as EmbeddingService,
-    provider,
+    fakeGateway(provider),
   );
   return { service, provider, prisma, tx, created };
 }
@@ -298,7 +299,7 @@ describe('DiagnosisService.latest', () => {
       prisma as unknown as PrismaService,
       new FakeSettings(),
       {} as EmbeddingService,
-      new FakeAiProvider(),
+      fakeGateway(new FakeAiProvider()),
     );
     return { service, issues, mine };
   }

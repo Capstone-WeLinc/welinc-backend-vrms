@@ -53,3 +53,30 @@ export class AiRateLimitedException extends HttpException {
     );
   }
 }
+
+// Spec 0042
+
+export class AiPausedException extends ServiceUnavailableException {
+  constructor(retryAfterSeconds: number) {
+    super({
+      statusCode: 503,
+      code: 'AI_PAUSED',
+      retryAfterSeconds,
+      message: 'AI is paused. Try again in a few minutes.',
+    });
+  }
+}
+
+export class AiDailyLimitException extends HttpException {
+  constructor(retryAfterSeconds: number) {
+    super(
+      {
+        statusCode: 429,
+        code: 'AI_RATE_LIMITED',
+        retryAfterSeconds,
+        message: 'You’ve used today’s AI runs. Try again tomorrow.',
+      },
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+}

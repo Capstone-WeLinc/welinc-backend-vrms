@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { withoutSystemPrefix } from '../knowledge/knowledge-grouping';
-import { AI_PROVIDER, type AiProvider, EMBED_BATCH_SIZE } from './ai-provider';
+import {
+  type AiCallContext,
+  AiGateway,
+  BACKGROUND_EMBED,
+} from './ai-gateway.service';
+import { EMBED_BATCH_SIZE } from './ai-provider';
 
 type IssueText = { id: string; description: string };
 type CandidateRow = IssueText & {
@@ -58,16 +63,16 @@ export class EmbeddingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
-    @Inject(AI_PROVIDER) private readonly provider: AiProvider,
+    private readonly ai: AiGateway,
   ) {}
 
   /** False while AI is off or no key is set: nothing is embedded (AC-17, AC-20). */
   get enabled(): boolean {
-    return this.provider.configured && this.settings.isModuleOn('ai');
+    return this.ai.enabled;
   }
 
   get model(): string {
-    return this.provider.embedModel;
+    return this.ai.embedModel;
   }
 
   /**
@@ -97,7 +102,11 @@ export class EmbeddingService {
     for (let start = 0; start < issues.length; start += EMBED_BATCH_SIZE) {
       const batch = issues.slice(start, start + EMBED_BATCH_SIZE);
       const texts = batch.map((issue) => embeddingText(issue.description));
-      const vectors = await this.provider.embed(texts, 'RETRIEVAL_DOCUMENT');
+      const vectors = await this.ai.embed(
+        BACKGROUND_EMBED,
+        texts,
+        'RETRIEVAL_DOCUMENT',
+      );
       await this.store(
         batch.map((issue, i) => ({
           issueId: issue.id,
@@ -119,7 +128,8 @@ export class EmbeddingService {
   async catchUp(): Promise<number> {
     // No request may have loaded settings yet (or in a while), so the job loads them itself
     await this.settings.load();
-    if (!this.enabled) return 0;
+    // While the pause is on, the pass waits rather than failing
+    if (!this.enabled || (await this.ai.pausedUntil())) return 0;
     const days = this.settings.get('ai.embed_catchup_days');
     return this.prisma.$transaction(
       async (tx) => {
@@ -157,8 +167,11 @@ export class EmbeddingService {
   }
 
   /** A symptom as a search query vector. Throws AiProviderError on failure. */
-  async embedQuery(text: string): Promise<number[]> {
-    const [vector] = await this.provider.embed([text], 'RETRIEVAL_QUERY');
+  async embedQuery(
+    text: string,
+    context: AiCallContext = BACKGROUND_EMBED,
+  ): Promise<number[]> {
+    const [vector] = await this.ai.embed(context, [text], 'RETRIEVAL_QUERY');
     return vector;
   }
 

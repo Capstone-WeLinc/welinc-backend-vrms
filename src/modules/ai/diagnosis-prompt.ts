@@ -1,4 +1,3 @@
-import { Type as GeminiType } from '@google/genai';
 import { RepairPriority } from '@prisma/client';
 import { plainToInstance, Type } from 'class-transformer';
 import {
@@ -55,27 +54,27 @@ export type DiagnosisResult = {
 
 const PRIORITIES = Object.values(RepairPriority);
 
-/** Written by hand in Gemini's own schema format; lengths are checked again below. */
+/** Plain JSON Schema, which each provider adapter maps; lengths are checked again below. */
 export const DIAGNOSIS_SCHEMA = {
-  type: GeminiType.OBJECT,
+  type: 'object',
   properties: {
-    summary: { type: GeminiType.STRING },
-    predictedCategory: { type: GeminiType.STRING },
-    predictedPriority: { type: GeminiType.STRING, enum: PRIORITIES },
-    estimatedHours: { type: GeminiType.NUMBER },
+    summary: { type: 'string' },
+    predictedCategory: { type: 'string' },
+    predictedPriority: { type: 'string', enum: PRIORITIES },
+    estimatedHours: { type: 'number' },
     probableCauses: {
-      type: GeminiType.ARRAY,
-      items: { type: GeminiType.STRING },
+      type: 'array',
+      items: { type: 'string' },
     },
     recommendedParts: {
-      type: GeminiType.ARRAY,
+      type: 'array',
       items: {
-        type: GeminiType.OBJECT,
-        properties: { partName: { type: GeminiType.STRING } },
+        type: 'object',
+        properties: { partName: { type: 'string' } },
         required: ['partName'],
       },
     },
-    safetyNote: { type: GeminiType.STRING },
+    safetyNote: { type: 'string' },
   },
   required: [
     'summary',

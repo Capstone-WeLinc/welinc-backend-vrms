@@ -1524,3 +1524,58 @@ model ReportSubscription {
   @@index([savedReportId])
   @@map("report_subscriptions")
 }
+
+// ==========================================
+// AI CALLS AND THE SHARED PAUSE (spec 0042)
+// ==========================================
+
+enum AiCallFeature {
+  SUGGEST
+  TIDY
+  DRAFT
+  HINTS
+  SEARCH
+  EMBED
+}
+
+enum AiTrigger {
+  BACKGROUND
+  MANUAL
+}
+
+enum AiCallResult {
+  OK
+  FAILED
+  RATE_LIMITED
+  SKIPPED_PAUSED
+}
+
+// One row per provider call; never the prompt or the typed text.
+model AiCall {
+  id        String        @id @default(uuid()) @db.Uuid
+  feature   AiCallFeature
+  trigger   AiTrigger
+  userId    String?       @map("user_id") @db.Uuid // welinc-auth User.id, null for background
+  model     String        @db.VarChar(60)
+  result    AiCallResult
+  latencyMs Int           @map("latency_ms")
+  tokensIn  Int?          @map("tokens_in")
+  tokensOut Int?          @map("tokens_out")
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId, feature, createdAt])
+  @@index([createdAt])
+  @@map("ai_calls")
+}
+
+// One row (id 1), created by the migration and updated under its row lock.
+model AiProviderState {
+  id                  Int       @id @default(1) @db.SmallInt
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  pausedUntil         DateTime? @map("paused_until") @db.Timestamptz(6)
+  trialUntil          DateTime? @map("trial_until") @db.Timestamptz(6)
+  lastFailureAt       DateTime? @map("last_failure_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("ai_provider_state")
+}

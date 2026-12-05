@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AiDiagnosis, AiDiagnosisFeedback, Prisma } from '@prisma/client';
 import type { AuthUser } from '../../auth/account-check';
 import {
@@ -11,7 +11,8 @@ import { ModuleDisabledException } from '../../settings/module-disabled';
 import { withoutSystemPrefix } from '../knowledge/knowledge-grouping';
 import { readableTickets } from '../vrms/ticket-access';
 import { isFinished } from '../vrms/ticket-statuses';
-import { AI_PROVIDER, type AiProvider, AiProviderError } from './ai-provider';
+import { AiGateway } from './ai-gateway.service';
+import { AiProviderError } from './ai-provider';
 import {
   AiBusyException,
   AiRateLimitedException,
@@ -135,7 +136,7 @@ export class DiagnosisService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly embeddings: EmbeddingService,
-    @Inject(AI_PROVIDER) private readonly provider: AiProvider,
+    private readonly ai: AiGateway,
   ) {}
 
   /** POST /vrms/ai/tickets/:ticketId/diagnoses (AC-7 to AC-11). */
@@ -168,7 +169,7 @@ export class DiagnosisService {
             SELECT pg_try_advisory_xact_lock(hashtextextended(${ticketId}::text, 0)) AS locked
           `;
           if (!locked) throw new AiBusyException();
-          if (!this.provider.configured) throw new AiProviderError('No key');
+          if (!this.ai.enabled) throw new AiProviderError('No key');
 
           // One connection per transaction, so these run in turn
           const similar = await this.similarCases(tx, input.symptom, ticketId);
@@ -179,11 +180,12 @@ export class DiagnosisService {
           );
           const categories = await this.allowedCategories(tx);
           const fullInput: DiagnosisInput = { ...input, vehicleHistory };
-          const raw = await this.provider.generateJson<unknown>(
+          const result = await this.ai.generate(
+            { feature: 'SUGGEST', trigger: 'MANUAL', userId: user.sub },
             buildPrompt(fullInput, similar, categories),
             DIAGNOSIS_SCHEMA,
+            (raw) => validateReply(raw, categories),
           );
-          const result = validateReply(raw, categories);
           result.recommendedParts = await this.pricedParts(
             tx,
             result.recommendedParts.map((p) => p.partName),
@@ -196,7 +198,7 @@ export class DiagnosisService {
               input: fullInput,
               similar,
               result,
-              model: this.provider.generationModel,
+              model: this.ai.generationModel,
               confidence: confidenceOf(similar, vehicleHistory.length),
               latencyMs: Date.now() - started,
             },

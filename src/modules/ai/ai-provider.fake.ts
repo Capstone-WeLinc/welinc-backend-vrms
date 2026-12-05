@@ -1,6 +1,7 @@
 import {
   AiProvider,
   AiProviderError,
+  AiReply,
   EMBED_DIMENSIONS,
   EmbedTask,
   normalize,
@@ -22,20 +23,26 @@ export class FakeAiProvider implements AiProvider {
   readonly generationModel = 'fake-model';
   embedModel = 'fake-embed';
   configured = true;
+  readonly generateTimeoutMs = 20_000;
+  readonly embedTimeoutMs = 10_000;
   reply: unknown = null;
   failWith: AiProviderError | null = null;
   readonly embedCalls: { texts: string[]; task: EmbedTask }[] = [];
   readonly prompts: string[] = [];
 
-  embed(texts: string[], task: EmbedTask): Promise<number[][]> {
+  embed(texts: string[], task: EmbedTask): Promise<AiReply<number[][]>> {
     this.embedCalls.push({ texts, task });
     if (this.failWith) return Promise.reject(this.failWith);
-    return Promise.resolve(texts.map(fakeVector));
+    return Promise.resolve(reply(texts.map(fakeVector)));
   }
 
-  generateJson<T>(prompt: string): Promise<T> {
+  generateJson<T>(prompt: string): Promise<AiReply<T>> {
     this.prompts.push(prompt);
     if (this.failWith) return Promise.reject(this.failWith);
-    return Promise.resolve(this.reply as T);
+    return Promise.resolve(reply(this.reply as T));
   }
+}
+
+function reply<T>(value: T): AiReply<T> {
+  return { value, tokensIn: null, tokensOut: null };
 }

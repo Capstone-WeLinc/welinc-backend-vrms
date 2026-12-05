@@ -16,7 +16,7 @@ import {
 // Spec 0012, AC-1: the one definition of settings
 
 describe('SETTINGS_CATALOG', () => {
-  it('holds exactly the 60 entries of the specs, in order (0038 AC-41, 0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20, 0044)', () => {
+  it('holds exactly the entries of the specs, in order (0042 AC-29, 0044, 0038 AC-41, 0034 AC-11, 0012 AC-1, 0013 AC-18, 0015 AC-4, 0016 AC-8, 0017 AC-5 and AC-9, 0018 AC-3 to AC-6 and AC-10, 0029 AC-3, AC-21 and AC-23, 0030 AC-2 and AC-11, 0031 AC-20)', () => {
     expect(SETTINGS_CATALOG.map((entry) => entry.key)).toEqual([
       'module.ai',
       'module.analytics',
@@ -32,6 +32,16 @@ describe('SETTINGS_CATALOG', () => {
       'knowledge.skip_warn_percent',
       'knowledge.reason_repeat_count',
       'ai.embed_catchup_days',
+      'ai.known_fix_match',
+      'ai.similar_floor',
+      'ai.repeat_match',
+      'ai.group_match',
+      'ai.manual_runs_per_day',
+      'ai.pause_after_failures',
+      'ai.pause_minutes',
+      'ai.usage_log_days',
+      'ai.background_suggestions',
+      'ai.note_tidy',
       'tickets.require_costs_to_close',
       'tickets.odometer_jump_warn_km',
       'tickets.require_before_photo_to_start',
