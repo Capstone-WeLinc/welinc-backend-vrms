@@ -21,6 +21,7 @@ import { AiGateway, AiPausedError } from '../ai-gateway.service';
 import { AiProviderError } from '../ai-provider';
 import { AiJobQueue } from '../jobs/ai-job-queue';
 import { AiJobWorker } from '../jobs/ai-job-worker';
+import { RepeatByMeaning } from './repeat-by-meaning';
 import { SuggestionPipeline } from './suggestion-pipeline';
 import type { Guess } from './suggestion-prompt';
 import { outOfDate, stateOf } from './suggestion-rules';
@@ -74,6 +75,7 @@ export class SuggestionsService implements OnModuleInit {
     private readonly queue: AiJobQueue,
     private readonly worker: AiJobWorker,
     private readonly pipeline: SuggestionPipeline,
+    private readonly repeats: RepeatByMeaning,
   ) {}
 
   onModuleInit() {
@@ -86,16 +88,19 @@ export class SuggestionsService implements OnModuleInit {
       where: { id: job.repairTicketId },
       include: ticketInclude,
     });
-    // A finished ticket gets no generation call
-    if (!ticket || isFinished(ticket.repairStatus)) return;
-    await this.pipeline.run(
-      ticket,
-      ticket.issues.filter((issue) => this.needsOne(issue)),
-      {
-        trigger: job.manual ? 'MANUAL' : 'BACKGROUND',
-        userId: job.requestedByUserId,
-      },
-    );
+    if (!ticket) return;
+    // A finished ticket gets no generation call, only the repeat link step (AC-17)
+    if (!isFinished(ticket.repairStatus)) {
+      await this.pipeline.run(
+        ticket,
+        ticket.issues.filter((issue) => this.needsOne(issue)),
+        {
+          trigger: job.manual ? 'MANUAL' : 'BACKGROUND',
+          userId: job.requestedByUserId,
+        },
+      );
+    }
+    await this.repeats.run(ticket.id);
   }
 
   /** GET /vrms/ai/tickets/:ticketId/suggestions (AC-10a). */

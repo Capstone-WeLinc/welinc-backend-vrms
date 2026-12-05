@@ -24,6 +24,7 @@ import {
 import { HintsService } from './hints/hints.service';
 import { TidyService } from './tidy/tidy.service';
 import { AiTriggers } from './suggestions/ai-triggers';
+import { RepeatByMeaning } from './suggestions/repeat-by-meaning';
 import { SuggestionPipeline } from './suggestions/suggestion-pipeline';
 import { SuggestionsController } from './suggestions/suggestions.controller';
 import { SuggestionsService } from './suggestions/suggestions.service';
@@ -49,6 +50,7 @@ import { OllamaProvider } from './ollama.provider';
     AiCleanupJob,
     AiTriggers,
     SuggestionPipeline,
+    RepeatByMeaning,
     SuggestionsService,
     HintsService,
     { provide: GuideWordSearch, useClass: KnowledgeGuideWordSearch },

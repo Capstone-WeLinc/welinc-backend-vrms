@@ -12,6 +12,7 @@ import { EmbeddingService, vectorLiteral } from '../embedding.service';
 import { AiJobQueue } from '../jobs/ai-job-queue';
 import type { AiJobWorker } from '../jobs/ai-job-worker';
 import { acceptSuggestion } from './suggestion-accept';
+import { RepeatByMeaning } from './repeat-by-meaning';
 import { SuggestionPipeline } from './suggestion-pipeline';
 import { SuggestionsService } from './suggestions.service';
 
@@ -77,6 +78,7 @@ suite('per issue suggestions', () => {
       queue,
       { register: () => undefined } as unknown as AiJobWorker,
       new SuggestionPipeline(prisma, settings, embeddings, ai),
+      new RepeatByMeaning(prisma, settings, ai),
     );
 
     ids.garage = (await db.garage.create({ data: { name: `AIS ${tag}` } })).id;
