@@ -14,6 +14,7 @@ import { FindEntriesQueryDto } from './dto/find-entries-query.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { editsKnowledge, seesPartCosts } from './knowledge-actor';
 import { CONTENT_INCLUDE, contentFromEntry } from './knowledge-content';
+import { openChangeGroups } from './knowledge-ticket-changes';
 import { loadUsage } from './knowledge-usage';
 import { loadDetailSignals } from './knowledge-detail';
 import type { Period } from './knowledge-headline';
@@ -275,12 +276,27 @@ export class KnowledgeEntriesService {
       select: { id: true },
     });
     if (!exists) throw new NotFoundException("This guide isn't available.");
-    return loadUsage(
-      this.prisma,
-      id,
-      period,
-      this.settings.get('knowledge.rate_min_uses'),
-    );
+    const [usage, groups] = await Promise.all([
+      loadUsage(
+        this.prisma,
+        id,
+        period,
+        this.settings.get('knowledge.rate_min_uses'),
+      ),
+      openChangeGroups(this.prisma, [id], 0),
+    ]);
+    const need = this.settings.get('knowledge.reason_repeat_count');
+    return {
+      ...usage,
+      // AC-29: every group, with whether it reached Review and whether someone decided it
+      ticketChanges: groups.all
+        .map((g) => ({
+          ...g,
+          decided: groups.decided.has(`${g.entryId}|${g.kind}|${g.textKey}`),
+          inReview: g.tickets >= need,
+        }))
+        .sort((a, b) => b.tickets - a.tickets),
+    };
   }
 
   /** The last 5 tickets with an issue linked to this entry (AC-15). */
