@@ -14,6 +14,7 @@ import { GeminiProvider } from './gemini.provider';
 import { AiCleanupJob } from './jobs/ai-cleanup.job';
 import { AiJobQueue } from './jobs/ai-job-queue';
 import { AiJobWorker } from './jobs/ai-job-worker';
+import { DraftsService } from './drafts/drafts.service';
 import { FlagsService } from './flags/flags.service';
 import { MeaningSearchService } from './search/meaning-search.service';
 import { OutcomesService } from './outcomes/outcomes.service';
@@ -55,6 +56,7 @@ import { OllamaProvider } from './ollama.provider';
     HintsService,
     { provide: GuideWordSearch, useClass: KnowledgeGuideWordSearch },
     FlagsService,
+    DraftsService,
     OutcomesService,
     MeaningSearchService,
     TidyService,

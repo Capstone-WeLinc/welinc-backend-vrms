@@ -17,6 +17,8 @@ import type { AppAbility } from '../../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
 import { ApiGenericErrors, ApiUserToken } from '../../../openapi/decorators';
+import { DraftDto } from '../dto/draft.dto';
+import { DraftsService } from '../drafts/drafts.service';
 import { FlagDto, ReviewFlagsDto } from '../dto/flag.dto';
 import { FlagsService } from '../flags/flags.service';
 import { OutcomesQueryDto } from '../dto/outcomes-query.dto';
@@ -39,6 +41,7 @@ export class SuggestionsController {
     private readonly hints: HintsService,
     private readonly flags: FlagsService,
     private readonly outcomes: OutcomesService,
+    private readonly drafts: DraftsService,
   ) {}
 
   @RequirePermission('ai.use')
@@ -125,5 +128,23 @@ export class SuggestionsController {
   @Get('outcomes')
   outcomesView(@Query() query: OutcomesQueryDto) {
     return this.outcomes.outcomes(query);
+  }
+
+  /** Draft with AI (AC-20): one generation call, a never published guide through the editor. */
+  @RequirePermission('knowledge.edit')
+  @Post('drafts')
+  @HttpCode(200)
+  draft(
+    @Body() dto: DraftDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.drafts.create(dto.issueIds, req.user, ability);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Get('drafts/:entryId')
+  draftSources(@Param('entryId', ParseUUIDPipe) entryId: string) {
+    return this.drafts.get(entryId);
   }
 }

@@ -123,6 +123,7 @@ CREATE TABLE "ai_drafts" (
     "id" UUID NOT NULL,
     "knowledge_entry_id" UUID NOT NULL,
     "source_issue_ids" UUID[],
+    "total_with_notes" INTEGER NOT NULL,
     "step_sources" JSONB NOT NULL,
     "model" VARCHAR(60) NOT NULL,
     "created_by_user_id" UUID NOT NULL,

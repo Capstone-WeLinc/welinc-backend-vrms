@@ -40,6 +40,7 @@ import { KnowledgeOffersService } from './knowledge-offers.service';
     KnowledgeReviewService,
     KnowledgeSearchService,
     KnowledgeEntryEvents,
+    KnowledgeEntryEditorService,
   ],
 })
 export class KnowledgeModule {}
