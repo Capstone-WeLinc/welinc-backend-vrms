@@ -40,6 +40,8 @@ import {
   UpdateSynonymGroupDto,
 } from './dto/lookups.dto';
 import { KnowledgeLookupsService } from './knowledge-lookups.service';
+import { SearchQueryDto } from './dto/search-query.dto';
+import { KnowledgeSearchService } from './knowledge-search.service';
 import { JwtUser } from './knowledge-actor';
 import { KnowledgeCategoriesService } from './knowledge-categories.service';
 import { KnowledgeEntriesService } from './knowledge-entries.service';
@@ -63,6 +65,7 @@ export class KnowledgeController {
     private readonly suggestions: KnowledgeSuggestionsService,
     private readonly versions: KnowledgeVersionsService,
     private readonly lookups: KnowledgeLookupsService,
+    private readonly searching: KnowledgeSearchService,
   ) {}
 
   // ── Categories ──────────────────────────────────────────────────────────
@@ -148,6 +151,17 @@ export class KnowledgeController {
     @Req() req: AuthRequest,
   ) {
     return this.lookups.deleteSynonyms(id, req.user);
+  }
+
+  // ── Search (spec 0044, AC-11, AC-13) ──────────────────────────────────────
+
+  @RequirePermission('knowledge.view')
+  @Get('search')
+  search(
+    @Query() query: SearchQueryDto,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.searching.search(query, ability);
   }
 
   // ── Entries ─────────────────────────────────────────────────────────────

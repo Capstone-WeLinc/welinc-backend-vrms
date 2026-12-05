@@ -10,6 +10,8 @@ import { KnowledgeVersionsService } from './knowledge-versions.service';
 
 import { KnowledgeLookupsService } from './knowledge-lookups.service';
 
+import { KnowledgeSearchService } from './knowledge-search.service';
+
 @Module({
   imports: [SharedModule],
   controllers: [KnowledgeController],
@@ -20,6 +22,7 @@ import { KnowledgeLookupsService } from './knowledge-lookups.service';
     KnowledgeSuggestionsService,
     KnowledgeVersionsService,
     KnowledgeLookupsService,
+    KnowledgeSearchService,
   ],
   exports: [KnowledgeEntriesService],
 })

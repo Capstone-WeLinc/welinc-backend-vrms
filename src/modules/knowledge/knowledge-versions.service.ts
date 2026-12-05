@@ -298,7 +298,7 @@ export class KnowledgeVersionsService {
     const before =
       entry.version === null
         ? null
-        : snapshotOf(live, await this.namesOf(tx, live));
+        : snapshotOf(live, await this.namesOf(this.prisma, live));
 
     const result = await publishContent(tx, this.notifications, {
       entryId: entry.id,

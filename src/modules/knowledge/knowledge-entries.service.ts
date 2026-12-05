@@ -1,6 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { subject } from '@casl/ability';
 import { KnowledgeEntryStatus, Prisma } from '@prisma/client';
+import { matchesModel, truckKey } from './knowledge-applies';
+import {
+  activeOnly,
+  compareRows,
+  loadRowFacts,
+  rowView,
+} from './knowledge-rows';
 import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { FindEntriesQueryDto } from './dto/find-entries-query.dto';
@@ -42,84 +49,101 @@ export class KnowledgeEntriesService {
     return this.settings.get('knowledge.min_samples');
   }
 
-  /** GET /vrms/knowledge/entries (spec 0007, AC-8 to AC-10, Value sourcing). */
+  /**
+   * GET /vrms/knowledge/entries (spec 0044, AC-6 to AC-8): the library. Everything is worked out
+   * over the whole library, which is a few hundred guides at most.
+   */
   async list(query: FindEntriesQueryDto, ability: AppAbility) {
     const editor = editsKnowledge(ability);
-    const status = editor ? (query.status ?? 'ACTIVE') : 'ACTIVE';
-    const statusWhere: Prisma.KnowledgeEntryWhereInput =
-      status === 'ALL' ? {} : { status: status };
+    const status = !editor
+      ? 'ACTIVE'
+      : query.view === 'drafts'
+        ? 'DRAFT'
+        : query.view === 'inactive'
+          ? 'INACTIVE'
+          : (query.status ?? 'ACTIVE');
 
     const q = query.q?.trim();
     const matchedIds = q ? await searchEntryIds(this.prisma, q) : null;
 
-    const where: Prisma.KnowledgeEntryWhereInput = {
-      ...statusWhere,
-      ...(query.categoryId ? { categoryId: query.categoryId } : {}),
-      ...(matchedIds ? { id: { in: matchedIds } } : {}),
-    };
-
-    const [entries, counts, libraryTotal] = await Promise.all([
-      this.prisma.knowledgeEntry.findMany({
-        where,
-        include: { category: { select: { id: true, name: true } } },
-      }),
-      // Per category under the status filter only, not q or the chosen category
-      this.prisma.knowledgeEntry.groupBy({
-        by: ['categoryId'],
-        where: statusWhere,
-        _count: { _all: true },
-      }),
-      // Tells an empty library apart from a search with no match (AC-11)
-      this.prisma.knowledgeEntry.count({
-        where: editor ? {} : { status: KnowledgeEntryStatus.ACTIVE },
-      }),
+    const [all, models] = await Promise.all([
+      loadRowFacts(
+        this.prisma,
+        this.settings,
+        editor ? {} : activeOnly,
+        editor,
+      ),
+      this.fleetModels(),
     ]);
-
-    const stats = await loadStats(
-      this.prisma,
-      entries.map((e) => e.id),
-      this.minSamples(),
+    const inView = all.filter(
+      (r) =>
+        (status === 'ALL' || r.entry.status === status) &&
+        (query.view !== 'needs-review' || r.review.length > 0),
     );
-    const rows = entries.map((e) => ({ entry: e, stats: stats.get(e.id)! }));
+    const ofModel = inView.filter(
+      (r) => !query.model || matchesModel(r.applies, query.model),
+    );
+    const rows = ofModel.filter(
+      (r) =>
+        (!query.categoryId || r.entry.category.id === query.categoryId) &&
+        (!matchedIds || matchedIds.includes(r.entry.id)),
+    );
+    rows.sort(compareRows(query.sort ?? 'used'));
 
-    const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
-      a.entry.name.localeCompare(b.entry.name, undefined, {
-        sensitivity: 'base',
-      });
-    const sort = query.sort ?? 'seen';
-    rows.sort((a, b) => {
-      if (sort === 'updated')
-        return b.entry.updatedAt.getTime() - a.entry.updatedAt.getTime();
-      if (sort === 'name') return byName(a, b);
-      return b.stats.seenCount - a.stats.seenCount || byName(a, b);
-    });
+    // The rail counts by system under the view and model filters, never q or the system
+    const categoryCounts: Record<string, number> = {};
+    for (const r of ofModel) {
+      const id = r.entry.category.id;
+      categoryCounts[id] = (categoryCounts[id] ?? 0) + 1;
+    }
 
     const page = query.page ?? 1;
-    const pageRows = rows.slice(
-      (page - 1) * ENTRIES_PAGE_SIZE,
-      page * ENTRIES_PAGE_SIZE,
-    );
-
     return {
-      data: pageRows.map(({ entry, stats: s }) => ({
-        id: entry.id,
-        name: entry.name,
-        category: entry.category,
-        status: entry.status,
-        symptoms: entry.symptoms,
-        estimatedHours: toNumber(entry.estimatedHours),
-        updatedAt: entry.updatedAt,
-        seenCount: s.seenCount,
-        lastSeenAt: s.lastSeenAt,
-        typicalHours: s.typicalHours,
-        ...(editor ? { typicalCost: s.typicalCost } : {}),
-      })),
+      data: rows
+        .slice((page - 1) * ENTRIES_PAGE_SIZE, page * ENTRIES_PAGE_SIZE)
+        .map((r) => ({
+          ...rowView(r, editor),
+          highlight: null,
+        })),
       total: rows.length,
-      libraryTotal,
-      categoryCounts: Object.fromEntries(
-        counts.map((c) => [c.categoryId, c._count._all]),
-      ),
+      // Tells an empty library apart from a search with no match (AC-11)
+      libraryTotal: all.length,
+      categoryCounts,
+      ...(editor
+        ? {
+            viewCounts: {
+              needsReview: all.filter((r) => r.review.length > 0).length,
+              drafts: all.filter((r) => r.entry.status === 'DRAFT').length,
+              inactive: all.filter((r) => r.entry.status === 'INACTIVE').length,
+            },
+          }
+        : {}),
+      truckModels: models.map((m) => ({
+        ...m,
+        count: inView.filter((r) => matchesModel(r.applies, m.key)).length,
+      })),
     };
+  }
+
+  /** Every make and model in the fleet, retired trucks left out (AC-6). */
+  private async fleetModels() {
+    const trucks = await this.prisma.vehicle.findMany({
+      where: { isActive: true, deletedAt: null },
+      select: { make: true, model: true },
+      orderBy: [{ make: 'asc' }, { model: 'asc' }],
+    });
+    const models = new Map(
+      trucks.map((t) => [
+        truckKey(t),
+        {
+          key: truckKey(t),
+          make: t.make?.trim() ?? '',
+          model: t.model.trim(),
+          label: [t.make?.trim(), t.model.trim()].filter(Boolean).join(' '),
+        },
+      ]),
+    );
+    return [...models.values()];
   }
 
   /**
