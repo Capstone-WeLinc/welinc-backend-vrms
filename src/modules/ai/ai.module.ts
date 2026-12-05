@@ -13,6 +13,8 @@ import { GeminiProvider } from './gemini.provider';
 import { AiCleanupJob } from './jobs/ai-cleanup.job';
 import { AiJobQueue } from './jobs/ai-job-queue';
 import { AiJobWorker } from './jobs/ai-job-worker';
+import { FlagsService } from './flags/flags.service';
+import { OutcomesService } from './outcomes/outcomes.service';
 import { HintsService } from './hints/hints.service';
 import { TidyService } from './tidy/tidy.service';
 import { AiTriggers } from './suggestions/ai-triggers';
@@ -43,6 +45,8 @@ import { OllamaProvider } from './ollama.provider';
     SuggestionPipeline,
     SuggestionsService,
     HintsService,
+    FlagsService,
+    OutcomesService,
     TidyService,
     EmbeddingService,
     EmbeddingCatchupJob,

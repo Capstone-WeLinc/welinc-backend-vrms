@@ -1,11 +1,14 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
@@ -14,6 +17,10 @@ import type { AppAbility } from '../../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
 import { ApiGenericErrors, ApiUserToken } from '../../../openapi/decorators';
+import { FlagDto, ReviewFlagsDto } from '../dto/flag.dto';
+import { FlagsService } from '../flags/flags.service';
+import { OutcomesQueryDto } from '../dto/outcomes-query.dto';
+import { OutcomesService } from '../outcomes/outcomes.service';
 import { HintsDto } from '../dto/hints.dto';
 import { SuggestDto } from '../dto/suggest.dto';
 import { HintsService } from '../hints/hints.service';
@@ -30,6 +37,8 @@ export class SuggestionsController {
   constructor(
     private readonly suggestions: SuggestionsService,
     private readonly hints: HintsService,
+    private readonly flags: FlagsService,
+    private readonly outcomes: OutcomesService,
   ) {}
 
   @RequirePermission('ai.use')
@@ -74,5 +83,47 @@ export class SuggestionsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.hints.hints(dto, req.user, ability);
+  }
+
+  /** One flag per person and suggestion; changing it replaces it (AC-27). */
+  @RequirePermission('ai.use')
+  @Put('suggestions/:id/flag')
+  flag(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: FlagDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.flags.flag(id, dto, req.user, ability);
+  }
+
+  @RequirePermission('ai.use')
+  @Delete('suggestions/:id/flag')
+  @HttpCode(204)
+  unflag(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.flags.unflag(id, req.user, ability);
+  }
+
+  /** Keep showing or Hide, from To review (AC-27). */
+  @RequirePermission('knowledge.edit')
+  @Post('suggestions/:id/review')
+  @HttpCode(200)
+  review(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReviewFlagsDto,
+    @Req() req: AuthRequest,
+  ) {
+    return this.flags.review(id, dto, req.user);
+  }
+
+  /** The AI tab's numbers (AC-26). The old /vrms/ai/stats stays until the web change ships. */
+  @RequirePermission('analytics.view')
+  @Get('outcomes')
+  outcomesView(@Query() query: OutcomesQueryDto) {
+    return this.outcomes.outcomes(query);
   }
 }
