@@ -10,6 +10,9 @@ import { DiagnosisService } from './diagnosis.service';
 import { EmbeddingCatchupJob } from './embedding-catchup.job';
 import { EmbeddingService } from './embedding.service';
 import { GeminiProvider } from './gemini.provider';
+import { AiCleanupJob } from './jobs/ai-cleanup.job';
+import { AiJobQueue } from './jobs/ai-job-queue';
+import { AiJobWorker } from './jobs/ai-job-worker';
 import { OllamaProvider } from './ollama.provider';
 
 // Spec 0013: AI diagnosis and issue embeddings, on the VRMS database only
@@ -27,10 +30,13 @@ import { OllamaProvider } from './ollama.provider';
     },
     AiPauseService,
     AiGateway,
+    AiJobQueue,
+    AiJobWorker,
+    AiCleanupJob,
     EmbeddingService,
     EmbeddingCatchupJob,
     DiagnosisService,
   ],
-  exports: [EmbeddingService, AiGateway],
+  exports: [EmbeddingService, AiGateway, AiJobQueue],
 })
 export class AiModule {}

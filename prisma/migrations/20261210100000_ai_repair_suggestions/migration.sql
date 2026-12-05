@@ -38,3 +38,148 @@ CREATE TABLE "ai_provider_state" (
 );
 
 INSERT INTO "ai_provider_state" ("id") VALUES (1);
+
+-- CreateEnum
+CREATE TYPE "FixNoteTidyState" AS ENUM ('NONE', 'WAITING', 'READY', 'USED', 'EDITED', 'ORIGINAL_KEPT', 'FAILED');
+CREATE TYPE "AiJobKind" AS ENUM ('SUGGEST', 'TIDY');
+CREATE TYPE "AiJobStatus" AS ENUM ('PENDING', 'RUNNING', 'DONE', 'FAILED');
+CREATE TYPE "AiSuggestionKind" AS ENUM ('KNOWN_FIX', 'AI_GUESS');
+CREATE TYPE "AiMatchBy" AS ENUM ('LINKED', 'MEANING');
+CREATE TYPE "AiPartStatus" AS ENUM ('READY', 'FAILED');
+
+-- AlterTable
+ALTER TABLE "repair_issues"
+    ADD COLUMN "ai_hidden_at" TIMESTAMPTZ(6),
+    ADD COLUMN "fix_note_tidy" TEXT,
+    ADD COLUMN "fix_note_tidy_state" "FixNoteTidyState" NOT NULL DEFAULT 'NONE',
+    ADD COLUMN "fix_note_tidy_hash" CHAR(64),
+    ADD COLUMN "fix_note_checked" TEXT,
+    ADD COLUMN "fix_note_checked_by_user_id" UUID,
+    ADD COLUMN "fix_note_checked_by_name" VARCHAR(100),
+    ADD COLUMN "fix_note_checked_at" TIMESTAMPTZ(6);
+
+-- CreateTable
+CREATE TABLE "ai_jobs" (
+    "id" UUID NOT NULL,
+    "kind" "AiJobKind" NOT NULL,
+    "repair_ticket_id" UUID NOT NULL,
+    "status" "AiJobStatus" NOT NULL DEFAULT 'PENDING',
+    "manual" BOOLEAN NOT NULL DEFAULT false,
+    "requested_by_user_id" UUID,
+    "attempts" INTEGER NOT NULL DEFAULT 0,
+    "run_after" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "locked_until" TIMESTAMPTZ(6),
+    "last_error" VARCHAR(300),
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_jobs_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_issue_suggestions" (
+    "id" UUID NOT NULL,
+    "repair_issue_id" UUID NOT NULL,
+    "repair_ticket_id" UUID NOT NULL,
+    "kind" "AiSuggestionKind" NOT NULL,
+    "knowledge_entry_id" UUID,
+    "base_entry_version" INTEGER,
+    "match_score" DOUBLE PRECISION,
+    "match_by" "AiMatchBy",
+    "notes" JSONB NOT NULL DEFAULT '[]',
+    "guess" JSONB,
+    "ai_status" "AiPartStatus" NOT NULL,
+    "input_hash" CHAR(64) NOT NULL,
+    "embed_model" VARCHAR(60) NOT NULL,
+    "model" VARCHAR(60),
+    "trigger" "AiTrigger" NOT NULL,
+    "requested_by_user_id" UUID,
+    "latency_ms" INTEGER,
+    "is_current" BOOLEAN NOT NULL DEFAULT true,
+    "shown_at" TIMESTAMPTZ(6),
+    "accepted_at" TIMESTAMPTZ(6),
+    "accepted_by_user_id" UUID,
+    "accepted_by_name" VARCHAR(100),
+    "hidden_at" TIMESTAMPTZ(6),
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_issue_suggestions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "knowledge_entry_embeddings" (
+    "entry_id" UUID NOT NULL,
+    "embedding" vector(768) NOT NULL,
+    "model" VARCHAR(60) NOT NULL,
+    "text_hash" CHAR(64) NOT NULL,
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(6) NOT NULL,
+
+    CONSTRAINT "knowledge_entry_embeddings_pkey" PRIMARY KEY ("entry_id")
+);
+
+-- CreateTable
+CREATE TABLE "ai_drafts" (
+    "id" UUID NOT NULL,
+    "knowledge_entry_id" UUID NOT NULL,
+    "source_issue_ids" UUID[],
+    "step_sources" JSONB NOT NULL,
+    "model" VARCHAR(60) NOT NULL,
+    "created_by_user_id" UUID NOT NULL,
+    "created_by_email" VARCHAR(255),
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "ai_drafts_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE INDEX "ai_jobs_status_run_after_idx" ON "ai_jobs"("status", "run_after");
+
+-- CreateIndex
+CREATE INDEX "ai_jobs_status_locked_until_idx" ON "ai_jobs"("status", "locked_until");
+
+-- CreateIndex
+CREATE INDEX "ai_issue_suggestions_repair_issue_id_created_at_idx" ON "ai_issue_suggestions"("repair_issue_id", "created_at" DESC);
+
+-- CreateIndex
+CREATE INDEX "ai_issue_suggestions_knowledge_entry_id_shown_at_idx" ON "ai_issue_suggestions"("knowledge_entry_id", "shown_at");
+
+-- CreateIndex
+CREATE INDEX "ai_issue_suggestions_repair_ticket_id_idx" ON "ai_issue_suggestions"("repair_ticket_id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ai_drafts_knowledge_entry_id_key" ON "ai_drafts"("knowledge_entry_id");
+
+-- AddForeignKey
+ALTER TABLE "ai_jobs" ADD CONSTRAINT "ai_jobs_repair_ticket_id_fkey" FOREIGN KEY ("repair_ticket_id") REFERENCES "repair_tickets"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_issue_suggestions" ADD CONSTRAINT "ai_issue_suggestions_repair_issue_id_fkey" FOREIGN KEY ("repair_issue_id") REFERENCES "repair_issues"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_issue_suggestions" ADD CONSTRAINT "ai_issue_suggestions_repair_ticket_id_fkey" FOREIGN KEY ("repair_ticket_id") REFERENCES "repair_tickets"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_issue_suggestions" ADD CONSTRAINT "ai_issue_suggestions_knowledge_entry_id_fkey" FOREIGN KEY ("knowledge_entry_id") REFERENCES "knowledge_entries"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "knowledge_entry_embeddings" ADD CONSTRAINT "knowledge_entry_embeddings_entry_id_fkey" FOREIGN KEY ("entry_id") REFERENCES "knowledge_entries"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "ai_drafts" ADD CONSTRAINT "ai_drafts_knowledge_entry_id_fkey" FOREIGN KEY ("knowledge_entry_id") REFERENCES "knowledge_entries"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- Raw SQL partial indexes (src/shared/partial-indexes.spec.ts)
+CREATE UNIQUE INDEX "ai_jobs_one_pending" ON "ai_jobs"("kind", "repair_ticket_id") WHERE "status" = 'PENDING';
+CREATE UNIQUE INDEX "ai_jobs_one_running" ON "ai_jobs"("kind", "repair_ticket_id") WHERE "status" = 'RUNNING';
+CREATE UNIQUE INDEX "ai_issue_suggestions_one_current" ON "ai_issue_suggestions"("repair_issue_id") WHERE "is_current";
+
+-- Closed issues from before this feature count as "Original kept", checked by System (AC-25)
+UPDATE "repair_issues" i
+SET "fix_note_checked" = i."resolution_note",
+    "fix_note_tidy_state" = 'ORIGINAL_KEPT',
+    "fix_note_checked_by_name" = 'System',
+    "fix_note_checked_at" = COALESCE(t."closed_at", now())
+FROM "repair_tickets" t
+WHERE t."id" = i."repair_ticket_id"
+  AND t."repair_status" = 'CLOSED'
+  AND i."resolution_note" IS NOT NULL;

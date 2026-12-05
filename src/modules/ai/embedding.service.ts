@@ -51,6 +51,19 @@ export function textHash(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
+/** What gets embedded for a guide: its name and symptoms (spec 0042, AC-35). */
+export function entryText(entry: { name: string; symptoms: string }): string {
+  return `${entry.name}\n${entry.symptoms}`.trim();
+}
+
+type EntryRow = {
+  id: string;
+  name: string;
+  symptoms: string;
+  model: string | null;
+  textHash: string | null;
+};
+
 /** pgvector's text form, bound as a parameter and cast `::vector`. */
 export function vectorLiteral(vector: number[]): string {
   return `[${vector.join(',')}]`;
@@ -138,9 +151,11 @@ export class EmbeddingService {
         `;
         if (!locked) return 0;
         const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+        const entries = (await this.staleEntries(tx)).slice(0, CATCHUP_LIMIT);
+        const guides = await this.embedEntries(entries, tx);
         const rows = await this.candidates(tx, since);
         const stale = selectStale(rows, this.model, CATCHUP_LIMIT);
-        return this.embedIssues(stale, tx);
+        return guides + (await this.embedIssues(stale, tx));
       },
       { timeout: 60_000, maxWait: 5_000 },
     );
@@ -164,6 +179,54 @@ export class EmbeddingService {
       WHERE (${since}::timestamptz IS NULL OR i.created_at >= ${since}::timestamptz)
       ORDER BY i.created_at ASC, i.id ASC
     `;
+  }
+
+  /**
+   * Active guides with no embedding, another model's, or changed text (spec 0042, AC-35). There are
+   * few guides, so every one is checked whatever its age.
+   */
+  async staleEntries(client: SqlClient = this.prisma): Promise<EntryRow[]> {
+    const rows = await client.$queryRaw<EntryRow[]>`
+      SELECT k.id, k.name, k.symptoms, e.model, e.text_hash AS "textHash"
+      FROM knowledge_entries k
+      LEFT JOIN knowledge_entry_embeddings e ON e.entry_id = k.id
+      WHERE k.status = 'ACTIVE'
+      ORDER BY k.created_at ASC, k.id ASC
+    `;
+    return rows.filter(
+      (row) =>
+        row.model !== this.model || row.textHash !== textHash(entryText(row)),
+    );
+  }
+
+  /** Embeds and stores guides, up to EMBED_BATCH_SIZE per provider call. Throws on failure. */
+  async embedEntries(
+    entries: { id: string; name: string; symptoms: string }[],
+    client: SqlClient = this.prisma,
+  ): Promise<number> {
+    for (let start = 0; start < entries.length; start += EMBED_BATCH_SIZE) {
+      const batch = entries.slice(start, start + EMBED_BATCH_SIZE);
+      const texts = batch.map(entryText);
+      const vectors = await this.ai.embed(
+        BACKGROUND_EMBED,
+        texts,
+        'RETRIEVAL_DOCUMENT',
+      );
+      const values = batch.map(
+        (entry, i) =>
+          Prisma.sql`(${entry.id}::uuid, ${vectorLiteral(vectors[i])}::vector, ${this.model}, ${textHash(texts[i])}, now(), now())`,
+      );
+      await client.$executeRaw`
+        INSERT INTO knowledge_entry_embeddings (entry_id, embedding, model, text_hash, created_at, updated_at)
+        VALUES ${Prisma.join(values)}
+        ON CONFLICT (entry_id) DO UPDATE
+          SET embedding = EXCLUDED.embedding,
+              model = EXCLUDED.model,
+              text_hash = EXCLUDED.text_hash,
+              updated_at = now()
+      `;
+    }
+    return entries.length;
   }
 
   /** A symptom as a search query vector. Throws AiProviderError on failure. */

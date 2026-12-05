@@ -28,6 +28,12 @@ async function main() {
       process.exitCode = 1;
       return;
     }
+    const guides = await embeddings.staleEntries();
+    log.log(`${guides.length} guide(s) need an embedding`);
+    if (guides.length) {
+      await embeddings.embedEntries(guides);
+      await sleep(PAUSE_MS);
+    }
     const stale = await embeddings.staleIssues();
     log.log(`${stale.length} issue(s) need an embedding`);
     let done = 0;

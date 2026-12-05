@@ -25,7 +25,7 @@ describe('EmbeddingCatchupJob (AC-15)', () => {
     const { job, catchUp } = setup();
     catchUp.mockResolvedValue(3);
     await job.run();
-    expect(log).toHaveBeenCalledWith('Catch up embedded 3 issue(s)');
+    expect(log).toHaveBeenCalledWith('Catch up embedded 3 text(s)');
   });
 
   it('stays quiet when nothing needed embedding', async () => {

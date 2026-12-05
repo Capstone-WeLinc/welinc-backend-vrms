@@ -60,6 +60,13 @@ export class AiGateway {
     return this.provider.embedModel;
   }
 
+  get longestCallMs() {
+    return Math.max(
+      this.provider.generateTimeoutMs,
+      this.provider.embedTimeoutMs,
+    );
+  }
+
   pausedUntil(): Promise<Date | null> {
     return this.pause.status();
   }

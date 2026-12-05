@@ -123,7 +123,7 @@ export const envSchema = z.object({
   ),
   OLLAMA_TIMEOUT_MS: z.preprocess(
     blank,
-    z.coerce.number().int().min(1000).max(150_000).default(60_000),
+    z.coerce.number().int().min(1000).default(60_000),
   ),
   GEMINI_API_KEY: optional(z.string().trim()),
   GEMINI_MODEL: z.preprocess(
