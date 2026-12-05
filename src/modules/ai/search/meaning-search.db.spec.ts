@@ -38,6 +38,8 @@ suite('meaning list for the guide search', () => {
   let service: MeaningSearchService;
   const tag = Math.random().toString(36).slice(2, 8).toUpperCase();
   const ids = { category: '', entry: '' };
+  const fx = { garage: '', vehicle: '', ticket: '', i1: '', i2: '', i3: '' };
+  const text3 = `unrelated coolant leak ${tag}`;
   const typed = `rear brake squeal ${tag}`;
 
   beforeAll(async () => {
@@ -82,9 +84,40 @@ suite('meaning list for the guide search', () => {
     await db.$executeRaw`
       INSERT INTO knowledge_entry_embeddings (entry_id, embedding, model, text_hash, updated_at)
       VALUES (${ids.entry}::uuid, ${vectorLiteral(fakeVector(typed))}::vector, 'fake-embed', repeat('a', 64), now())`;
+    const r = await db.$queryRawUnsafe<Record<string, string>[]>(
+      `WITH g AS (INSERT INTO garages (id, name, updated_at) VALUES (gen_random_uuid(), 'MS ${tag}', now()) RETURNING id),
+        v AS (INSERT INTO vehicles (id, plate_number, model, updated_at) VALUES (gen_random_uuid(), 'MS${tag}', 'T', now()) RETURNING id),
+        t AS (INSERT INTO repair_tickets (id, repair_number, vehicle_id, garage_id, odometer, updated_at)
+          SELECT gen_random_uuid(), 'MS-${tag}', v.id, g.id, 1, now() FROM v, g RETURNING id),
+        i AS (INSERT INTO repair_issues (id, repair_ticket_id, description, category_id, updated_at)
+          SELECT gen_random_uuid(), t.id, d, '${ids.category}'::uuid, now() FROM t, unnest(ARRAY['${typed}', '${typed}', '${text3}']) d RETURNING id, description)
+       SELECT g.id::text AS g, v.id::text AS v, t.id::text AS t,
+         (SELECT min(id::text) FROM i WHERE description = '${typed}') AS i1,
+         (SELECT max(id::text) FROM i WHERE description = '${typed}') AS i2,
+         (SELECT id::text FROM i WHERE description = '${text3}') AS i3 FROM g, v, t`,
+    );
+    Object.assign(fx, {
+      garage: r[0].g,
+      vehicle: r[0].v,
+      ticket: r[0].t,
+      i1: r[0].i1,
+      i2: r[0].i2,
+      i3: r[0].i3,
+    });
+    for (const [id, text] of [
+      [fx.i1, typed],
+      [fx.i2, typed],
+      [fx.i3, text3],
+    ])
+      await db.$executeRaw`
+        INSERT INTO issue_embeddings (issue_id, embedding, model, text_hash, updated_at)
+        VALUES (${id}::uuid, ${vectorLiteral(fakeVector(text))}::vector, 'fake-embed', repeat('b', 64), now())`;
   });
 
   afterAll(async () => {
+    await db.repairTicket.delete({ where: { id: fx.ticket } });
+    await db.vehicle.delete({ where: { id: fx.vehicle } });
+    await db.garage.delete({ where: { id: fx.garage } });
     await db.knowledgeEntry.delete({ where: { id: ids.entry } });
     await db.issueCategory.delete({ where: { id: ids.category } });
     await db.$disconnect();
@@ -106,5 +139,20 @@ suite('meaning list for the guide search', () => {
     expect(
       await service.guides({ text: 'a different text here', issueId: null }),
     ).not.toBeUndefined();
+  });
+
+  it('finds a ticket by the meaning of its issues, and pairs issues by meaning', async () => {
+    expect(await service.tickets(typed)).toContain(fx.ticket);
+    const out = await service.issuePairs([fx.i1, fx.i2, fx.i3]);
+    expect(out?.pairs).toEqual([
+      { a: [fx.i1, fx.i2].sort()[0], b: [fx.i1, fx.i2].sort()[1] },
+    ]);
+    expect([...(out?.embedded ?? [])].sort()).toEqual(
+      [fx.i1, fx.i2, fx.i3].sort(),
+    );
+    provider.configured = false;
+    expect(await service.tickets(typed)).toBeNull();
+    expect(await service.issuePairs([fx.i1])).toBeNull();
+    provider.configured = true;
   });
 });

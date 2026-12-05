@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Optional,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -138,6 +139,7 @@ import { saveNotFollowed } from '../knowledge/knowledge-feedback';
 import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
+import { MeaningSearchService } from '../ai/search/meaning-search.service';
 import { EmbeddingService } from '../ai/embedding.service';
 import { acceptSuggestion } from '../ai/suggestions/suggestion-accept';
 import {
@@ -186,6 +188,21 @@ function parseRange(from: string | undefined, to: string | undefined) {
  * One option per verifier, sorted by name. The name is a snapshot per ticket, so a
  * renamed user can appear under two names; the most recent verification's name wins.
  */
+/** Spec 0042, AC-18: whether the typed text is in the ticket's number, plate or driver. */
+function wordHit(
+  t: {
+    repairNumber: string;
+    vehicle: { plateNumber: string };
+    driver: { name: string } | null;
+  },
+  search: string,
+) {
+  const q = search.toLowerCase();
+  return [t.repairNumber, t.vehicle.plateNumber, t.driver?.name ?? ''].some(
+    (v) => v.toLowerCase().includes(q),
+  );
+}
+
 function verifierOptions(
   groups: {
     verifiedByUserId: string | null;
@@ -393,6 +410,7 @@ export class RepairsService {
     private readonly embeddings: EmbeddingService,
     private readonly fleet: VmmsFleetClient,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly meaning?: MeaningSearchService,
   ) {}
 
   /**
@@ -994,11 +1012,17 @@ export class RepairsService {
       repairStatus: status ?? { in: FINISHED_STATUSES },
     };
 
+    // Spec 0042, AC-18: tickets whose issues are close in meaning join the word matches; null
+    // when AI is unusable, so the search stays words only
+    const byMeaning = search
+      ? await this.meaning?.tickets(search).catch(() => null)
+      : null;
     if (search) {
       where.OR = [
         { repairNumber: { contains: search, mode: 'insensitive' } },
         { vehicle: { plateNumber: { contains: search, mode: 'insensitive' } } },
         { driver: { name: { contains: search, mode: 'insensitive' } } },
+        ...(byMeaning?.length ? [{ id: { in: byMeaning } }] : []),
       ];
     }
 
@@ -1007,9 +1031,44 @@ export class RepairsService {
     if (from || to)
       where.closedAt = { ...(from && { gte: from }), ...(to && { lt: to }) };
 
-    const [tickets, groups, verifierGroups] = await Promise.all([
-      this.prisma.repairTicket.findMany({
+    // With a search, an exact repair number or plate ranks first, then the date order; the page
+    // is cut from that order and its rows are read after
+    let pageIds: string[] | null = null;
+    const exact = new Set<string>();
+    if (search) {
+      const needle = search.trim().toLowerCase();
+      const found = await this.prisma.repairTicket.findMany({
         where,
+        select: {
+          id: true,
+          repairNumber: true,
+          vehicle: { select: { plateNumber: true } },
+        },
+        orderBy: [
+          { closedAt: { sort: 'desc', nulls: 'last' } },
+          { id: 'desc' },
+        ],
+      });
+      for (const f of found)
+        if (
+          f.repairNumber.toLowerCase() === needle ||
+          f.vehicle.plateNumber.toLowerCase() === needle
+        )
+          exact.add(f.id);
+      const ordered = [
+        ...found.filter((f) => exact.has(f.id)),
+        ...found.filter((f) => !exact.has(f.id)),
+      ].map((f) => f.id);
+      pageIds =
+        page !== undefined && limit !== undefined
+          ? ordered.slice((page - 1) * limit, page * limit)
+          : ordered;
+    }
+    const meaningSet = new Set(byMeaning ?? []);
+
+    const [rawTickets, groups, verifierGroups] = await Promise.all([
+      this.prisma.repairTicket.findMany({
+        where: pageIds ? { AND: [where, { id: { in: pageIds } }] } : where,
         select: {
           id: true,
           repairNumber: true,
@@ -1040,7 +1099,8 @@ export class RepairsService {
           { closedAt: { sort: 'desc', nulls: 'last' } },
           { id: 'desc' },
         ],
-        ...(page !== undefined &&
+        ...(!pageIds &&
+          page !== undefined &&
           limit !== undefined && { skip: (page - 1) * limit, take: limit }),
       }),
       this.prisma.repairTicket.groupBy({
@@ -1061,6 +1121,12 @@ export class RepairsService {
         _max: { verifiedAt: true },
       }),
     ]);
+
+    if (pageIds) {
+      const place = new Map(pageIds.map((id, i) => [id, i]));
+      rawTickets.sort((a, b) => place.get(a.id)! - place.get(b.id)!);
+    }
+    const tickets = rawTickets;
 
     // Spec 0033, AC-5: who closed a verifierless row by override, in one read for the page
     const closers = await this.overrideClosers(
@@ -1104,6 +1170,11 @@ export class RepairsService {
         // Spec 0033, AC-5: an override closed it, and the Admin's name (null otherwise)
         closedByOverride: closers.has(t.id),
         closedByOverrideName: closers.get(t.id) ?? null,
+        // Spec 0042, AC-18: a ticket found only by meaning says so
+        ...(search && {
+          matchedBy:
+            meaningSet.has(t.id) && !wordHit(t, search) ? 'MEANING' : 'WORDS',
+        }),
       };
       return {
         ...row,
@@ -1123,6 +1194,7 @@ export class RepairsService {
         spend: hideCosts ? null : Number(closedGroup?._sum.totalCost ?? 0),
       },
       verifiers: verifierOptions(verifierGroups),
+      ...(search && { meaning: byMeaning !== null && byMeaning !== undefined }),
     };
   }
 

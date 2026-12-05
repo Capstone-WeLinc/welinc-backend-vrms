@@ -60,6 +60,12 @@ import { OllamaProvider } from './ollama.provider';
     EmbeddingCatchupJob,
     DiagnosisService,
   ],
-  exports: [EmbeddingService, AiGateway, AiJobQueue, AiTriggers],
+  exports: [
+    EmbeddingService,
+    AiGateway,
+    AiJobQueue,
+    AiTriggers,
+    MeaningSearchService,
+  ],
 })
 export class AiModule {}
