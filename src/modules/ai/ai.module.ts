@@ -13,12 +13,16 @@ import { GeminiProvider } from './gemini.provider';
 import { AiCleanupJob } from './jobs/ai-cleanup.job';
 import { AiJobQueue } from './jobs/ai-job-queue';
 import { AiJobWorker } from './jobs/ai-job-worker';
+import { AiTriggers } from './suggestions/ai-triggers';
+import { SuggestionPipeline } from './suggestions/suggestion-pipeline';
+import { SuggestionsController } from './suggestions/suggestions.controller';
+import { SuggestionsService } from './suggestions/suggestions.service';
 import { OllamaProvider } from './ollama.provider';
 
 // Spec 0013: AI diagnosis and issue embeddings, on the VRMS database only
 @Module({
   imports: [SharedModule],
-  controllers: [AiController],
+  controllers: [AiController, SuggestionsController],
   providers: [
     {
       provide: AI_PROVIDER,
@@ -33,10 +37,13 @@ import { OllamaProvider } from './ollama.provider';
     AiJobQueue,
     AiJobWorker,
     AiCleanupJob,
+    AiTriggers,
+    SuggestionPipeline,
+    SuggestionsService,
     EmbeddingService,
     EmbeddingCatchupJob,
     DiagnosisService,
   ],
-  exports: [EmbeddingService, AiGateway, AiJobQueue],
+  exports: [EmbeddingService, AiGateway, AiJobQueue, AiTriggers],
 })
 export class AiModule {}

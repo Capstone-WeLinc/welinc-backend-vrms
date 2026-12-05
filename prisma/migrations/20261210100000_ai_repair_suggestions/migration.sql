@@ -173,6 +173,36 @@ CREATE UNIQUE INDEX "ai_jobs_one_pending" ON "ai_jobs"("kind", "repair_ticket_id
 CREATE UNIQUE INDEX "ai_jobs_one_running" ON "ai_jobs"("kind", "repair_ticket_id") WHERE "status" = 'RUNNING';
 CREATE UNIQUE INDEX "ai_issue_suggestions_one_current" ON "ai_issue_suggestions"("repair_issue_id") WHERE "is_current";
 
+-- CreateEnum
+CREATE TYPE "AiFlagStatus" AS ENUM ('OPEN', 'KEPT', 'HIDDEN');
+
+-- CreateTable
+CREATE TABLE "ai_flags" (
+    "id" UUID NOT NULL,
+    "suggestion_id" UUID NOT NULL,
+    "user_id" UUID NOT NULL,
+    "user_name" VARCHAR(100) NOT NULL,
+    "reason" "FixFeedbackReason" NOT NULL,
+    "note" VARCHAR(300),
+    "status" "AiFlagStatus" NOT NULL DEFAULT 'OPEN',
+    "resolved_by_user_id" UUID,
+    "resolved_by_name" VARCHAR(100),
+    "resolved_at" TIMESTAMPTZ(6),
+    "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMPTZ(6) NOT NULL,
+
+    CONSTRAINT "ai_flags_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE INDEX "ai_flags_status_created_at_idx" ON "ai_flags"("status", "created_at");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ai_flags_suggestion_id_user_id_key" ON "ai_flags"("suggestion_id", "user_id");
+
+-- AddForeignKey
+ALTER TABLE "ai_flags" ADD CONSTRAINT "ai_flags_suggestion_id_fkey" FOREIGN KEY ("suggestion_id") REFERENCES "ai_issue_suggestions"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
 -- Closed issues from before this feature count as "Original kept", checked by System (AC-25)
 UPDATE "repair_issues" i
 SET "fix_note_checked" = i."resolution_note",

@@ -1691,6 +1691,7 @@ model AiIssueSuggestion {
   repairIssue    RepairIssue     @relation(fields: [repairIssueId], references: [id], onDelete: Cascade)
   repairTicket   RepairTicket    @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
   knowledgeEntry KnowledgeEntry? @relation(fields: [knowledgeEntryId], references: [id], onDelete: SetNull)
+  flags          AiFlag[]
 
   @@index([repairIssueId, createdAt(sort: Desc)])
   @@index([knowledgeEntryId, shownAt])
@@ -1725,4 +1726,32 @@ model AiDraft {
   entry KnowledgeEntry @relation(fields: [knowledgeEntryId], references: [id], onDelete: Cascade)
 
   @@map("ai_drafts")
+}
+
+enum AiFlagStatus {
+  OPEN
+  KEPT
+  HIDDEN
+}
+
+// One flag per person per suggestion; the reason list and note rule are spec 0044's.
+model AiFlag {
+  id               String            @id @default(uuid()) @db.Uuid
+  suggestionId     String            @map("suggestion_id") @db.Uuid
+  userId           String            @map("user_id") @db.Uuid
+  userName         String            @map("user_name") @db.VarChar(100)
+  reason           FixFeedbackReason
+  note             String?           @db.VarChar(300)
+  status           AiFlagStatus      @default(OPEN)
+  resolvedByUserId String?           @map("resolved_by_user_id") @db.Uuid
+  resolvedByName   String?           @map("resolved_by_name") @db.VarChar(100)
+  resolvedAt       DateTime?         @map("resolved_at") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suggestion AiIssueSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+
+  @@unique([suggestionId, userId])
+  @@index([status, createdAt])
+  @@map("ai_flags")
 }

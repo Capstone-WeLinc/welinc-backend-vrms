@@ -28,6 +28,12 @@ export const ERASURE_COPY_COLUMNS: readonly {
     idColumn: 'accepted_by_user_id',
     nameColumn: 'accepted_by_name',
   },
+  { table: 'ai_flags', idColumn: 'user_id', nameColumn: 'user_name' },
+  {
+    table: 'ai_flags',
+    idColumn: 'resolved_by_user_id',
+    nameColumn: 'resolved_by_name',
+  },
   {
     table: 'ai_drafts',
     idColumn: 'created_by_user_id',

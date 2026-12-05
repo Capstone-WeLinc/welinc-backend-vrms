@@ -35,7 +35,7 @@ export class AiBusyException extends ConflictException {
     super({
       statusCode: 409,
       code: 'AI_BUSY',
-      message: 'A diagnosis is already running on this ticket.',
+      message: 'AI is already working on this ticket.',
     });
   }
 }
@@ -78,5 +78,15 @@ export class AiDailyLimitException extends HttpException {
       },
       HttpStatus.TOO_MANY_REQUESTS,
     );
+  }
+}
+
+export class AiTicketClosedException extends ConflictException {
+  constructor() {
+    super({
+      statusCode: 409,
+      code: 'TICKET_CLOSED',
+      message: 'This ticket is closed, so there is nothing new to suggest.',
+    });
   }
 }
