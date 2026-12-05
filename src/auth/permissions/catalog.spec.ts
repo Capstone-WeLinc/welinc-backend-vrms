@@ -40,6 +40,7 @@ const KEYS = [
   'knowledge.view',
   'knowledge.suggest',
   'knowledge.edit',
+  'knowledge.publish',
   'team.manage',
   'settings.manage',
   'lookups.manage',
@@ -52,6 +53,7 @@ const MODULE_KEYS = {
   'knowledge.view': 'knowledge',
   'knowledge.suggest': 'knowledge',
   'knowledge.edit': 'knowledge',
+  'knowledge.publish': 'knowledge',
 };
 
 describe('permission catalog', () => {
@@ -106,6 +108,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'knowledge.view',
       'knowledge.suggest',
       'knowledge.edit',
+      'knowledge.publish',
       'lookups.manage',
     ]);
     expect([...defaultKeys(['MECHANIC'])]).toEqual([
@@ -119,7 +122,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'knowledge.view',
       'knowledge.suggest',
     ]);
-    expect(defaultKeys(['ADMIN']).size).toBe(35);
+    expect(defaultKeys(['ADMIN']).size).toBe(36);
     expect(defaultKeys(['ADMIN']).has('ticket.work')).toBe(false);
   });
 

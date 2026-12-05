@@ -6,6 +6,8 @@ import { CreateEntryDto } from './dto/create-entry.dto';
 import { KnowledgeEntriesService } from './knowledge-entries.service';
 import { KnowledgeEntryEditorService } from './knowledge-entry-editor.service';
 import { JwtUser } from './knowledge-actor';
+import { FakeSettings } from '../../settings/settings.fake';
+import { NotificationsService } from '../notifications/notifications.service';
 
 // Spec 0023, AC-14: an approved suggestion that copies steps onto a linked issue raises its
 // checklistVersion with the copy, after taking the issue's row lock. An issue that already has its
@@ -46,6 +48,8 @@ function setup(stepCounts: Record<string, number>) {
   const service = new KnowledgeEntryEditorService(
     {} as PrismaService,
     {} as KnowledgeEntriesService,
+    new FakeSettings(),
+    {} as NotificationsService,
   );
   // linkGroup is private: reached through a typed view of the service
   const editor = service as unknown as {

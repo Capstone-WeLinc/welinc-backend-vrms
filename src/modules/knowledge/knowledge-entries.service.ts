@@ -5,7 +5,9 @@ import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { FindEntriesQueryDto } from './dto/find-entries-query.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
-import { editsKnowledge } from './knowledge-actor';
+import { editsKnowledge, seesPartCosts } from './knowledge-actor';
+import { CONTENT_INCLUDE, contentFromEntry } from './knowledge-content';
+import { describeContent } from './knowledge-describe';
 import {
   EntryStats,
   loadRepeatVehicles,
@@ -165,21 +167,33 @@ export class KnowledgeEntriesService {
     const entry = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
       include: {
+        ...CONTENT_INCLUDE,
         category: { select: { id: true, name: true, isActive: true } },
-        steps: {
-          orderBy: { position: 'asc' },
-          select: { position: true, text: true },
+        draft: {
+          select: {
+            baseVersion: true,
+            updatedByName: true,
+            updatedByEmail: true,
+            updatedAt: true,
+          },
         },
-        parts: {
-          orderBy: { position: 'asc' },
-          select: { position: true, name: true },
+        versions: {
+          orderBy: { number: 'desc' },
+          take: 1,
+          select: { publishedAt: true },
         },
       },
     });
     // knowledge.view reads Active entries only; anything else is a 404, never a 403 (AC-13)
     if (!entry || !ability.can('read', subject('KnowledgeEntry', entry))) {
-      throw new NotFoundException("This entry isn't available.");
+      throw new NotFoundException("This guide isn't available.");
     }
+
+    const content = await describeContent(
+      this.prisma,
+      contentFromEntry(entry),
+      { costs: seesPartCosts(ability), retiredPins: editor },
+    );
 
     const [stats, repeatVehicles, recentTickets] = await Promise.all([
       loadStats(this.prisma, [id], this.minSamples()),
@@ -201,8 +215,16 @@ export class KnowledgeEntriesService {
       suggestedPriority: entry.suggestedPriority,
       estimatedHours: toNumber(entry.estimatedHours),
       safetyNotes: entry.safetyNotes,
-      steps: entry.steps,
-      parts: entry.parts,
+      steps: content.steps,
+      parts: content.parts,
+      // Spec 0044
+      component: content.component,
+      appliesTo: content.appliesTo,
+      version: entry.version,
+      publishedAt: entry.versions[0]?.publishedAt ?? null,
+      reviewBy: entry.reviewBy,
+      lastReviewedAt: entry.lastReviewedAt,
+      ...(editor ? { draft: entry.draft } : {}),
       stats: {
         ...statsFor(s, editor),
         estimatedHours: toNumber(entry.estimatedHours),

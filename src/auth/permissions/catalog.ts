@@ -71,6 +71,8 @@ export const PERMISSION_CATALOG = [
   { key: 'knowledge.view', module: 'knowledge' },
   { key: 'knowledge.suggest', module: 'knowledge' },
   { key: 'knowledge.edit', module: 'knowledge' },
+  // Spec 0044, AC-44: works only together with knowledge.edit
+  { key: 'knowledge.publish', module: 'knowledge' },
   // Suite spec 0013, AC-30, AC-31: the Users page as a team and work view (was users.manage)
   { key: 'team.manage' },
   { key: 'settings.manage' },

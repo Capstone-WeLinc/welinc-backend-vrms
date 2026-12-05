@@ -1,11 +1,15 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
+  ParseIntPipe,
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
 } from '@nestjs/common';
@@ -23,6 +27,19 @@ import {
   DismissGroupDto,
   ResolveSuggestionDto,
 } from './dto/suggestion.dto';
+import {
+  PublishEntryDto,
+  RestoreVersionDto,
+  SaveDraftDto,
+} from './dto/versions.dto';
+import { KnowledgeVersionsService } from './knowledge-versions.service';
+import {
+  CreateComponentDto,
+  SynonymGroupDto,
+  UpdateComponentDto,
+  UpdateSynonymGroupDto,
+} from './dto/lookups.dto';
+import { KnowledgeLookupsService } from './knowledge-lookups.service';
 import { JwtUser } from './knowledge-actor';
 import { KnowledgeCategoriesService } from './knowledge-categories.service';
 import { KnowledgeEntriesService } from './knowledge-entries.service';
@@ -44,6 +61,8 @@ export class KnowledgeController {
     private readonly entries: KnowledgeEntriesService,
     private readonly editor: KnowledgeEntryEditorService,
     private readonly suggestions: KnowledgeSuggestionsService,
+    private readonly versions: KnowledgeVersionsService,
+    private readonly lookups: KnowledgeLookupsService,
   ) {}
 
   // ── Categories ──────────────────────────────────────────────────────────
@@ -73,6 +92,62 @@ export class KnowledgeController {
     @Req() req: AuthRequest,
   ) {
     return this.categories.update(id, dto, req.user);
+  }
+
+  // ── Components and search words (spec 0044, AC-12, AC-42) ─────────────────
+
+  @RequirePermission('config.read')
+  @Get('components')
+  listComponents() {
+    return this.lookups.components();
+  }
+
+  @RequirePermission('lookups.manage')
+  @Post('components')
+  createComponent(@Body() dto: CreateComponentDto, @Req() req: AuthRequest) {
+    return this.lookups.createComponent(dto, req.user);
+  }
+
+  @RequirePermission('lookups.manage')
+  @Patch('components/:id')
+  updateComponent(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateComponentDto,
+    @Req() req: AuthRequest,
+  ) {
+    return this.lookups.updateComponent(id, dto, req.user);
+  }
+
+  @RequirePermission('config.read')
+  @Get('synonyms')
+  listSynonyms() {
+    return this.lookups.synonyms();
+  }
+
+  @RequirePermission('lookups.manage')
+  @Post('synonyms')
+  createSynonyms(@Body() dto: SynonymGroupDto, @Req() req: AuthRequest) {
+    return this.lookups.createSynonyms(dto, req.user);
+  }
+
+  @RequirePermission('lookups.manage')
+  @Patch('synonyms/:id')
+  updateSynonyms(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSynonymGroupDto,
+    @Req() req: AuthRequest,
+  ) {
+    return this.lookups.updateSynonyms(id, dto, req.user);
+  }
+
+  @RequirePermission('lookups.manage')
+  @Delete('synonyms/:id')
+  @HttpCode(204)
+  deleteSynonyms(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+  ) {
+    return this.lookups.deleteSynonyms(id, req.user);
   }
 
   // ── Entries ─────────────────────────────────────────────────────────────
@@ -123,7 +198,7 @@ export class KnowledgeController {
     return this.editor.update(id, dto, req.user, ability);
   }
 
-  @RequirePermission('knowledge.edit')
+  @RequirePermission('knowledge.publish')
   @Patch('entries/:id/status')
   setEntryStatus(
     @Param('id', ParseUUIDPipe) id: string,
@@ -138,6 +213,78 @@ export class KnowledgeController {
   @Get('entries/:id/changes')
   entryChanges(@Param('id', ParseUUIDPipe) id: string) {
     return this.editor.changes(id);
+  }
+
+  // ── Drafts and versions (spec 0044, AC-18, AC-25, AC-26) ──────────────────
+
+  @RequirePermission('knowledge.edit')
+  @Get('entries/:id/draft')
+  getDraft(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.versions.draft(id, ability);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Put('entries/:id/draft')
+  saveDraft(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SaveDraftDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.versions.saveDraft(id, dto, req.user, ability);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Delete('entries/:id/draft')
+  @HttpCode(204)
+  discardDraft(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.versions.discardDraft(id, req.user, ability);
+  }
+
+  @RequirePermission('knowledge.publish')
+  @Post('entries/:id/publish')
+  publishEntry(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PublishEntryDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.versions.publish(id, dto, req.user, ability);
+  }
+
+  @RequirePermission('knowledge.publish')
+  @Post('entries/:id/restore')
+  restoreEntry(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RestoreVersionDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.versions.restore(id, dto, req.user, ability);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Get('entries/:id/versions')
+  entryVersions(@Param('id', ParseUUIDPipe) id: string) {
+    return this.versions.versions(id);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Get('entries/:id/versions/:number')
+  entryVersion(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('number', ParseIntPipe) number: number,
+    @CurrentAbility() ability: AppAbility,
+    @Query('compare') compare?: string,
+  ) {
+    return this.versions.version(id, number, compare === 'current', ability);
   }
 
   // ── Suggestions (AC-32 to AC-36) ────────────────────────────────────────

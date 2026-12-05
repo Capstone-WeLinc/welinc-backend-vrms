@@ -208,11 +208,14 @@ export class NotificationsService {
         actorName: actor.name.slice(0, 100),
         targetType: entry.target,
         targetId:
-          entry.target === 'REPORT' || entry.target === 'REPORT_SUBSCRIPTIONS'
-            ? ((data.subscriptionId as string | undefined) ?? null)
-            : entry.target === 'REFERRAL'
-              ? (event.referralId ?? null)
-              : (event.ticketId ?? null),
+          entry.target === 'KNOWLEDGE_ENTRY'
+            ? ((data.entryId as string | undefined) ?? null)
+            : entry.target === 'REPORT' ||
+                entry.target === 'REPORT_SUBSCRIPTIONS'
+              ? ((data.subscriptionId as string | undefined) ?? null)
+              : entry.target === 'REFERRAL'
+                ? (event.referralId ?? null)
+                : (event.ticketId ?? null),
         repairTicketId: event.ticketId ?? null,
         inApp,
       });

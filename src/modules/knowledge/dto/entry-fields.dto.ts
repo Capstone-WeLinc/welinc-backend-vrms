@@ -1,9 +1,11 @@
-import { Transform } from 'class-transformer';
+import { plainToInstance, Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsEnum,
+  IsInt,
   IsISO8601,
   IsNumber,
   IsOptional,
@@ -14,6 +16,7 @@ import {
   MaxLength,
   Min,
   ValidateBy,
+  ValidateNested,
   ValidationOptions,
 } from 'class-validator';
 import { RepairPriority } from '@prisma/client';
@@ -51,6 +54,67 @@ export function IsQuarterStep(message: string, options?: ValidationOptions) {
     },
     options,
   );
+}
+
+export class PartLineDto {
+  @IsOptional()
+  @IsUUID()
+  id?: string;
+
+  @Transform(trim)
+  @IsString()
+  @Length(2, 100, { message: 'Each part must be 2 to 100 characters.' })
+  name: string;
+
+  @IsOptional()
+  @IsInt({ message: 'Quantity must be a whole number.' })
+  @Min(1, { message: 'Quantity must be 1 to 99.' })
+  @Max(99, { message: 'Quantity must be 1 to 99.' })
+  quantity?: number;
+
+  @IsOptional()
+  @Transform(blankToNull)
+  @IsString()
+  @MaxLength(60, { message: 'A part number can be up to 60 characters.' })
+  partNumber?: string | null;
+
+  @IsOptional()
+  @IsNumber(
+    { maxDecimalPlaces: 2 },
+    { message: 'Unit cost must be an amount.' },
+  )
+  @Min(0.01, { message: 'Unit cost must be at least 0.01.' })
+  @Max(999999.99, { message: 'Unit cost can be up to 999,999.99.' })
+  estimatedUnitCost?: number | null;
+}
+
+export class TruckModelDto {
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(100)
+  make?: string | null;
+
+  @Transform(trim)
+  @IsString()
+  @Length(1, 100)
+  model: string;
+}
+
+/** Drops empty rows and turns each row into a PartLineDto. */
+function partLines(value: unknown) {
+  if (!Array.isArray(value)) return value;
+  return (value as unknown[])
+    .map((v) => (typeof v === 'string' ? { name: v } : v))
+    .filter(
+      (v) =>
+        !(
+          v &&
+          typeof v === 'object' &&
+          !String((v as PartLineDto).name).trim()
+        ),
+    )
+    .map((v) => plainToInstance(PartLineDto, v));
 }
 
 export class EntryFieldsDto {
@@ -102,16 +166,32 @@ export class EntryFieldsDto {
   })
   steps: string[];
 
+  // Spec 0044, AC-22: part lines. A plain string (spec 0007's shape) is read as the name
   @IsOptional()
-  @Transform(cleanList)
+  @Transform(({ value }: { value: unknown }) => partLines(value))
   @IsArray()
   @ArrayMaxSize(20, { message: 'An entry can have up to 20 parts.' })
-  @IsString({ each: true })
-  @Length(2, 100, {
-    each: true,
-    message: 'Each part must be 2 to 100 characters.',
-  })
-  parts?: string[];
+  @ValidateNested({ each: true })
+  parts?: PartLineDto[];
+
+  // Spec 0044, AC-42 and AC-43. Left out keeps what the fix has
+  @IsOptional()
+  @IsUUID('all', { message: 'Choose a component.' })
+  componentId?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Pick up to 10 truck models.' })
+  @ValidateNested({ each: true })
+  @Type(() => TruckModelDto)
+  truckModels?: TruckModelDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10, { message: 'Pick up to 10 trucks.' })
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  vehicleIds?: string[];
 }
 
 export class UpdateEntryDto extends EntryFieldsDto {

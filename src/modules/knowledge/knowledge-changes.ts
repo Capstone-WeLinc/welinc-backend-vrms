@@ -13,7 +13,17 @@ export type ChangeAction =
   | 'ENTRY_STATUS'
   | 'CATEGORY_CREATED'
   | 'CATEGORY_UPDATED'
-  | 'CATEGORY_STATUS';
+  | 'CATEGORY_STATUS'
+  // Spec 0044: versions, review, components (categoryId set) and search words
+  | 'ENTRY_PUBLISHED'
+  | 'ENTRY_RESTORED'
+  | 'ENTRY_REVIEWED'
+  | 'COMPONENT_CREATED'
+  | 'COMPONENT_UPDATED'
+  | 'COMPONENT_STATUS'
+  | 'SYNONYMS_CREATED'
+  | 'SYNONYMS_UPDATED'
+  | 'SYNONYMS_DELETED';
 
 export type FieldChange = AuditChange;
 
@@ -28,6 +38,9 @@ export type EntrySnapshot = {
   safetyNotes: string | null;
   steps: string;
   parts: string | null;
+  // Spec 0044
+  component: string | null;
+  appliesTo: string | null;
 };
 
 /** One change per field whose value differs. */

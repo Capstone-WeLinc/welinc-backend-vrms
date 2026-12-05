@@ -39,9 +39,16 @@ function setup(status: KnowledgeEntryStatus) {
         category: { id: 'c1', name: 'Brakes', isActive: true },
         steps: [],
         parts: [],
+        truckModels: [],
+        trucks: [],
+        versions: [],
+        categoryId: 'c1',
+        componentId: null,
         estimatedHours: null,
       }),
     },
+    issueCategory: { findUnique: jest.fn().mockResolvedValue(null) },
+    vehicle: { findMany: jest.fn().mockResolvedValue([]) },
     repairTicket: { findMany: jest.fn().mockResolvedValue([]) },
   };
   return new KnowledgeEntriesService(
