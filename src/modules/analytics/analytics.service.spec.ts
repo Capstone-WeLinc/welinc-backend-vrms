@@ -121,6 +121,15 @@ describe('metric rules (AC-4)', () => {
     }
   });
 
+  it('counts recurring issues by known fix, and only those seen more than once', async () => {
+    const { service, sql } = serviceReturning([]);
+    await service.issueFrequency();
+
+    expect(sql(0)).toContain('LEFT JOIN knowledge_entries');
+    expect(sql(0)).toContain("'^\\[[^]]*\\]\\s*'");
+    expect(sql(0)).toContain('HAVING COUNT(*) > 1');
+  });
+
   it('buckets months in Manila time and casts counts and money in SQL', async () => {
     const { service, sql } = serviceReturning([], []);
     await service.costTrends(admin);

@@ -100,6 +100,15 @@ export class DeliveriesService {
       ...(query.status && { status: query.status }),
       ...(query.target && { target: query.target }),
       ...(query.kind && { kind: query.kind }),
+      // Unless asked for, email and push show only when they failed: they bury the messages to
+      // VMMS and BMS
+      ...(!query.target &&
+        !query.kind && {
+          NOT: {
+            target: { in: ['EMAIL', 'PUSH'] },
+            status: { not: 'FAILED' },
+          },
+        }),
     };
     const order: Prisma.DeliveryOrderByWithRelationInput[] = [
       { createdAt: 'desc' },

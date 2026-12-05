@@ -210,16 +210,28 @@ export class AnalyticsService {
     return this.list(rows, ability);
   }
 
+  /**
+   * The problems that came back most. The known fix names the problem; an issue without one counts
+   * by its own title, the text before the first colon, without the "[Brakes]" tag.
+   */
   async issueFrequency() {
     const rows = await this.prisma.$queryRaw<
       { description: string; occurrence_count: number }[]
     >`
-      SELECT ri.description, COUNT(*)::int AS occurrence_count
-      FROM repair_issues ri
-      JOIN repair_tickets t ON t.id = ri.repair_ticket_id
-      WHERE ${COUNTED}
-      GROUP BY ri.description
-      ORDER BY occurrence_count DESC, ri.description
+      SELECT p.name AS description, COUNT(*)::int AS occurrence_count
+      FROM (
+        SELECT COALESCE(
+          k.name,
+          btrim(split_part(regexp_replace(ri.description, '^\\[[^]]*\\]\\s*', ''), ':', 1))
+        ) AS name
+        FROM repair_issues ri
+        JOIN repair_tickets t ON t.id = ri.repair_ticket_id
+        LEFT JOIN knowledge_entries k ON k.id = ri.knowledge_entry_id
+        WHERE ${COUNTED}
+      ) p
+      GROUP BY p.name
+      HAVING COUNT(*) > 1
+      ORDER BY occurrence_count DESC, p.name
       LIMIT 10
     `;
     return { data: rows };
