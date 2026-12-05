@@ -14,7 +14,9 @@ import type { AppAbility } from '../../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
 import { ApiGenericErrors, ApiUserToken } from '../../../openapi/decorators';
+import { HintsDto } from '../dto/hints.dto';
 import { SuggestDto } from '../dto/suggest.dto';
+import { HintsService } from '../hints/hints.service';
 import { SuggestionsService } from './suggestions.service';
 
 type AuthRequest = { user: AuthUser };
@@ -25,7 +27,10 @@ type AuthRequest = { user: AuthUser };
 @ApiGenericErrors()
 @Controller('vrms/ai')
 export class SuggestionsController {
-  constructor(private readonly suggestions: SuggestionsService) {}
+  constructor(
+    private readonly suggestions: SuggestionsService,
+    private readonly hints: HintsService,
+  ) {}
 
   @RequirePermission('ai.use')
   @Get('tickets/:ticketId/suggestions')
@@ -57,5 +62,17 @@ export class SuggestionsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.suggestions.shown(id, ability);
+  }
+
+  /** Known fixes and warnings while an issue is typed (AC-15, AC-16); never fails on AI. */
+  @RequirePermission('ai.use')
+  @Post('hints')
+  @HttpCode(200)
+  hint(
+    @Body() dto: HintsDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.hints.hints(dto, req.user, ability);
   }
 }

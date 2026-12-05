@@ -76,6 +76,73 @@
         ]
       }
     },
+    "/vrms/ai/hints": {
+      "post": {
+        "operationId": "SuggestionsController_hint",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HintsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "summary": "Known fixes and warnings while an issue is typed (AC-15, AC-16); never fails on AI.",
+        "tags": [
+          "AI Suggestions"
+        ]
+      }
+    },
     "/vrms/ai/stats": {
       "get": {
         "operationId": "AiController_stats",
@@ -14232,6 +14299,43 @@
           "id",
           "repairNumber",
           "plate"
+        ]
+      },
+      "HintsDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 500
+          },
+          "vehicleId": {
+            "type": "string",
+            "description": "The truck, for the repeat repair warning on a form with no ticket yet.",
+            "format": "uuid"
+          },
+          "ticketId": {
+            "type": "string",
+            "description": "The existing ticket the issue is typed on (add or edit issue).",
+            "format": "uuid"
+          },
+          "issueId": {
+            "type": "string",
+            "description": "The issue being edited, left out of \"already open\".",
+            "format": "uuid"
+          },
+          "draftIssues": {
+            "description": "The other issues on an unsaved form, in order, for \"already listed\".",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        },
+        "required": [
+          "text"
         ]
       },
       "InboxCountsReply": {
