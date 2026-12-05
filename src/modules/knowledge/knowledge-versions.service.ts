@@ -1,3 +1,4 @@
+import { KnowledgeEntryEvents } from './knowledge-entry-events';
 import {
   BadRequestException,
   ConflictException,
@@ -67,6 +68,7 @@ export class KnowledgeVersionsService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
+    private readonly events?: KnowledgeEntryEvents,
   ) {}
 
   private async load(db: Tx, id: string) {
@@ -330,6 +332,7 @@ export class KnowledgeVersionsService {
         ...(before ? fieldChanges(before, snapshotOf(content, names)) : []),
       ]),
     });
+    await this.events?.changed(entry.id, tx);
     return { id: entry.id, ...result };
   }
 

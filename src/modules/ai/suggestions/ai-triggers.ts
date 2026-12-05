@@ -1,7 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { SettingsService } from '../../../settings/settings.service';
 import { PrismaService } from '../../../shared/prisma.service';
+import { KnowledgeEntryEvents } from '../../knowledge/knowledge-entry-events';
 import { OPEN_STATUSES } from '../../vrms/ticket-statuses';
 import { AiJobQueue } from '../jobs/ai-job-queue';
 
@@ -12,12 +13,17 @@ type Client = Pick<
 
 /** What the ticket and guide paths call when a suggestion may have gone out of date (AC-6). */
 @Injectable()
-export class AiTriggers {
+export class AiTriggers implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly queue: AiJobQueue,
+    private readonly events?: KnowledgeEntryEvents,
   ) {}
+
+  onModuleInit() {
+    this.events?.onChanged((id, tx) => this.entryChanged(id, tx));
+  }
 
   private get on(): boolean {
     return (

@@ -1,3 +1,4 @@
+import { KnowledgeEntryEvents } from './knowledge-entry-events';
 import {
   BadRequestException,
   ConflictException,
@@ -72,6 +73,7 @@ export class KnowledgeEntryEditorService {
     private readonly entries: KnowledgeEntriesService,
     private readonly settings: SettingsService,
     private readonly notifications: NotificationsService,
+    private readonly events?: KnowledgeEntryEvents,
   ) {}
 
   /** POST /vrms/knowledge/entries (AC-17 to AC-19). Publishing writes version 1. */
@@ -367,6 +369,7 @@ export class KnowledgeEntryEditorService {
           },
         ]),
       });
+      await this.events?.changed(id, tx);
     });
 
     return this.entries.findOne(id, ability);

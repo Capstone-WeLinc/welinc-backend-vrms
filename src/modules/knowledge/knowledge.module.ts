@@ -14,6 +14,7 @@ import { KnowledgeSearchService } from './knowledge-search.service';
 import { KnowledgeReviewRegistry } from './knowledge-review';
 import { KnowledgeReviewService } from './knowledge-review.service';
 import { KnowledgeFeedbackService } from './knowledge-feedback.service';
+import { KnowledgeEntryEvents } from './knowledge-entry-events';
 import { KnowledgeOffersService } from './knowledge-offers.service';
 
 @Module({
@@ -31,12 +32,14 @@ import { KnowledgeOffersService } from './knowledge-offers.service';
     KnowledgeFeedbackService,
     KnowledgeReviewRegistry,
     KnowledgeReviewService,
+    KnowledgeEntryEvents,
   ],
   exports: [
     KnowledgeEntriesService,
     KnowledgeReviewRegistry,
     KnowledgeReviewService,
     KnowledgeSearchService,
+    KnowledgeEntryEvents,
   ],
 })
 export class KnowledgeModule {}
