@@ -11,6 +11,8 @@ import { KnowledgeVersionsService } from './knowledge-versions.service';
 import { KnowledgeLookupsService } from './knowledge-lookups.service';
 
 import { KnowledgeSearchService } from './knowledge-search.service';
+import { KnowledgeReviewRegistry } from './knowledge-review';
+import { KnowledgeReviewService } from './knowledge-review.service';
 import { KnowledgeFeedbackService } from './knowledge-feedback.service';
 import { KnowledgeOffersService } from './knowledge-offers.service';
 
@@ -27,7 +29,13 @@ import { KnowledgeOffersService } from './knowledge-offers.service';
     KnowledgeSearchService,
     KnowledgeOffersService,
     KnowledgeFeedbackService,
+    KnowledgeReviewRegistry,
+    KnowledgeReviewService,
   ],
-  exports: [KnowledgeEntriesService],
+  exports: [
+    KnowledgeEntriesService,
+    KnowledgeReviewRegistry,
+    KnowledgeReviewService,
+  ],
 })
 export class KnowledgeModule {}

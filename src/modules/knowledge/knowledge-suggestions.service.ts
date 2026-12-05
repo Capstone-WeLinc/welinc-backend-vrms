@@ -153,7 +153,7 @@ export class KnowledgeSuggestionsService {
     return { dismissed: count };
   }
 
-  private async openSuggestions() {
+  async openSuggestions() {
     const rows = await this.prisma.knowledgeSuggestion.findMany({
       where: { status: SuggestionStatus.OPEN },
       orderBy: { createdAt: 'desc' },

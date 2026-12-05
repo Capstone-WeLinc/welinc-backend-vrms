@@ -43,6 +43,12 @@ import { KnowledgeLookupsService } from './knowledge-lookups.service';
 import { SearchQueryDto } from './dto/search-query.dto';
 import { ClearFeedbackDto, CreateFeedbackDto } from './dto/feedback.dto';
 import { KnowledgeFeedbackService } from './knowledge-feedback.service';
+import {
+  DecideChangeDto,
+  MarkReviewedDto,
+  ReviewQueryDto,
+} from './dto/review.dto';
+import { KnowledgeReviewService } from './knowledge-review.service';
 import { PeriodQueryDto } from './dto/period-query.dto';
 import { RecordOffersDto } from './dto/offers.dto';
 import { KnowledgeOffersService } from './knowledge-offers.service';
@@ -73,6 +79,7 @@ export class KnowledgeController {
     private readonly searching: KnowledgeSearchService,
     private readonly offers: KnowledgeOffersService,
     private readonly feedback: KnowledgeFeedbackService,
+    private readonly review: KnowledgeReviewService,
   ) {}
 
   // ── Categories ──────────────────────────────────────────────────────────
@@ -206,6 +213,39 @@ export class KnowledgeController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.feedback.clear(id, dto, req.user, ability);
+  }
+
+  // ── Review (spec 0044, AC-27 to AC-30) ────────────────────────────────────
+
+  @RequirePermission('knowledge.edit')
+  @Get('review')
+  listReview(@Query() query: ReviewQueryDto) {
+    return this.review.list(query.type, query.page ?? 1);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Get('review/count')
+  reviewCount() {
+    return this.review.count();
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Post('entries/:id/reviewed')
+  @HttpCode(200)
+  markReviewed(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MarkReviewedDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.review.markReviewed(id, dto, req.user, ability);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Post('ticket-changes/decide')
+  @HttpCode(200)
+  decideChange(@Body() dto: DecideChangeDto, @Req() req: AuthRequest) {
+    return this.review.decide(dto, req.user);
   }
 
   // ── Entries ─────────────────────────────────────────────────────────────

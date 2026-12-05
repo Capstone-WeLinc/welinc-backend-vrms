@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { KnowledgeReviewService } from '../knowledge/knowledge-review.service';
 import { SuggestionStatus } from '@prisma/client';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
@@ -13,7 +14,10 @@ import {
 
 /** `GET /vrms/nav/counts` (spec 0027, AC-5): only the counts of sub pages the caller can see. */
 export type NavCounts = Partial<
-  Record<Exclude<RepairView, 'done'> | 'suggestions', number>
+  Record<
+    Exclude<RepairView, 'done'> | 'suggestions' | 'knowledgeReview',
+    number
+  >
 >;
 
 /**
@@ -31,7 +35,10 @@ function countedViews(caller: ViewCaller): Exclude<RepairView, 'done'>[] {
 
 @Injectable()
 export class NavCountsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly review?: KnowledgeReviewService,
+  ) {}
 
   /**
    * Each ticket count is `count(where)` with the very where `GET /vrms/repairs?view=` uses
@@ -70,6 +77,10 @@ export class NavCountsService {
       counts[view] = results[index];
     });
     if (suggestions) counts.suggestions = results[views.length];
+    // Spec 0044 AC-30: the To review count; `suggestions` stays until web-vrms moves over
+    if (suggestions && this.review) {
+      counts.knowledgeReview = (await this.review.count()).count;
+    }
     return counts;
   }
 }

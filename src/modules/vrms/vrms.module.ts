@@ -8,6 +8,7 @@ import { TicketRowFactsService } from './ticket-row-facts.service';
 import { TicketViewsRetentionJob } from './ticket-views-retention.job';
 import { RepairsController } from './repairs.controller';
 import { NavCountsController } from './nav-counts.controller';
+import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { NavCountsService } from './nav-counts.service';
 import { TicketTimelineService } from './ticket-timeline.service';
 import { RepairsService } from './repairs.service';
@@ -40,7 +41,13 @@ import { ReferralDecisionsService } from './referral-decisions.service';
 @Module({
   // IntegrationsModule: the VMMS fleet client for ticket create's fresh read (spec 0029, AC-5)
   // AttachmentsModule: the job order PDF of an outside shop job (spec 0038)
-  imports: [SharedModule, AiModule, IntegrationsModule, AttachmentsModule],
+  imports: [
+    SharedModule,
+    AiModule,
+    IntegrationsModule,
+    AttachmentsModule,
+    KnowledgeModule,
+  ],
   controllers: [
     NavCountsController,
     RepairsController,
