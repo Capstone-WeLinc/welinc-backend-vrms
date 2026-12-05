@@ -34,6 +34,14 @@ export const issueInclude = {
       },
     },
     steps: { orderBy: { position: 'asc' } },
+    // Spec 0044 AC-49: the Repeat repair badge links the earlier ticket
+    repeatOf: {
+      select: {
+        id: true,
+        repairTicketId: true,
+        repairTicket: { select: { repairNumber: true, closedAt: true } },
+      },
+    },
   },
 } satisfies Prisma.RepairTicket$issuesArgs;
 
@@ -79,6 +87,15 @@ export function formatIssue(
       origin: s.origin,
       editedAt: s.editedAt,
     })),
+    repeatOf: issue.repeatOf
+      ? {
+          issueId: issue.repeatOf.id,
+          ticketId: issue.repeatOf.repairTicketId,
+          repairNumber: issue.repeatOf.repairTicket.repairNumber,
+          closedAt: issue.repeatOf.repairTicket.closedAt,
+          byMeaning: issue.repeatMatch != null,
+        }
+      : null,
     resolutionNote: issue.resolutionNote,
     hoursSpent: num(issue.hoursSpent),
     followedKnownFix: issue.followedKnownFix,

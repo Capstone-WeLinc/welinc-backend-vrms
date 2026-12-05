@@ -146,7 +146,11 @@ function setupLink(
       update: jest.fn().mockResolvedValue({}),
     },
     repairIssueStep: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
-    repairIssue: { update: jest.fn().mockResolvedValue({}) },
+    repairIssue: {
+      update: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
     // Spec 0034, AC-8: no waiting transfer request to close
     transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -159,6 +163,10 @@ function setupLink(
     // Spec 0029 (child 0005): no retirement waits
     retirementRequest: {
       findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+    repairIssue: {
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null),
     },
     repairTicket: {
@@ -422,6 +430,10 @@ describe('RepairsService.create with a common issue', () => {
       },
       lookupValue: {
         findFirst: jest.fn().mockResolvedValue({ name: 'Metro Freight Corp' }),
+      },
+      repairIssue: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(null),
       },
       repairTicket: {
         create: jest.fn().mockResolvedValue(fullTicket()),

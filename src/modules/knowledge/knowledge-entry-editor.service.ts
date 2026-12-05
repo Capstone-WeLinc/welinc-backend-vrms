@@ -16,6 +16,7 @@ import { UpdateEntryDto } from './dto/entry-fields.dto';
 import { UpdateEntryStatusDto } from './dto/update-entry-status.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { assertPublishes, JwtUser } from './knowledge-actor';
+import { matchRepeat } from './repeat-matcher';
 import { SettingsService } from '../../settings/settings.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import {
@@ -212,6 +213,15 @@ export class KnowledgeEntryEditorService {
             : {}),
         },
       });
+    }
+    // Spec 0044 AC-49: a link change re-checks the repeat link, closed tickets included
+    for (const issue of eligible) {
+      await matchRepeat(
+        tx,
+        issue.id,
+        this.settings.get('tickets.repeat_repair_days'),
+        'link',
+      );
     }
     // A person's audited action, so each linked ticket's lastActivityAt moves with it (spec 0010, AC-10)
     const now = new Date();

@@ -34,6 +34,7 @@ function setup(stepCounts: Record<string, number>) {
   const tx = {
     repairIssue: {
       findMany: jest.fn().mockResolvedValue(issues),
+      findUnique: jest.fn().mockResolvedValue(null),
       update: jest.fn().mockResolvedValue({}),
     },
     repairIssueStep: {

@@ -797,6 +797,7 @@ describe('TicketEditsService issues (AC-14 to AC-17)', () => {
     Object.assign(ctx.tx, {
       repairIssue: {
         create: jest.fn().mockResolvedValue({ id: 'i-new' }),
+        findUnique: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({}),
         delete: jest.fn().mockResolvedValue({}),
       },

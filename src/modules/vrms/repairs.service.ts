@@ -130,6 +130,7 @@ import {
   LinkIssueKnowledgeDto,
 } from './dto/link-issue-knowledge.dto';
 import { loadStats } from '../knowledge/knowledge-stats';
+import { matchRepeat, matchTicketRepeats } from '../knowledge/repeat-matcher';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
 import { EmbeddingService } from '../ai/embedding.service';
@@ -748,6 +749,12 @@ export class RepairsService {
       at: dueRowAt,
       skipBmsUpdate: true,
     });
+    // Spec 0044 AC-49: the word repeat link of each new issue
+    await matchTicketRepeats(
+      tx,
+      ticket.id,
+      this.settings.get('tickets.repeat_repair_days'),
+    );
     // Child 0003, AC-17: BMS gets one update with the ticket as created, Assigned or not
     await queueBmsRepairUpdate(tx, ticket.id, CHANGE_REASON.opened);
     // Spec 0031, AC-1: each mechanic named on create hears of it, in this transaction
@@ -1626,6 +1633,13 @@ export class RepairsService {
           ),
         },
       });
+      // Spec 0044 AC-49: a link change re-checks the repeat link
+      await matchRepeat(
+        tx,
+        issueId,
+        this.settings.get('tickets.repeat_repair_days'),
+        'link',
+      );
       // Spec 0030, AC-5: link, relink and unlink change the issue's hours
       await recomputeDueAt(tx, id, this.settings, {
         trigger: 'KNOWN_FIX',

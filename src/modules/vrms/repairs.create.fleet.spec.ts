@@ -106,6 +106,10 @@ function setup(truck: FakeFleet['truck']) {
       order.push('lock');
       return Promise.resolve([{ id: 'v1' }]);
     }),
+    repairIssue: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     repairTicket: {
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn(() => {
