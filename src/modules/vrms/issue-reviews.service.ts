@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { subject } from '@casl/ability';
-import { Prisma, RepairStatus } from '@prisma/client';
+import { Prisma, RepairStatus, IssueReviewMark } from '@prisma/client';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import {
@@ -93,6 +93,9 @@ export class IssueReviewsService {
               reviewedByUserId: user.sub,
               reviewedByName: whoName(user),
               reviewedAt: now,
+              // Spec 0044, AC-21: the first return stays, whatever later checks say
+              ...(dto.mark === IssueReviewMark.NOT_FIXED &&
+                !issue.firstReturnedAt && { firstReturnedAt: now }),
             }
           : NO_REVIEW,
       });

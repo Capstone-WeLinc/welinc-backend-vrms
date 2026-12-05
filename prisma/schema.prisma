@@ -165,6 +165,48 @@ enum SuggestionStatus {
   DISMISSED
 }
 
+// Spec 0044: offers, feedback and ticket change decisions. FixFeedbackReason is shared with spec 0042
+enum OfferSource {
+  WORD_SEARCH
+  AI
+}
+
+enum OfferSurface {
+  TICKET_PANEL
+  REPAIR_FORM
+  PHONE
+  AI_SUGGESTION
+  AI_TYPING
+}
+
+enum OfferOutcome {
+  PENDING
+  PICKED
+  SKIPPED
+  VOID
+}
+
+enum FeedbackKind {
+  NOT_FOLLOWED
+  FLAG
+}
+
+enum FixFeedbackReason {
+  WRONG_PROBLEM
+  STEPS_DIDNT_FIT
+  STEP_MISSING
+  WRONG_PARTS
+  TOO_VAGUE
+  OUT_OF_DATE
+  UNSAFE
+  OTHER
+}
+
+enum TicketChangeDecision {
+  ADDED_TO_DRAFT
+  IGNORED
+}
+
 // ==========================================
 // MODELS
 // "Who" fields hold a welinc-auth user id with no foreign key, plus a name copied at the time,
@@ -172,31 +214,32 @@ enum SuggestionStatus {
 // ==========================================
 
 model Vehicle {
-  id                 String              @id @default(uuid()) @db.Uuid
-  plateNumber        String              @unique @map("plate_number") @db.VarChar(20)
-  model              String              @db.VarChar(100)
-  capacity           Int                 @default(0) @map("capacity")
-  status             VehicleStatus       @default(AVAILABLE)
-  odometer           Int                 @default(0)
-  isActive           Boolean             @default(true) @map("is_active")
-  deletedAt          DateTime?           @map("deleted_at") @db.Timestamptz(6)
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  vehicleTypeId      String?             @map("vehicle_type_id") @db.Uuid // spec 0016: a value of the vehicle_type lookup list
-  vehicleType        LookupValue?        @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  id                 String                @id @default(uuid()) @db.Uuid
+  plateNumber        String                @unique @map("plate_number") @db.VarChar(20)
+  model              String                @db.VarChar(100)
+  capacity           Int                   @default(0) @map("capacity")
+  status             VehicleStatus         @default(AVAILABLE)
+  odometer           Int                   @default(0)
+  isActive           Boolean               @default(true) @map("is_active")
+  deletedAt          DateTime?             @map("deleted_at") @db.Timestamptz(6)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vehicleTypeId      String?               @map("vehicle_type_id") @db.Uuid // spec 0016: a value of the vehicle_type lookup list
+  vehicleType        LookupValue?          @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
   // Spec 0029 (child 0001): a copy of the VMMS truck. Null only until `fleet:link` runs.
-  vmmsVehicleId      String?             @unique @map("vmms_vehicle_id") @db.Uuid
-  make               String?             @db.VarChar(100)
-  truckSizeCategory  String?             @map("truck_size_category") @db.VarChar(50)
-  garageId           String?             @map("garage_id") @db.Uuid
-  syncedAt           DateTime?           @map("synced_at") @db.Timestamptz(6)
-  garage             Garage?             @relation(fields: [garageId], references: [id], onDelete: SetNull)
+  vmmsVehicleId      String?               @unique @map("vmms_vehicle_id") @db.Uuid
+  make               String?               @db.VarChar(100)
+  truckSizeCategory  String?               @map("truck_size_category") @db.VarChar(50)
+  garageId           String?               @map("garage_id") @db.Uuid
+  syncedAt           DateTime?             @map("synced_at") @db.Timestamptz(6)
+  garage             Garage?               @relation(fields: [garageId], references: [id], onDelete: SetNull)
   repairTickets      RepairTicket[]
   changes            VehicleChange[]
   referrals          Referral[]
   retirementRequests RetirementRequest[]
   repeatAlerts       RepeatAlert[]
   registerRequests   RegisterRequest[]
+  knowledgePins      KnowledgeEntryTruck[]
 
   @@index([deletedAt])
   @@index([garageId])
@@ -455,6 +498,12 @@ model RepairIssue {
   reviewedByUserId      String?          @map("reviewed_by_user_id") @db.Uuid
   reviewedByName        String?          @map("reviewed_by_name") @db.VarChar(100)
   reviewedAt            DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+  // Spec 0044: the fix version the steps were copied from, the verifier's first return, and the
+  // earlier issue this one repeats (repeatMatch null = linked by words)
+  knowledgeVersion      Int?             @map("knowledge_version")
+  firstReturnedAt       DateTime?        @map("first_returned_at") @db.Timestamptz(6)
+  repeatOfIssueId       String?          @map("repeat_of_issue_id") @db.Uuid
+  repeatMatch           Float?           @map("repeat_match")
   createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -465,9 +514,14 @@ model RepairIssue {
   suggestions    KnowledgeSuggestion[]
   embedding      IssueEmbedding?
   attachments    Attachment[]
+  repeatOf       RepairIssue?          @relation("RepeatRepair", fields: [repeatOfIssueId], references: [id], onDelete: SetNull)
+  repeatedBy     RepairIssue[]         @relation("RepeatRepair")
+  offers         KnowledgeOffer[]
+  feedback       KnowledgeFeedback[]
 
   @@index([knowledgeEntryId])
   @@index([knowledgeEntryId, suggestionDismissedAt])
+  @@index([repeatOfIssueId])
   @@map("repair_issues")
 }
 
@@ -495,6 +549,8 @@ model RepairIssueStep {
   // Spec 0023: copied from a known fix, or added on this ticket; editedAt marks a reworded copy
   origin         StepOrigin @default(KNOWN_FIX)
   editedAt       DateTime?  @map("edited_at") @db.Timestamptz(6)
+  // Spec 0044: the step's text before its first edit, never changed after
+  originalText   String?    @map("original_text") @db.VarChar(500)
 
   repairIssue RepairIssue @relation(fields: [repairIssueId], references: [id], onDelete: Cascade)
 
@@ -503,16 +559,19 @@ model RepairIssueStep {
 }
 
 model RepairPart {
-  id             String   @id @default(uuid()) @db.Uuid
-  repairTicketId String   @map("repair_ticket_id") @db.Uuid
-  description    String   @db.VarChar(255)
-  unitCost       Decimal  @map("unit_cost") @db.Decimal(10, 2)
-  quantity       Int      @default(1)
-  subtotal       Decimal  @db.Decimal(10, 2) // unitCost * quantity, stored for reporting
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                   String   @id @default(uuid()) @db.Uuid
+  repairTicketId       String   @map("repair_ticket_id") @db.Uuid
+  description          String   @db.VarChar(255)
+  unitCost             Decimal  @map("unit_cost") @db.Decimal(10, 2)
+  quantity             Int      @default(1)
+  subtotal             Decimal  @db.Decimal(10, 2) // unitCost * quantity, stored for reporting
+  knowledgeEntryPartId String?  @map("knowledge_entry_part_id") @db.Uuid // spec 0044: the fix part line it came from
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  repairTicket RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  repairTicket       RepairTicket        @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  knowledgeEntryPart KnowledgeEntryPart? @relation(fields: [knowledgeEntryPartId], references: [id], onDelete: SetNull)
 
+  @@index([knowledgeEntryPartId])
   @@map("repair_parts")
 }
 
@@ -644,36 +703,53 @@ model IssueCategory {
   issues       RepairIssue[]
   changes      KnowledgeEntryChange[]
   repeatAlerts RepeatAlert[]
+  components   KnowledgeComponent[]
 
   @@map("issue_categories")
 }
 
 model KnowledgeEntry {
-  id                  String               @id @default(uuid()) @db.Uuid
-  name                String               @db.VarChar(100)
-  nameKey             String               @unique @map("name_key") @db.VarChar(100) // trim + lowercase
-  categoryId          String               @map("category_id") @db.Uuid
-  status              KnowledgeEntryStatus @default(DRAFT)
-  symptoms            String               @db.Text
-  descriptionTemplate String?              @map("description_template") @db.Text
-  suggestedPriority   RepairPriority       @map("suggested_priority")
-  estimatedHours      Decimal?             @map("estimated_hours") @db.Decimal(5, 2)
-  safetyNotes         String?              @map("safety_notes") @db.Text
-  createdByEmail      String               @map("created_by_email") @db.VarChar(255)
-  updatedByEmail      String               @map("updated_by_email") @db.VarChar(255)
-  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                  String                   @id @default(uuid()) @db.Uuid
+  name                String                   @db.VarChar(100)
+  nameKey             String                   @unique @map("name_key") @db.VarChar(100) // trim + lowercase
+  categoryId          String                   @map("category_id") @db.Uuid
+  status              KnowledgeEntryStatus     @default(DRAFT)
+  symptoms            String                   @db.Text
+  descriptionTemplate String?                  @map("description_template") @db.Text
+  suggestedPriority   RepairPriority           @map("suggested_priority")
+  estimatedHours      Decimal?                 @map("estimated_hours") @db.Decimal(5, 2)
+  safetyNotes         String?                  @map("safety_notes") @db.Text
+  createdByEmail      String                   @map("created_by_email") @db.VarChar(255)
+  updatedByEmail      String                   @map("updated_by_email") @db.VarChar(255)
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  // Spec 0044: components, versions, the review date and the stored search words
+  componentId         String?                  @map("component_id") @db.Uuid // must belong to categoryId
+  version             Int? // null until first publish
+  reviewBy            DateTime?                @map("review_by") @db.Timestamptz(6)
+  lastReviewedAt      DateTime?                @map("last_reviewed_at") @db.Timestamptz(6) // Mark reviewed, starts the review window
+  // Written only through the SQL function knowledge_search_vector (the migration)
+  searchVector        Unsupported("tsvector")? @map("search_vector")
 
-  category    IssueCategory          @relation(fields: [categoryId], references: [id])
+  category    IssueCategory                   @relation(fields: [categoryId], references: [id])
   steps       KnowledgeEntryStep[]
   parts       KnowledgeEntryPart[]
   issues      RepairIssue[]
   suggestions KnowledgeSuggestion[]
   changes     KnowledgeEntryChange[]
+  component   KnowledgeComponent?             @relation(fields: [componentId], references: [id])
+  truckModels KnowledgeEntryTruckModel[]
+  trucks      KnowledgeEntryTruck[]
+  versions    KnowledgeEntryVersion[]
+  draft       KnowledgeEntryDraft?
+  offers      KnowledgeOffer[]
+  feedback    KnowledgeFeedback[]
+  decisions   KnowledgeTicketChangeDecision[]
 
   @@index([status, categoryId])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
   @@index([symptoms(ops: raw("gin_trgm_ops"))], type: Gin)
+  @@index([searchVector], type: Gin)
   @@map("knowledge_entries")
 }
 
@@ -692,12 +768,17 @@ model KnowledgeEntryStep {
 
 // 0..20 per entry, saved as a full replace with positions 1..n.
 model KnowledgeEntryPart {
-  id       String @id @default(uuid()) @db.Uuid
-  entryId  String @map("entry_id") @db.Uuid
-  position Int
-  name     String @db.VarChar(100)
+  id                String   @id @default(uuid()) @db.Uuid
+  entryId           String   @map("entry_id") @db.Uuid
+  position          Int
+  name              String   @db.VarChar(100)
+  // Spec 0044: the id stays for the line's whole life (publish upserts by id)
+  quantity          Int      @default(1)
+  partNumber        String?  @map("part_number") @db.VarChar(60)
+  estimatedUnitCost Decimal? @map("estimated_unit_cost") @db.Decimal(10, 2)
 
-  entry KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  entry       KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  repairParts RepairPart[]
 
   @@unique([entryId, position])
   @@map("knowledge_entry_parts")
@@ -742,6 +823,164 @@ model KnowledgeEntryChange {
   @@index([entryId, createdAt])
   @@index([categoryId, createdAt])
   @@map("knowledge_entry_changes")
+}
+
+// Spec 0044: a part of a system ("Air dryer" under Brakes), kept in Settings, Lookups
+model KnowledgeComponent {
+  id         String   @id @default(uuid()) @db.Uuid
+  categoryId String   @map("category_id") @db.Uuid
+  name       String   @db.VarChar(50)
+  nameKey    String   @map("name_key") @db.VarChar(50) // trim + lowercase
+  isActive   Boolean  @default(true) @map("is_active")
+  sortOrder  Int      @default(0) @map("sort_order")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category IssueCategory    @relation(fields: [categoryId], references: [id])
+  entries  KnowledgeEntry[]
+
+  @@unique([categoryId, nameKey])
+  @@map("knowledge_components")
+}
+
+// Applies to: truck models, trimmed and lowercased (makeKey '' when the truck has no make)
+model KnowledgeEntryTruckModel {
+  entryId  String @map("entry_id") @db.Uuid
+  makeKey  String @map("make_key") @db.VarChar(100)
+  modelKey String @map("model_key") @db.VarChar(100)
+  label    String @db.VarChar(201)
+
+  entry KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@id([entryId, makeKey, modelKey])
+  @@index([makeKey, modelKey])
+  @@map("knowledge_entry_truck_models")
+}
+
+// Applies to: pinned trucks. Vehicles are retired, never deleted
+model KnowledgeEntryTruck {
+  entryId   String @map("entry_id") @db.Uuid
+  vehicleId String @map("vehicle_id") @db.Uuid
+
+  entry   KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  vehicle Vehicle        @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+
+  @@id([entryId, vehicleId])
+  @@index([vehicleId])
+  @@map("knowledge_entry_trucks")
+}
+
+// A published version's full content. Never updated or deleted
+model KnowledgeEntryVersion {
+  id               String   @id @default(uuid()) @db.Uuid
+  entryId          String   @map("entry_id") @db.Uuid
+  number           Int
+  content          Json
+  note             String?  @db.VarChar(300)
+  publishedById    String?  @map("published_by_id") @db.Uuid
+  publishedByName  String?  @map("published_by_name") @db.VarChar(100)
+  publishedByEmail String   @map("published_by_email") @db.VarChar(255)
+  publishedAt      DateTime @default(now()) @map("published_at") @db.Timestamptz(3)
+
+  entry KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, number])
+  @@map("knowledge_entry_versions")
+}
+
+// The one draft of a published fix's next version; updatedAt is its 409 lock
+model KnowledgeEntryDraft {
+  entryId        String   @id @map("entry_id") @db.Uuid
+  baseVersion    Int      @map("base_version")
+  content        Json
+  highlightStep  Int?     @map("highlight_step")
+  updatedByName  String?  @map("updated_by_name") @db.VarChar(100)
+  updatedByEmail String   @map("updated_by_email") @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  entry KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@map("knowledge_entry_drafts")
+}
+
+// One row per (issue, fix): the fix was shown as a match for that issue
+model KnowledgeOffer {
+  id            String       @id @default(uuid()) @db.Uuid
+  repairIssueId String       @map("repair_issue_id") @db.Uuid
+  entryId       String       @map("entry_id") @db.Uuid
+  entryVersion  Int?         @map("entry_version")
+  source        OfferSource
+  surface       OfferSurface
+  rank          Int
+  outcome       OfferOutcome @default(PENDING)
+  shownById     String?      @map("shown_by_id") @db.Uuid
+  shownAt       DateTime     @default(now()) @map("shown_at") @db.Timestamptz(3)
+  resolvedAt    DateTime?    @map("resolved_at") @db.Timestamptz(3)
+
+  repairIssue RepairIssue    @relation(fields: [repairIssueId], references: [id], onDelete: Cascade)
+  entry       KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([repairIssueId, entryId])
+  @@index([entryId, outcome, resolvedAt])
+  @@map("knowledge_offers")
+}
+
+// Not followed and Flag. Two partial unique indexes live only in the migration SQL: one open
+// NOT_FOLLOWED per issue, and one open FLAG per (fix, person)
+model KnowledgeFeedback {
+  id             String            @id @default(uuid()) @db.Uuid
+  entryId        String            @map("entry_id") @db.Uuid
+  entryVersion   Int               @map("entry_version")
+  repairIssueId  String?           @map("repair_issue_id") @db.Uuid
+  kind           FeedbackKind
+  reason         FixFeedbackReason
+  note           String?           @db.VarChar(300)
+  createdById    String            @map("created_by_id") @db.Uuid
+  createdByName  String?           @map("created_by_name") @db.VarChar(100)
+  createdByEmail String            @map("created_by_email") @db.VarChar(255)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  handledAt      DateTime?         @map("handled_at") @db.Timestamptz(3)
+  handledById    String?           @map("handled_by_id") @db.Uuid
+  handledByName  String?           @map("handled_by_name") @db.VarChar(100)
+  handledNote    String?           @map("handled_note") @db.VarChar(300)
+
+  entry       KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  repairIssue RepairIssue?   @relation(fields: [repairIssueId], references: [id], onDelete: SetNull)
+
+  @@index([entryId, handledAt])
+  @@index([repairIssueId])
+  @@map("knowledge_feedback")
+}
+
+// A ticket change group someone handled; it never returns to review
+model KnowledgeTicketChangeDecision {
+  id             String               @id @default(uuid()) @db.Uuid
+  entryId        String               @map("entry_id") @db.Uuid
+  textKey        String               @map("text_key") @db.Char(64)
+  kind           String               @db.VarChar(10) // ADDED or REWORDED
+  label          String               @db.VarChar(400)
+  decision       TicketChangeDecision
+  decidedByName  String?              @map("decided_by_name") @db.VarChar(100)
+  decidedByEmail String               @map("decided_by_email") @db.VarChar(255)
+  decidedAt      DateTime             @default(now()) @map("decided_at") @db.Timestamptz(3)
+
+  entry KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, kind, textKey])
+  @@map("knowledge_ticket_change_decisions")
+}
+
+// Search words that mean the same thing; a word sits in one group only (the service checks)
+model KnowledgeSynonymGroup {
+  id             String   @id @default(uuid()) @db.Uuid
+  words          String[]
+  createdByEmail String   @map("created_by_email") @db.VarChar(255)
+  updatedByEmail String   @map("updated_by_email") @db.VarChar(255)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("knowledge_synonym_groups")
 }
 
 // ==========================================

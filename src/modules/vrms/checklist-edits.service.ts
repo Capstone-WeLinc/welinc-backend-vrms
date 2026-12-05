@@ -145,7 +145,9 @@ export class ChecklistEditsService {
                 // An ADDED step never gets editedAt: it is already marked as this ticket's
                 ...(k.stored.origin === StepOrigin.KNOWN_FIX && {
                   editedAt: now,
-                }),
+                }), // Spec 0044, AC-29: the text before the first edit, never changed after
+                ...(k.stored.origin === StepOrigin.KNOWN_FIX &&
+                  !k.stored.editedAt && { originalText: k.stored.text }),
               }),
             },
           });
