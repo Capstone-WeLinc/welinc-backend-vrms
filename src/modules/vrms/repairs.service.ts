@@ -1300,6 +1300,8 @@ export class RepairsService {
           issues,
           photoRules: this.photoSwitches(),
           repeatRule: this.repeatRule(),
+          tidy:
+            this.settings.isModuleOn('ai') && this.settings.get('ai.note_tidy'),
           // The retirement row sorts 1 ms after the move's own
           ...(beyondRepair && {
             beyondRepair,

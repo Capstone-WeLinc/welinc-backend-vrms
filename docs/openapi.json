@@ -8024,6 +8024,114 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/issues/{issueId}/fix-note": {
+      "put": {
+        "operationId": "RepairsController_chooseFixNote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issueId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixNoteChoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueFixNoteResultView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`FIX_NOTE_NOT_READY`, `NO_TIDY` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "FIX_NOTE_NOT_READY",
+                            "NO_TIDY"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Repair Tickets"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/issues/{issueId}/knowledge": {
       "patch": {
         "operationId": "RepairsController_linkKnowledge",
@@ -9943,6 +10051,7 @@
                 "OUTSOURCE_BROUGHT_BACK",
                 "JOB_ORDER_CREATED",
                 "ISSUE_REVIEWED",
+                "FIX_NOTE_CHECKED",
                 "MECHANIC_GARAGE_CHANGED",
                 "REPORT_EXPORTED",
                 "SAVED_REPORT_CREATED",
@@ -10030,6 +10139,7 @@
                   "OUTSOURCE_BROUGHT_BACK",
                   "JOB_ORDER_CREATED",
                   "ISSUE_REVIEWED",
+                  "FIX_NOTE_CHECKED",
                   "MECHANIC_GARAGE_CHANGED",
                   "REPORT_EXPORTED",
                   "SAVED_REPORT_CREATED",
@@ -14169,6 +14279,28 @@
           "ticketPriority"
         ]
       },
+      "FixNoteChoiceDto": {
+        "type": "object",
+        "properties": {
+          "choice": {
+            "type": "string",
+            "enum": [
+              "USE",
+              "EDIT",
+              "ORIGINAL"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "The edited text, 5 to 500 characters; only with EDIT.",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "choice"
+        ]
+      },
       "FlatCounts": {
         "type": "object",
         "properties": {
@@ -14492,6 +14624,72 @@
           "repairTicketId",
           "actionTarget",
           "data"
+        ]
+      },
+      "IssueFixNoteResultView": {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "string"
+          },
+          "fixNote": {
+            "$ref": "#/components/schemas/IssueFixNoteView"
+          }
+        },
+        "required": [
+          "issueId",
+          "fixNote"
+        ]
+      },
+      "IssueFixNoteView": {
+        "type": "object",
+        "properties": {
+          "original": {
+            "type": "string",
+            "nullable": true
+          },
+          "tidy": {
+            "type": "string",
+            "nullable": true
+          },
+          "tidyState": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "WAITING",
+              "READY",
+              "USED",
+              "EDITED",
+              "ORIGINAL_KEPT",
+              "FAILED"
+            ]
+          },
+          "checked": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkedBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueReviewerView"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "original",
+          "tidy",
+          "tidyState",
+          "checked",
+          "checkedBy",
+          "checkedAt"
         ]
       },
       "IssueResolutionDto": {
@@ -16978,6 +17176,14 @@
               }
             ]
           },
+          "fixNote": {
+            "description": "Spec 0042, AC-22: the \"What fixed it\" note, its tidy and the verifier's check",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueFixNoteView"
+              }
+            ]
+          },
           "knowledgeHint": {
             "nullable": true,
             "description": "Null without knowledge.suggest or while the knowledge module is off",
@@ -17002,6 +17208,7 @@
           "followedKnownFix",
           "resolvedAt",
           "review",
+          "fixNote",
           "knowledgeHint"
         ]
       },
@@ -17540,6 +17747,14 @@
                 "$ref": "#/components/schemas/IssueReviewView"
               }
             ]
+          },
+          "fixNote": {
+            "description": "Spec 0042, AC-22: the \"What fixed it\" note, its tidy and the verifier's check",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueFixNoteView"
+              }
+            ]
           }
         },
         "required": [
@@ -17554,7 +17769,8 @@
           "hoursSpent",
           "followedKnownFix",
           "resolvedAt",
-          "review"
+          "review",
+          "fixNote"
         ]
       },
       "TicketKnowledgeEntryView": {

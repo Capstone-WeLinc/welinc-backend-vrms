@@ -12,6 +12,7 @@ import { TicketTimelineService } from '../modules/vrms/ticket-timeline.service';
 import { UpcomingTripsService } from '../modules/integrations/bms/upcoming-trips.service';
 import { TicketViewsService } from '../modules/vrms/ticket-views.service';
 import { TicketRowFactsService } from '../modules/vrms/ticket-row-facts.service';
+import { FixNoteService } from '../modules/vrms/fix-note.service';
 import { IssueReviewsService } from '../modules/vrms/issue-reviews.service';
 import { expectReplyMatches } from './expect-reply';
 
@@ -61,6 +62,15 @@ const ISSUE = {
     note: 'Still pulls left',
     by: { id: ID, name: 'Ramon Cruz' },
     at: ISO,
+  },
+  // Spec 0042, AC-22
+  fixNote: {
+    original: 'swapped the fuse',
+    tidy: 'Replaced the fuse.',
+    tidyState: 'READY',
+    checked: null,
+    checkedBy: null,
+    checkedAt: null,
   },
 };
 
@@ -333,6 +343,7 @@ async function start(
       { provide: TicketViewsService, useValue: {} },
       { provide: TicketTimelineService, useValue: {} },
       { provide: IssueReviewsService, useValue: issueReviews },
+      { provide: FixNoteService, useValue: {} },
       {
         provide: TicketRowFactsService,
         useValue: {

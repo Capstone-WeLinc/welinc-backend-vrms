@@ -14,6 +14,7 @@ import { AiCleanupJob } from './jobs/ai-cleanup.job';
 import { AiJobQueue } from './jobs/ai-job-queue';
 import { AiJobWorker } from './jobs/ai-job-worker';
 import { HintsService } from './hints/hints.service';
+import { TidyService } from './tidy/tidy.service';
 import { AiTriggers } from './suggestions/ai-triggers';
 import { SuggestionPipeline } from './suggestions/suggestion-pipeline';
 import { SuggestionsController } from './suggestions/suggestions.controller';
@@ -42,6 +43,7 @@ import { OllamaProvider } from './ollama.provider';
     SuggestionPipeline,
     SuggestionsService,
     HintsService,
+    TidyService,
     EmbeddingService,
     EmbeddingCatchupJob,
     DiagnosisService,

@@ -24,11 +24,14 @@ import {
   TicketDetailResponse,
   TicketListResponse,
   TicketCreatedResponse,
+  IssueFixNoteResultView,
   IssueReviewResultView,
 } from './repairs.response';
 import { TicketEditsService } from './ticket-edits.service';
 import { ChecklistEditsService } from './checklist-edits.service';
+import { FixNoteService } from './fix-note.service';
 import { IssueReviewsService } from './issue-reviews.service';
+import { FixNoteChoiceDto } from './dto/fix-note-choice.dto';
 import { ReviewIssueDto } from './dto/review-issue.dto';
 import { SaveChecklistDto } from './dto/save-checklist.dto';
 import {
@@ -84,6 +87,7 @@ export class RepairsController {
     private readonly timeline: TicketTimelineService,
     private readonly rowFacts: TicketRowFactsService,
     private readonly issueReviews: IssueReviewsService,
+    private readonly fixNotes: FixNoteService,
   ) {}
 
   @ApiCreatedResponse({ type: TicketCreatedResponse })
@@ -320,6 +324,24 @@ export class RepairsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.issueReviews.review(id, issueId, dto, req.user, ability);
+  }
+
+  // Spec 0042, AC-22: the verifier's pick on a "What fixed it" note, AI on or off
+  @ApiOkResponse({ type: IssueFixNoteResultView })
+  @ApiErrorMap({
+    404: [null],
+    409: [null, 'NO_TIDY', 'FIX_NOTE_NOT_READY'],
+  })
+  @RequirePermission('ticket.verify')
+  @Put(':id/issues/:issueId/fix-note')
+  chooseFixNote(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('issueId', ParseUUIDPipe) issueId: string,
+    @Body() dto: FixNoteChoiceDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.fixNotes.choose(id, issueId, dto, req.user, ability);
   }
 
   // Add, reword, remove and reorder one issue's checklist (spec 0023, AC-6)

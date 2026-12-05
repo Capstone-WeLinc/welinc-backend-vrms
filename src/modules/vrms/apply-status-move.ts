@@ -19,6 +19,7 @@ import {
   PhotoSwitches,
 } from './photo-rules';
 import { STALE_TICKET } from './ticket-knowledge';
+import { fillOriginalOnClose, markTidyOnSend } from './fix-note-tidy';
 import { closeReviews, markedWork, resetOnResend } from './issue-reviews';
 import { isFinished, STATUS_LABELS } from './ticket-statuses';
 import { overrideMechanicProblem } from './status-override';
@@ -99,6 +100,11 @@ export type MoveOptions = {
    * to retire the truck instead (audit row 1 ms after the move's).
    */
   beyondRepair?: { reason: string; estimatedRepairCost: number | null };
+  /**
+   * Spec 0042, AC-21: the "tidy fix notes" setting with the AI module, read by the caller. Left out
+   * means off: a changed note still clears its old tidy and check, but no tidy is queued.
+   */
+  tidy?: boolean;
 };
 
 /** Spec 0033, AC-3: the open statuses whose issues lose their resolvedAt on the way in. */
@@ -256,6 +262,13 @@ export async function applyStatusMove(
     await tx.repairIssue.update({ where: { id: issue.id }, data: issue.data });
   }
   await resetOnResend(tx, resent);
+  // Spec 0042, AC-21, AC-23 and AC-24: the note tidy follows the note
+  if (move.to === RepairStatus.FOR_VERIFICATION) {
+    await markTidyOnSend(tx, ticket.id, options.tidy ?? false);
+  }
+  if (move.to === RepairStatus.CLOSED) {
+    await fillOriginalOnClose(tx, ticket.id, now);
+  }
   if (REOPENS_WORK.includes(move.to)) {
     // Ticks, notes, hours and the followed choice stay; only resolvedAt is cleared (spec 0033,
     // AC-3: an override back to Open or Assigned too)

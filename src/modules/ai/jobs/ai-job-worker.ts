@@ -17,6 +17,7 @@ const PER_TICK = 5;
 export class AiJobWorker implements OnModuleInit {
   private readonly logger = new Logger(AiJobWorker.name);
   private readonly handlers = new Map<AiJobKind, AiJobHandler>();
+  private readonly giveUps = new Map<AiJobKind, AiJobHandler>();
   private running = false;
 
   constructor(
@@ -34,8 +35,14 @@ export class AiJobWorker implements OnModuleInit {
     }
   }
 
-  register(kind: AiJobKind, handler: AiJobHandler): void {
+  /** `giveUp` runs once when the job has failed for good (the third failed try). */
+  register(
+    kind: AiJobKind,
+    handler: AiJobHandler,
+    giveUp?: AiJobHandler,
+  ): void {
     this.handlers.set(kind, handler);
+    if (giveUp) this.giveUps.set(kind, giveUp);
   }
 
   @Cron('*/5 * * * * *')
@@ -73,6 +80,11 @@ export class AiJobWorker implements OnModuleInit {
       );
       if (await this.queue.fail(job, message(err))) {
         reportJobFailure('ai-jobs', err);
+        try {
+          await this.giveUps.get(job.kind)?.(job);
+        } catch (giveUpErr) {
+          this.logger.warn(`${job.kind} give up failed: ${message(giveUpErr)}`);
+        }
       }
     }
   }

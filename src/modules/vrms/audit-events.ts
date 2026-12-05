@@ -67,6 +67,8 @@ export const AUDIT_ACTIONS = [
   'JOB_ORDER_CREATED',
   // Spec 0035 child 0002: a verifier's check of one issue (issue-reviews.ts)
   'ISSUE_REVIEWED',
+  // Spec 0042, AC-22: the verifier's pick of the tidy, edit or original of a fix note
+  'FIX_NOTE_CHECKED',
   // Spec 0040: a mechanic's home garage set or cleared (about no ticket)
   'MECHANIC_GARAGE_CHANGED',
   // Spec 0041, AC-25: a report file left the system (about no ticket)
@@ -128,6 +130,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   JOB_ORDER_CREATED: 'STATUS',
   // Spec 0035 child 0002: the check of each issue sits beside the verify row it leads to
   ISSUE_REVIEWED: 'STATUS',
+  FIX_NOTE_CHECKED: 'STATUS',
   UNLOCK: 'STATUS',
   LOCKED: 'STATUS',
   MECHANIC_ASSIGNED: 'ASSIGNMENT',
@@ -673,6 +676,24 @@ export function issueReviewEvent(
   }
   changes.push({ field: 'issueId', before: null, after: issueId });
   return { action: 'ISSUE_REVIEWED', changes, note: null };
+}
+
+/** Spec 0042, AC-22: the "What fixed it" text checked for one issue, and how (USED, EDITED or ORIGINAL_KEPT). */
+export function fixNoteCheckedEvent(
+  issueId: string,
+  before: string | null,
+  after: string,
+  how: string,
+): AuditEventData {
+  return {
+    action: 'FIX_NOTE_CHECKED',
+    changes: [
+      { field: 'fixNoteChecked', before, after },
+      { field: 'fixNoteChoice', before: null, after: how },
+      { field: 'issueId', before: null, after: issueId },
+    ],
+    note: null,
+  };
 }
 
 /** Garage names before and after. */

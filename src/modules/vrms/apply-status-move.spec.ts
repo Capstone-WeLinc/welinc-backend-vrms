@@ -76,6 +76,8 @@ function makeTx(
       update: jest.fn().mockResolvedValue({}),
     },
     knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    // Spec 0042, AC-23: the close fills the fix note checks in one write
+    $executeRaw: jest.fn().mockResolvedValue(0),
     repairTicket: {
       updateMany: jest.fn(() => {
         calls.push('ticket');

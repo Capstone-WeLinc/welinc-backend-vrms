@@ -74,6 +74,36 @@ export class TicketStepView {
   editedAt!: string | null;
 }
 
+export class IssueFixNoteView {
+  @ApiProperty({ type: String, nullable: true })
+  original!: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  tidy!: string | null;
+
+  @ApiProperty({
+    enum: [
+      'NONE',
+      'WAITING',
+      'READY',
+      'USED',
+      'EDITED',
+      'ORIGINAL_KEPT',
+      'FAILED',
+    ],
+  })
+  tidyState!: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  checked!: string | null;
+
+  @ApiProperty({ type: () => IssueReviewerView, nullable: true })
+  checkedBy!: IssueReviewerView | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  checkedAt!: string | null;
+}
+
 export class TicketIssueView {
   @ApiProperty()
   id!: string;
@@ -121,6 +151,13 @@ export class TicketIssueView {
       "Spec 0035 child 0002: the verifier's check of this issue; null when unmarked",
   })
   review!: IssueReviewView | null;
+
+  @ApiProperty({
+    type: () => IssueFixNoteView,
+    description:
+      'Spec 0042, AC-22: the "What fixed it" note, its tidy and the verifier\'s check',
+  })
+  fixNote!: IssueFixNoteView;
 }
 
 export class IssueReviewerView {
@@ -143,6 +180,15 @@ export class IssueReviewView {
 
   @ApiProperty({ type: String, format: 'date-time' })
   at!: string;
+}
+
+/** Spec 0042, AC-22: the answer to PUT /vrms/repairs/:id/issues/:issueId/fix-note. */
+export class IssueFixNoteResultView {
+  @ApiProperty()
+  issueId!: string;
+
+  @ApiProperty({ type: IssueFixNoteView })
+  fixNote!: IssueFixNoteView;
 }
 
 /** Spec 0035 child 0002: the answer to PUT /vrms/repairs/:id/issues/:issueId/review. */

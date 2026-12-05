@@ -108,6 +108,8 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
       update: jest.fn().mockResolvedValue({}),
     },
     knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
+    // Spec 0042, AC-23: the close fills the fix note checks in one write
+    $executeRaw: jest.fn().mockResolvedValue(0),
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
     // Spec 0038: the detail's outside shop job
     outsourcedJob: {

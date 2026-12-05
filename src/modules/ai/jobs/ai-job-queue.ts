@@ -17,6 +17,22 @@ function isUniqueClash(err: unknown): boolean {
   );
 }
 
+/** The enqueue write on its own, for code that has a transaction but not the queue (AC-6). */
+export async function enqueueAiJobs(
+  client: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  kind: AiJobKind,
+  ticketIds: string[],
+): Promise<void> {
+  for (const ticketId of ticketIds) {
+    await client.$executeRaw`
+      INSERT INTO ai_jobs (id, kind, repair_ticket_id)
+      VALUES (gen_random_uuid(), ${kind}::"AiJobKind", ${ticketId}::uuid)
+      ON CONFLICT (kind, repair_ticket_id) WHERE status = 'PENDING'
+      DO UPDATE SET run_after = now(), attempts = 0, updated_at = now()
+    `;
+  }
+}
+
 /**
  * The ai_jobs queue: one waiting and one running job per ticket and kind. Every write that ends a
  * run is guarded by the lease it was claimed with, so a slow worker never overwrites a reclaim.
@@ -26,19 +42,12 @@ export class AiJobQueue {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Queues work, inside the caller's transaction when given. A waiting job covers a new one. */
-  async enqueue(
+  enqueue(
     kind: AiJobKind,
     ticketIds: string[],
     client: Client = this.prisma,
   ): Promise<void> {
-    for (const ticketId of ticketIds) {
-      await client.$executeRaw`
-        INSERT INTO ai_jobs (id, kind, repair_ticket_id)
-        VALUES (gen_random_uuid(), ${kind}::"AiJobKind", ${ticketId}::uuid)
-        ON CONFLICT (kind, repair_ticket_id) WHERE status = 'PENDING'
-        DO UPDATE SET run_after = now(), attempts = 0, updated_at = now()
-      `;
-    }
+    return enqueueAiJobs(client, kind, ticketIds);
   }
 
   /**
