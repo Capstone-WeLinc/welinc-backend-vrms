@@ -5,6 +5,7 @@ import { defaultAbility } from '../../auth/permissions/permissions.fake';
 import { PrismaService } from '../../shared/prisma.service';
 import { KnowledgeEntriesService } from './knowledge-entries.service';
 import * as stats from './knowledge-stats';
+import * as detail from './knowledge-detail';
 import { FakeSettings } from '../../settings/settings.fake';
 
 // Spec 0011, AC-13: a knowledge.view reader sees Active entries only and gets 404 for any other;
@@ -30,6 +31,9 @@ function setup(status: KnowledgeEntryStatus) {
     ]),
   );
   jest.spyOn(stats, 'loadRepeatVehicles').mockResolvedValue([]);
+  jest
+    .spyOn(detail, 'loadDetailSignals')
+    .mockResolvedValue({ headline: {}, openUnsafe: null } as never);
   const prisma = {
     knowledgeEntry: {
       findUnique: jest.fn().mockResolvedValue({

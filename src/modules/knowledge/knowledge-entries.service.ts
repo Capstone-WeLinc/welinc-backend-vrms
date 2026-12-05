@@ -14,6 +14,9 @@ import { FindEntriesQueryDto } from './dto/find-entries-query.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { editsKnowledge, seesPartCosts } from './knowledge-actor';
 import { CONTENT_INCLUDE, contentFromEntry } from './knowledge-content';
+import { loadUsage } from './knowledge-usage';
+import { loadDetailSignals } from './knowledge-detail';
+import type { Period } from './knowledge-headline';
 import { describeContent } from './knowledge-describe';
 import {
   EntryStats,
@@ -186,7 +189,7 @@ export class KnowledgeEntriesService {
   }
 
   /** GET /vrms/knowledge/entries/:id. A mechanic gets 404 for anything not ACTIVE (AC-16). */
-  async findOne(id: string, ability: AppAbility) {
+  async findOne(id: string, ability: AppAbility, period: Period = '12m') {
     const editor = editsKnowledge(ability);
     const entry = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
@@ -219,13 +222,14 @@ export class KnowledgeEntriesService {
       { costs: seesPartCosts(ability), retiredPins: editor },
     );
 
-    const [stats, repeatVehicles, recentTickets] = await Promise.all([
+    const [stats, repeatVehicles, recentTickets, signals] = await Promise.all([
       loadStats(this.prisma, [id], this.minSamples()),
       loadRepeatVehicles(this.prisma, id, {
         threshold: this.settings.get('knowledge.repeat_threshold'),
         windowDays: this.settings.get('knowledge.repeat_window_days'),
       }),
       editor ? this.recentTickets(id) : Promise.resolve(null),
+      loadDetailSignals(this.prisma, this.settings, id, editor, period),
     ]);
     const s = stats.get(id)!;
 
@@ -254,12 +258,29 @@ export class KnowledgeEntriesService {
         estimatedHours: toNumber(entry.estimatedHours),
       },
       repeatVehicles,
+      // Spec 0044: the headline, the open Unsafe flag, and (editors) Needs review
+      ...signals,
       ...(recentTickets ? { recentTickets } : {}),
       createdByEmail: entry.createdByEmail,
       updatedByEmail: entry.updatedByEmail,
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
     };
+  }
+
+  /** GET /vrms/knowledge/entries/:id/usage (AC-17). */
+  async usage(id: string, period: Period) {
+    const exists = await this.prisma.knowledgeEntry.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!exists) throw new NotFoundException("This guide isn't available.");
+    return loadUsage(
+      this.prisma,
+      id,
+      period,
+      this.settings.get('knowledge.rate_min_uses'),
+    );
   }
 
   /** The last 5 tickets with an issue linked to this entry (AC-15). */

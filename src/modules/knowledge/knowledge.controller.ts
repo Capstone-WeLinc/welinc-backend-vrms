@@ -43,6 +43,7 @@ import { KnowledgeLookupsService } from './knowledge-lookups.service';
 import { SearchQueryDto } from './dto/search-query.dto';
 import { ClearFeedbackDto, CreateFeedbackDto } from './dto/feedback.dto';
 import { KnowledgeFeedbackService } from './knowledge-feedback.service';
+import { PeriodQueryDto } from './dto/period-query.dto';
 import { RecordOffersDto } from './dto/offers.dto';
 import { KnowledgeOffersService } from './knowledge-offers.service';
 import { KnowledgeSearchService } from './knowledge-search.service';
@@ -239,9 +240,19 @@ export class KnowledgeController {
   @Get('entries/:id')
   findEntry(
     @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PeriodQueryDto,
     @CurrentAbility() ability: AppAbility,
   ) {
-    return this.entries.findOne(id, ability);
+    return this.entries.findOne(id, ability, query.period);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Get('entries/:id/usage')
+  usage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: PeriodQueryDto,
+  ) {
+    return this.entries.usage(id, query.period ?? '12m');
   }
 
   @RequirePermission('knowledge.edit')
