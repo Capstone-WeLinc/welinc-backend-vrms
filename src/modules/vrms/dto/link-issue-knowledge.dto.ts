@@ -1,4 +1,10 @@
-import { IsBoolean, IsISO8601, IsUUID, ValidateIf } from 'class-validator';
+import {
+  IsBoolean,
+  IsISO8601,
+  IsOptional,
+  IsUUID,
+  ValidateIf,
+} from 'class-validator';
 
 // Spec 0007, AC-29: link, relink (an entry id) or unlink (null) one issue's known fix.
 export class LinkIssueKnowledgeDto {
@@ -8,6 +14,11 @@ export class LinkIssueKnowledgeDto {
 
   @IsISO8601()
   lastUpdatedAt: string;
+
+  // Spec 0044 AC-35: Update checklist, the same fix at its latest version
+  @IsOptional()
+  @IsBoolean()
+  refresh?: boolean;
 }
 
 // Spec 0007, AC-28: tick or untick one copied step.

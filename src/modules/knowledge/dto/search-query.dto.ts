@@ -59,3 +59,11 @@ export class SearchQueryDto {
   @Min(1)
   page?: number;
 }
+
+// Spec 0044 AC-39: the plate search behind "Specific trucks"
+export class TruckSearchDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  q?: string;
+}

@@ -1,4 +1,5 @@
 import { NO_REVIEW } from './issue-reviews';
+import * as ticketView from '../knowledge/knowledge-ticket-view';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { RepairStatus } from '@prisma/client';
 import { UserRole } from '../../auth/built-in-roles.testing';
@@ -227,6 +228,12 @@ function setupLink(
 }
 
 // Spec 0035, AC-37
+// Spec 0044: what each linked issue carries from its fix is read by its own tests
+beforeEach(() => {
+  jest.spyOn(ticketView, 'loadTicketKnowledge').mockResolvedValue(new Map());
+});
+afterEach(() => jest.restoreAllMocks());
+
 describe('the detail reply knowledgeHint', () => {
   const detail = async (ability = defaultAbility(admin)) => {
     const { prisma, service } = setupLink();

@@ -40,7 +40,7 @@ import {
   UpdateSynonymGroupDto,
 } from './dto/lookups.dto';
 import { KnowledgeLookupsService } from './knowledge-lookups.service';
-import { SearchQueryDto } from './dto/search-query.dto';
+import { SearchQueryDto, TruckSearchDto } from './dto/search-query.dto';
 import { ClearFeedbackDto, CreateFeedbackDto } from './dto/feedback.dto';
 import { KnowledgeFeedbackService } from './knowledge-feedback.service';
 import {
@@ -176,6 +176,12 @@ export class KnowledgeController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.searching.search(query, ability);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Get('trucks')
+  searchTrucks(@Query() query: TruckSearchDto) {
+    return this.searching.trucks(query.q);
   }
 
   // ── Offers (spec 0044, AC-38) ───────────────────────────────────────────

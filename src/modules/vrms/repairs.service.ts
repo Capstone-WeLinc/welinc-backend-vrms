@@ -132,6 +132,8 @@ import {
 } from './dto/link-issue-knowledge.dto';
 import { loadStats } from '../knowledge/knowledge-stats';
 import { matchRepeat, matchTicketRepeats } from '../knowledge/repeat-matcher';
+import { loadTicketKnowledge } from '../knowledge/knowledge-ticket-view';
+import { seesPartCosts } from '../knowledge/knowledge-actor';
 import { saveNotFollowed } from '../knowledge/knowledge-feedback';
 import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { ModuleDisabledException } from '../../settings/module-disabled';
@@ -1609,6 +1611,11 @@ export class RepairsService {
     if (ticket.updatedAt.toISOString() !== dto.lastUpdatedAt) {
       throw new ConflictException(STALE_TICKET);
     }
+    if (dto.refresh && dto.knowledgeEntryId !== issue.knowledgeEntryId) {
+      throw new BadRequestException(
+        'Update checklist only refreshes the guide this issue already follows.',
+      );
+    }
 
     const entry = dto.knowledgeEntryId
       ? await this.prisma.knowledgeEntry.findFirst({
@@ -1786,6 +1793,23 @@ export class RepairsService {
   // ── Update costs (dedicated endpoint) ────────────────────────────────────
 
   // ticket.costs.edit is checked by the route's guard
+  /** AC-24: a part may only name a line of a fix linked on this ticket (400 otherwise). */
+  private async assertFixParts(ticketId: string, lineIds: string[]) {
+    const wanted = [...new Set(lineIds)];
+    if (wanted.length === 0) return;
+    const found = await this.prisma.knowledgeEntryPart.count({
+      where: {
+        id: { in: wanted },
+        entry: { issues: { some: { repairTicketId: ticketId } } },
+      },
+    });
+    if (found !== wanted.length) {
+      throw new BadRequestException(
+        "A part names a line that is not on this ticket's linked guides.",
+      );
+    }
+  }
+
   async updateCosts(
     id: string,
     dto: UpdateCostsDto,
@@ -1835,6 +1859,7 @@ export class RepairsService {
       unitCost: number;
       quantity: number;
       subtotal: number;
+      knowledgeEntryPartId: string | null;
     }[] = [];
 
     if (dto.isLumpSum) {
@@ -1846,7 +1871,14 @@ export class RepairsService {
         unitCost: p.unitCost,
         quantity: p.quantity,
         subtotal: p.unitCost * p.quantity,
+        knowledgeEntryPartId: p.knowledgeEntryPartId ?? null,
       }));
+      await this.assertFixParts(
+        id,
+        partsData.flatMap((p) =>
+          p.knowledgeEntryPartId ? [p.knowledgeEntryPartId] : [],
+        ),
+      );
       partsCost = partsData.reduce((sum, p) => sum + Number(p.subtotal), 0);
     }
 
@@ -2142,11 +2174,24 @@ export class RepairsService {
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
     );
     const base = this.formatTicket(ticket, ability, hours);
+    // Spec 0044: versions, headline, the Unsafe strip and the part lines of each linked fix
+    const fromFix = await loadTicketKnowledge(this.prisma, {
+      issues,
+      addedLineIds: new Set(
+        (ticket.repairParts ?? []).flatMap((p) =>
+          p.knowledgeEntryPartId ? [p.knowledgeEntryPartId] : [],
+        ),
+      ),
+      costs: seesPartCosts(ability),
+      minUses: this.settings.get('knowledge.rate_min_uses'),
+      minSamples: this.settings.get('knowledge.min_samples'),
+    });
     return {
       ...base,
       issues: base.issues.map((issue) => ({
         ...issue,
         knowledgeHint: knowledgeHints?.get(issue.id) ?? null,
+        ...(fromFix.get(issue.id) ?? {}),
       })),
       // Single ticket responses only; list rows carry neither (spec 0014, AC-13, AC-14)
       moves: this.movesOut(ticket, ability, photoCounts),
@@ -2410,6 +2455,8 @@ export class RepairsService {
           unitCost: Number(p.unitCost),
           quantity: p.quantity,
           subtotal: Number(p.subtotal),
+          // Spec 0044 AC-24: the fix part line it came from, kept when costs are edited
+          knowledgeEntryPartId: p.knowledgeEntryPartId,
         })),
       };
     }

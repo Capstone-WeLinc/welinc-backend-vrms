@@ -153,4 +153,26 @@ export class KnowledgeSearchService {
     }
     return found;
   }
+
+  /** GET /vrms/knowledge/trucks?q=: trucks that are not retired, for pinning a guide (AC-39). */
+  async trucks(q: string | undefined) {
+    const text = q?.trim();
+    const rows = await this.prisma.vehicle.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        ...(text
+          ? { plateNumber: { contains: text, mode: 'insensitive' as const } }
+          : {}),
+      },
+      orderBy: { plateNumber: 'asc' },
+      take: 20,
+      select: { id: true, plateNumber: true, make: true, model: true },
+    });
+    return rows.map((v) => ({
+      vehicleId: v.id,
+      plate: v.plateNumber,
+      model: [v.make, v.model].filter(Boolean).join(' '),
+    }));
+  }
 }

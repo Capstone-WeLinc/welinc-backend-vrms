@@ -15,6 +15,7 @@ import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { editsKnowledge, seesPartCosts } from './knowledge-actor';
 import { CONTENT_INCLUDE, contentFromEntry } from './knowledge-content';
 import { openChangeGroups } from './knowledge-ticket-changes';
+import { loadUsualUnitCosts } from './knowledge-part-costs';
 import { loadUsage } from './knowledge-usage';
 import { loadDetailSignals } from './knowledge-detail';
 import type { Period } from './knowledge-headline';
@@ -217,11 +218,30 @@ export class KnowledgeEntriesService {
       throw new NotFoundException("This guide isn't available.");
     }
 
-    const content = await describeContent(
+    const costs = seesPartCosts(ability);
+    const described = await describeContent(
       this.prisma,
       contentFromEntry(entry),
-      { costs: seesPartCosts(ability), retiredPins: editor },
+      { costs, retiredPins: editor },
     );
+    // AC-23: the usual unit cost shows to whoever sees part costs
+    const usual = costs
+      ? await loadUsualUnitCosts(
+          this.prisma,
+          described.parts.map((p) => ({
+            id: p.id,
+            estimatedUnitCost: p.estimatedUnitCost ?? null,
+          })),
+          this.minSamples(),
+        )
+      : null;
+    const content = {
+      ...described,
+      parts: described.parts.map((p) => ({
+        ...p,
+        ...(usual ? { usualUnitCost: usual.get(p.id) ?? null } : {}),
+      })),
+    };
 
     const [stats, repeatVehicles, recentTickets, signals] = await Promise.all([
       loadStats(this.prisma, [id], this.minSamples()),
