@@ -24,6 +24,30 @@ const TYPO_BELOW = 5;
 
 type Hit = { id: string; rank: number; highlight: string | null };
 
+/** Spec 0042, AC-18: reciprocal rank fusion, each list scoring 1 / (60 + place), places from 1. */
+export const RRF_K = 60;
+export const RRF_TOP = 50;
+
+/**
+ * The guides closest in meaning, best first (top 50, at or above ai.similar_floor), or null when
+ * AI is unusable. Spec 0042 registers it; with none registered the search stays word only.
+ */
+export type MeaningRanker = (input: {
+  text: string | null;
+  issueId: string | null;
+}) => Promise<string[] | null>;
+
+/** The fused score of every id in the given ranked lists. */
+export function fuse(lists: string[][]): Map<string, number> {
+  const scores = new Map<string, number>();
+  for (const list of lists) {
+    for (const [i, id] of list.slice(0, RRF_TOP).entries()) {
+      scores.set(id, (scores.get(id) ?? 0) + 1 / (RRF_K + i + 1));
+    }
+  }
+  return scores;
+}
+
 /** "[Brakes] Wear: squealing" searches as "Wear: squealing". */
 const withoutSystem = (text: string) => text.replace(/^\[[^\]]*\]\s*/, '');
 
@@ -33,6 +57,13 @@ export class KnowledgeSearchService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
   ) {}
+
+  private meaningRanker: MeaningRanker | null = null;
+
+  /** Spec 0042 plugs its meaning list in here when the app starts. */
+  useMeaning(ranker: MeaningRanker): void {
+    this.meaningRanker = ranker;
+  }
 
   async search(query: SearchQueryDto, ability: AppAbility) {
     const editor = editsKnowledge(ability);
@@ -73,6 +104,25 @@ export class KnowledgeSearchService {
       q ?? withoutSystem(issue!.description),
       q ? 'typed' : 'issue',
     );
+    // Word and meaning lists merged by fusion; a result in only the meaning list is MEANING
+    const meaning = await this.meaningList(
+      q ?? null,
+      q ? null : query.issueId!,
+    );
+    const byMeaning = new Set<string>();
+    if (meaning) {
+      const words = [...hits.values()]
+        .sort((a, b) => b.rank - a.rank)
+        .map((h) => h.id);
+      for (const [id, score] of fuse([words, meaning])) {
+        const hit = hits.get(id);
+        if (hit) hit.rank = score;
+        else {
+          hits.set(id, { id, rank: score, highlight: null });
+          byMeaning.add(id);
+        }
+      }
+    }
     const where: Prisma.KnowledgeEntryWhereInput = {
       id: { in: [...hits.keys()] },
       // Without knowledge.edit only Active guides, whatever view is sent
@@ -104,14 +154,29 @@ export class KnowledgeSearchService {
       data: rows.slice(start, start + limit).map((r) => ({
         ...rowView(r, editor),
         highlight: hits.get(r.entry.id)!.highlight,
-        matchedBy: 'WORDS' as const,
+        matchedBy: byMeaning.has(r.entry.id)
+          ? ('MEANING' as const)
+          : ('WORDS' as const),
         madeForTruck:
           truck !== null &&
           r.applies.pins.some((p) => !p.retired && p.vehicleId === truck.id),
       })),
       total: rows.length,
-      meaning: false,
+      meaning: meaning !== null,
     };
+  }
+
+  private async meaningList(
+    text: string | null,
+    issueId: string | null,
+  ): Promise<string[] | null> {
+    if (!this.meaningRanker) return null;
+    try {
+      return await this.meaningRanker({ text, issueId });
+    } catch {
+      // A failed meaning list is a words only answer (spec 0042, AC-18)
+      return null;
+    }
   }
 
   /** Full text hits ranked 1 and up from their place, typo matches below every one of them. */
