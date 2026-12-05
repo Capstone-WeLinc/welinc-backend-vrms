@@ -16,8 +16,12 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { RepairStatus } from '@prisma/client';
+import { FixFeedbackReason, RepairStatus } from '@prisma/client';
 import { IsQuarterStep } from '../../knowledge/dto/entry-fields.dto';
+
+const NOT_FOLLOWED_REASONS = Object.values(FixFeedbackReason).filter(
+  (r) => r !== FixFeedbackReason.UNSAFE,
+);
 
 // Spec 0007, AC-31: "What fixed it" for one issue, sent on the move to For verification.
 export class IssueResolutionDto {
@@ -40,6 +44,11 @@ export class IssueResolutionDto {
   @IsOptional()
   @IsBoolean()
   followedKnownFix?: boolean;
+
+  // Spec 0044 AC-33: the one tap reason when "Followed the known fix" is unticked. No Unsafe
+  @IsOptional()
+  @IsIn(NOT_FOLLOWED_REASONS)
+  notFollowedReason?: FixFeedbackReason;
 }
 
 export class UpdateRepairStatusDto {

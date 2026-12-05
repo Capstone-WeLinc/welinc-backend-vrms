@@ -1,6 +1,6 @@
 import { issueReview } from './issue-reviews';
 import { BadRequestException } from '@nestjs/common';
-import { Prisma, RepairStatus } from '@prisma/client';
+import { FixFeedbackReason, Prisma, RepairStatus } from '@prisma/client';
 
 // Spec 0007, AC-27 to AC-31: what a ticket's issues carry from the knowledge base, and the
 // "What fixed it" rules on the move to For verification. Pure, so the rules test without a database.
@@ -110,6 +110,8 @@ export type ResolutionInput = {
   resolutionNote?: string;
   hoursSpent?: number;
   followedKnownFix?: boolean;
+  // Spec 0044 AC-33
+  notFollowedReason?: FixFeedbackReason;
 };
 
 type TicketIssue = {

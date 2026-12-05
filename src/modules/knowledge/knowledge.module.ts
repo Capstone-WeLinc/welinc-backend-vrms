@@ -11,6 +11,7 @@ import { KnowledgeVersionsService } from './knowledge-versions.service';
 import { KnowledgeLookupsService } from './knowledge-lookups.service';
 
 import { KnowledgeSearchService } from './knowledge-search.service';
+import { KnowledgeFeedbackService } from './knowledge-feedback.service';
 import { KnowledgeOffersService } from './knowledge-offers.service';
 
 @Module({
@@ -25,6 +26,7 @@ import { KnowledgeOffersService } from './knowledge-offers.service';
     KnowledgeLookupsService,
     KnowledgeSearchService,
     KnowledgeOffersService,
+    KnowledgeFeedbackService,
   ],
   exports: [KnowledgeEntriesService],
 })

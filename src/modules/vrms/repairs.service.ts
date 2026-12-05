@@ -132,6 +132,7 @@ import {
 } from './dto/link-issue-knowledge.dto';
 import { loadStats } from '../knowledge/knowledge-stats';
 import { matchRepeat, matchTicketRepeats } from '../knowledge/repeat-matcher';
+import { saveNotFollowed } from '../knowledge/knowledge-feedback';
 import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
@@ -1304,6 +1305,28 @@ export class RepairsService {
           }),
         },
       );
+      // Spec 0044 AC-33: the one tap reason, saved with the move
+      for (const issue of ticket.issues) {
+        const r = resolutions?.get(issue.id);
+        if (
+          r?.followedKnownFix === false &&
+          r.notFollowedReason &&
+          issue.knowledgeEntryId
+        ) {
+          await saveNotFollowed(tx, {
+            issueId: issue.id,
+            entryId: issue.knowledgeEntryId,
+            entryVersion: issue.knowledgeVersion ?? 1,
+            reason: r.notFollowedReason,
+            note: null,
+            author: {
+              createdById: user.sub,
+              createdByName: user.name ?? null,
+              createdByEmail: user.email,
+            },
+          });
+        }
+      }
       // Spec 0031: the move's notification, queued by applyStatusMove
       await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({

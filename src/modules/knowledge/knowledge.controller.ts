@@ -41,6 +41,8 @@ import {
 } from './dto/lookups.dto';
 import { KnowledgeLookupsService } from './knowledge-lookups.service';
 import { SearchQueryDto } from './dto/search-query.dto';
+import { ClearFeedbackDto, CreateFeedbackDto } from './dto/feedback.dto';
+import { KnowledgeFeedbackService } from './knowledge-feedback.service';
 import { RecordOffersDto } from './dto/offers.dto';
 import { KnowledgeOffersService } from './knowledge-offers.service';
 import { KnowledgeSearchService } from './knowledge-search.service';
@@ -69,6 +71,7 @@ export class KnowledgeController {
     private readonly lookups: KnowledgeLookupsService,
     private readonly searching: KnowledgeSearchService,
     private readonly offers: KnowledgeOffersService,
+    private readonly feedback: KnowledgeFeedbackService,
   ) {}
 
   // ── Categories ──────────────────────────────────────────────────────────
@@ -178,6 +181,30 @@ export class KnowledgeController {
     @CurrentAbility() ability: AppAbility,
   ) {
     await this.offers.record(dto, req.user, ability);
+  }
+
+  // ── Feedback (spec 0044, AC-31 to AC-33) ─────────────────────────────────
+
+  @RequirePermission('knowledge.suggest')
+  @Post('feedback')
+  createFeedback(
+    @Body() dto: CreateFeedbackDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.feedback.create(dto, req.user, ability);
+  }
+
+  @RequirePermission('knowledge.edit')
+  @Post('feedback/:id/clear')
+  @HttpCode(200)
+  clearFeedback(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ClearFeedbackDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.feedback.clear(id, dto, req.user, ability);
   }
 
   // ── Entries ─────────────────────────────────────────────────────────────
