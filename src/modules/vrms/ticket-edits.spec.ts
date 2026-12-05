@@ -82,6 +82,13 @@ function setup(
   bounds: { before?: Bound; after?: Bound } = {},
 ) {
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     repairTicket: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockResolvedValue({}),

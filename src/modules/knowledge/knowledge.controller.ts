@@ -41,6 +41,8 @@ import {
 } from './dto/lookups.dto';
 import { KnowledgeLookupsService } from './knowledge-lookups.service';
 import { SearchQueryDto } from './dto/search-query.dto';
+import { RecordOffersDto } from './dto/offers.dto';
+import { KnowledgeOffersService } from './knowledge-offers.service';
 import { KnowledgeSearchService } from './knowledge-search.service';
 import { JwtUser } from './knowledge-actor';
 import { KnowledgeCategoriesService } from './knowledge-categories.service';
@@ -66,6 +68,7 @@ export class KnowledgeController {
     private readonly versions: KnowledgeVersionsService,
     private readonly lookups: KnowledgeLookupsService,
     private readonly searching: KnowledgeSearchService,
+    private readonly offers: KnowledgeOffersService,
   ) {}
 
   // ── Categories ──────────────────────────────────────────────────────────
@@ -162,6 +165,19 @@ export class KnowledgeController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.searching.search(query, ability);
+  }
+
+  // ── Offers (spec 0044, AC-38) ───────────────────────────────────────────
+
+  @RequirePermission('knowledge.view')
+  @Post('offers')
+  @HttpCode(204)
+  async recordOffers(
+    @Body() dto: RecordOffersDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    await this.offers.record(dto, req.user, ability);
   }
 
   // ── Entries ─────────────────────────────────────────────────────────────

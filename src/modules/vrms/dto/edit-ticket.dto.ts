@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
+import { OfferDto } from '../../knowledge/dto/offers.dto';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsEnum,
@@ -93,6 +95,14 @@ const trim = ({ value }: { value: unknown }) =>
 
 /** PATCH /vrms/repairs/:id/issues/:issueId: the system and the text after "[System] " (AC-15). */
 export class EditIssueDto extends TicketEditDto {
+  // Spec 0044 AC-38: the fixes shown beside the edited text
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => OfferDto)
+  offers?: OfferDto[];
+
   @IsUUID('all', { message: 'Choose a system.' })
   categoryId: string;
 

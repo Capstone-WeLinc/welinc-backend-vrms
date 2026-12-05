@@ -132,6 +132,13 @@ function setupLink(
   } = {},
 ) {
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     // Spec 0029 (child 0005): no retirement waits
     retirementRequest: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -165,6 +172,13 @@ function setupLink(
       findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(null),
     },
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+
     repairIssue: {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null),
@@ -262,6 +276,7 @@ describe('RepairsService.linkKnowledge', () => {
       where: { id: ISSUE },
       data: {
         knowledgeEntryId: entry.id,
+        knowledgeVersion: null,
         ...NO_REVIEW,
         steps: { create: entry.steps },
       },
@@ -310,7 +325,12 @@ describe('RepairsService.linkKnowledge', () => {
     expect(prisma.knowledgeEntry.findFirst).not.toHaveBeenCalled();
     expect(tx.repairIssue.update).toHaveBeenCalledWith({
       where: { id: ISSUE },
-      data: { knowledgeEntryId: null, ...NO_REVIEW, steps: undefined },
+      data: {
+        knowledgeEntryId: null,
+        knowledgeVersion: null,
+        ...NO_REVIEW,
+        steps: undefined,
+      },
     });
     expect(tx.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -431,6 +451,13 @@ describe('RepairsService.create with a common issue', () => {
       lookupValue: {
         findFirst: jest.fn().mockResolvedValue({ name: 'Metro Freight Corp' }),
       },
+      knowledgeOffer: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+      },
+
       repairIssue: {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockResolvedValue(null),
@@ -494,15 +521,19 @@ describe('RepairsService.create with a common issue', () => {
     ];
     expect(args.data.issues.create).toEqual([
       {
+        id: expect.any(String) as string,
         description: '[Brakes] Wear and tear: grinding',
         categoryId: 'cat-brakes',
         knowledgeEntryId: entry.id,
+        knowledgeVersion: null,
         steps: { create: entry.steps },
       },
       {
+        id: expect.any(String) as string,
         description: '[Brakes] Unknown: noise',
         categoryId: 'cat-brakes',
         knowledgeEntryId: null,
+        knowledgeVersion: null,
       },
     ]);
   });

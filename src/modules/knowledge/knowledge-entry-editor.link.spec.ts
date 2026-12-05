@@ -32,6 +32,13 @@ function setup(stepCounts: Record<string, number>) {
     repairTicket: { repairStatus: RepairStatus.IN_PROGRESS },
   }));
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     repairIssue: {
       findMany: jest.fn().mockResolvedValue(issues),
       findUnique: jest.fn().mockResolvedValue(null),

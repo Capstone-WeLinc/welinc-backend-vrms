@@ -69,6 +69,13 @@ function makeTx(
 ) {
   const calls: string[] = [];
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     repairTicket: {
       updateMany: jest.fn(() => {
         calls.push('ticket');
@@ -814,7 +821,13 @@ describe('applyStatusMove with the override option', () => {
     expect(data).not.toHaveProperty('verifiedByUserId');
     expect(calls).not.toContain('photos');
     // Spec 0035 child 0002, AC-46: the override close skips the issue check rule
-    expect(raw.repairIssue.findMany).not.toHaveBeenCalled();
+    // (the offers settle reads the issues' links, selecting only id and knowledgeEntryId)
+    expect(
+      raw.repairIssue.findMany.mock.calls.filter(
+        ([arg]: [{ select?: { knowledgeEntryId?: boolean } }]) =>
+          !arg.select?.knowledgeEntryId,
+      ),
+    ).toHaveLength(0);
     expect(queued).toHaveBeenCalledWith(
       expect.anything(),
       'ticket-1',

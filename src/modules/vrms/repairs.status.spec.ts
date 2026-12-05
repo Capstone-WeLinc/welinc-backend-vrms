@@ -123,6 +123,13 @@ function setup(
   // Separate mocks: the transaction's count is the rule check, prisma's is the response read
   const rows = photoRows(opts.photos?.before ?? 1, opts.photos?.after ?? 1);
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
     // Spec 0038: the detail's outside shop job
     outsourcedJob: {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -131,6 +132,7 @@ import {
 } from './dto/link-issue-knowledge.dto';
 import { loadStats } from '../knowledge/knowledge-stats';
 import { matchRepeat, matchTicketRepeats } from '../knowledge/repeat-matcher';
+import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
 import { EmbeddingService } from '../ai/embedding.service';
@@ -572,6 +574,7 @@ export class RepairsService {
         {
           id: string;
           name: string;
+          version: number | null;
           steps: { position: number; text: string }[];
         }
       >;
@@ -662,6 +665,8 @@ export class RepairsService {
     );
     // Spec 0030, AC-1: the due date's own audit row sorts 1 ms after the create rows
     const dueRowAt = stampedAt(now, events.length);
+    // Spec 0044 AC-38: ids chosen up front so each issue's offers can be written with it
+    const issueIds = dto.issues.map(() => randomUUID());
     const ticket = await tx.repairTicket.create({
       data: {
         repairNumber,
@@ -681,11 +686,12 @@ export class RepairsService {
         statusChangedAt: now,
         // Linked issues get a copy of the entry's steps (the CREATED row covers the link, no KNOWLEDGE_LINK)
         issues: {
-          create: dto.issues.map((issue) => {
+          create: dto.issues.map((issue, index) => {
             const entry = issue.knowledgeEntryId
               ? entries.get(issue.knowledgeEntryId)
               : undefined;
             return {
+              id: issueIds[index],
               // A blank description with a linked entry takes the entry's name (spec 0016, AC-5)
               description: issueDescription(
                 categories.get(issue.categoryId)!.name,
@@ -695,6 +701,7 @@ export class RepairsService {
               ),
               categoryId: issue.categoryId,
               knowledgeEntryId: entry?.id ?? null,
+              knowledgeVersion: entry?.version ?? null,
               ...(entry
                 ? {
                     steps: {
@@ -749,6 +756,19 @@ export class RepairsService {
       at: dueRowAt,
       skipBmsUpdate: true,
     });
+    // Spec 0044 AC-38: what the form showed, then the picked fix settles the rest
+    for (const [index, issue] of dto.issues.entries()) {
+      if (issue.offers?.length) {
+        await recordOffers(tx, issueIds[index], issue.offers, reporter.userId);
+      }
+      await offersOnLink(
+        tx,
+        issueIds[index],
+        issue.knowledgeEntryId ?? null,
+        null,
+        now,
+      );
+    }
     // Spec 0044 AC-49: the word repeat link of each new issue
     await matchTicketRepeats(
       tx,
@@ -1604,6 +1624,7 @@ export class RepairsService {
         where: { id: issueId },
         data: {
           knowledgeEntryId: entry?.id ?? null,
+          knowledgeVersion: entry?.version ?? null,
           // Spec 0035 child 0002: another known fix is other work, so the verifier's mark goes
           ...NO_REVIEW,
           ...(entry && !issue.categoryId
@@ -1633,6 +1654,13 @@ export class RepairsService {
           ),
         },
       });
+      await offersOnLink(
+        tx,
+        issueId,
+        entry?.id ?? null,
+        issue.knowledgeEntryId,
+        now,
+      );
       // Spec 0044 AC-49: a link change re-checks the repeat link
       await matchRepeat(
         tx,
