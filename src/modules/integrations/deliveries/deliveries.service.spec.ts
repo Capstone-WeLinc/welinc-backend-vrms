@@ -190,6 +190,26 @@ describe('DeliveriesService.list (AC-22)', () => {
     expect(where.AND).toContainEqual({ status: { not: 'FAILED' } });
   });
 
+  it('leaves out email and push that did not fail, unless asked for', async () => {
+    const hidden = {
+      NOT: { target: { in: ['EMAIL', 'PUSH'] }, status: { not: 'FAILED' } },
+    };
+    const base = async (query: Parameters<DeliveriesService['list']>[0]) => {
+      const { service, prisma } = setup();
+      prisma.delivery.findMany.mockResolvedValue([]);
+      await service.list(query);
+      const [[{ where }]] = prisma.delivery.findMany.mock.calls as [
+        [{ where: { AND: unknown[] } }],
+      ];
+      return where.AND[0];
+    };
+    expect(await base({})).toEqual(hidden);
+    expect(await base({ target: 'EMAIL' })).toEqual({ target: 'EMAIL' });
+    expect(await base({ kind: 'NOTIFICATION_PUSH' })).toEqual({
+      kind: 'NOTIFICATION_PUSH',
+    });
+  });
+
   it('refuses a cursor it did not make', async () => {
     await expect(
       setup().service.list({ cursor: 'nope' }),
