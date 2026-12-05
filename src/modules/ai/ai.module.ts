@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../../config/env';
 import SharedModule from '../../shared/shared.module';
+import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { AiGateway } from './ai-gateway.service';
 import { AiPauseService } from './ai-pause.service';
 import { AI_PROVIDER } from './ai-provider';
@@ -15,6 +16,10 @@ import { AiJobQueue } from './jobs/ai-job-queue';
 import { AiJobWorker } from './jobs/ai-job-worker';
 import { FlagsService } from './flags/flags.service';
 import { OutcomesService } from './outcomes/outcomes.service';
+import {
+  GuideWordSearch,
+  KnowledgeGuideWordSearch,
+} from './hints/guide-word-search';
 import { HintsService } from './hints/hints.service';
 import { TidyService } from './tidy/tidy.service';
 import { AiTriggers } from './suggestions/ai-triggers';
@@ -25,7 +30,7 @@ import { OllamaProvider } from './ollama.provider';
 
 // Spec 0013: AI diagnosis and issue embeddings, on the VRMS database only
 @Module({
-  imports: [SharedModule],
+  imports: [SharedModule, KnowledgeModule],
   controllers: [AiController, SuggestionsController],
   providers: [
     {
@@ -45,6 +50,7 @@ import { OllamaProvider } from './ollama.provider';
     SuggestionPipeline,
     SuggestionsService,
     HintsService,
+    { provide: GuideWordSearch, useClass: KnowledgeGuideWordSearch },
     FlagsService,
     OutcomesService,
     TidyService,

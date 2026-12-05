@@ -139,6 +139,7 @@ import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
 import { EmbeddingService } from '../ai/embedding.service';
+import { acceptSuggestion } from '../ai/suggestions/suggestion-accept';
 import {
   NotificationsService,
   personActor,
@@ -1643,6 +1644,18 @@ export class RepairsService {
       });
       if (count === 0) throw new ConflictException(STALE_TICKET);
 
+      // Spec 0042, AC-11: Use this fix on an AI suggestion stamps it accepted, or answers 409
+      if (dto.suggestionId) {
+        await acceptSuggestion(tx, {
+          suggestionId: dto.suggestionId,
+          issueId,
+          entryId: entry?.id ?? null,
+          embedModel: this.embeddings.model,
+          user,
+          now,
+        });
+      }
+
       // Spec 0023, AC-14: the checklist lock moves before the steps are replaced, so an Edit
       // steps dialog opened before this relink gets 409, and a running save finishes first
       await tx.repairIssue.update({
@@ -1715,6 +1728,8 @@ export class RepairsService {
       });
     });
 
+    // Spec 0042, AC-6: a link change asks for fresh suggestions; never awaited
+    void this.embeddings.suggestAgainInBackground(id);
     this.logger.log(
       `Known fix on ${ticket.repairNumber} issue ${issueId} set to ${entry?.name ?? 'none'} by ${user.email}`,
     );

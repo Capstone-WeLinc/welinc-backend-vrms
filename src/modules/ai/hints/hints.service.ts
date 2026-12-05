@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { AuthUser } from '../../../auth/account-check';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
@@ -8,7 +8,7 @@ import { readableTickets } from '../../vrms/ticket-access';
 import { AiGateway } from '../ai-gateway.service';
 import type { HintsDto } from '../dto/hints.dto';
 import { embeddingText, vectorLiteral } from '../embedding.service';
-import { GuideWordSearch, NoGuideWordSearch } from './guide-word-search';
+import { GuideWordSearch } from './guide-word-search';
 import {
   alreadyListed,
   daysBetween,
@@ -36,16 +36,12 @@ type Near = { id: string; ticketId: string; closedAt: Date | null };
 /** Hints while an issue is typed (spec 0042, AC-15, AC-16). AI trouble is a words only answer, never an error. */
 @Injectable()
 export class HintsService {
-  private readonly words: GuideWordSearch;
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly ai: AiGateway,
-    @Optional() words?: GuideWordSearch,
-  ) {
-    this.words = words ?? new NoGuideWordSearch();
-  }
+    private readonly words: GuideWordSearch,
+  ) {}
 
   async hints(
     dto: HintsDto,
@@ -62,7 +58,7 @@ export class HintsService {
       dto.text,
       ...(dto.draftIssues ?? []),
     ]);
-    if (!vectors) return this.byWords(dto.text);
+    if (!vectors) return this.byWords(dto.text, ability);
 
     const [typed, ...drafts] = vectors;
     const floor = this.settings.get('ai.repeat_match') / 100;
@@ -100,8 +96,8 @@ export class HintsService {
     }
   }
 
-  private async byWords(text: string): Promise<HintsView> {
-    const hits = await this.words.search(text, HINT_LIMIT);
+  private async byWords(text: string, ability: AppAbility): Promise<HintsView> {
+    const hits = await this.words.search(text, HINT_LIMIT, ability);
     return {
       meaning: false,
       knownFixes: hits.map((h) => ({ ...h, match: null })),

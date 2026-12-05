@@ -9,6 +9,13 @@ export class FakeEmbeddings {
     return Promise.resolve();
   }
 
+  readonly suggestCalls: string[] = [];
+
+  suggestAgainInBackground(ticketId: string): Promise<void> {
+    this.suggestCalls.push(ticketId);
+    return Promise.resolve();
+  }
+
   asService(): EmbeddingService {
     return this as unknown as EmbeddingService;
   }

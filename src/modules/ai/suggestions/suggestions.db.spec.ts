@@ -7,9 +7,11 @@ import { AiGateway } from '../ai-gateway.service';
 import { AiPauseService } from '../ai-pause.service';
 import { FakeAiProvider, fakeVector } from '../ai-provider.fake';
 import { AiProviderError } from '../ai-provider';
+import type { AiTriggers } from './ai-triggers';
 import { EmbeddingService, vectorLiteral } from '../embedding.service';
 import { AiJobQueue } from '../jobs/ai-job-queue';
 import type { AiJobWorker } from '../jobs/ai-job-worker';
+import { acceptSuggestion } from './suggestion-accept';
 import { SuggestionPipeline } from './suggestion-pipeline';
 import { SuggestionsService } from './suggestions.service';
 
@@ -64,7 +66,9 @@ suite('per issue suggestions', () => {
       new AiPauseService(prisma, settings),
       provider,
     );
-    const embeddings = new EmbeddingService(prisma, settings, ai);
+    const embeddings = new EmbeddingService(prisma, settings, ai, {
+      ticketChanged: () => Promise.resolve(),
+    } as unknown as AiTriggers);
     queue = new AiJobQueue(prisma);
     service = new SuggestionsService(
       prisma,
@@ -230,5 +234,67 @@ suite('per issue suggestions', () => {
     provider.configured = true;
     expect(view.aiUsable).toBe(false);
     expect(view.issues.every((i) => i.suggestion === null)).toBe(true);
+  });
+
+  describe('Use this fix (AC-11)', () => {
+    const accept = (suggestionId: string, entryId: string | null) =>
+      db.$transaction((tx) =>
+        acceptSuggestion(tx, {
+          suggestionId,
+          issueId: ids.brakes,
+          entryId,
+          embedModel: 'fake-embed',
+          user: { sub: admin.sub, name: 'Chief', email: admin.email },
+          now: new Date(),
+        }),
+      );
+    const current = async () => {
+      const row = await db.aiIssueSuggestion.findFirstOrThrow({
+        where: { repairIssueId: ids.brakes, isCurrent: true },
+      });
+      return row;
+    };
+
+    it('refuses another fix, a guess and a stale suggestion with SUGGESTION_STALE', async () => {
+      const row = await current();
+      await expect(accept(row.id, ids.wiring)).rejects.toMatchObject({
+        response: { code: 'SUGGESTION_STALE' },
+      });
+      await expect(accept(row.id, null)).rejects.toMatchObject({
+        response: { code: 'SUGGESTION_STALE' },
+      });
+      await db.repairIssue.update({
+        where: { id: ids.brakes },
+        data: { description: `soft brake pedal, new words ${tag}` },
+      });
+      await expect(accept(row.id, ids.entry)).rejects.toMatchObject({
+        response: { code: 'SUGGESTION_STALE' },
+      });
+      await db.repairIssue.update({
+        where: { id: ids.brakes },
+        data: { description: `soft brake pedal ${tag}` },
+      });
+    });
+
+    it('stamps accepted with the accepter, once', async () => {
+      const row = await current();
+      await accept(row.id, ids.entry);
+      const first = await db.aiIssueSuggestion.findUniqueOrThrow({
+        where: { id: row.id },
+      });
+      expect(first).toMatchObject({
+        acceptedByUserId: admin.sub,
+        acceptedByName: 'Chief',
+      });
+      expect(first.acceptedAt).not.toBeNull();
+      await accept(row.id, ids.entry);
+      expect(
+        (
+          await db.aiIssueSuggestion.findUniqueOrThrow({
+            where: { id: row.id },
+          })
+        ).acceptedAt,
+      ).toEqual(first.acceptedAt);
+    });
   });
 });

@@ -10,6 +10,7 @@ import {
   BACKGROUND_EMBED,
 } from './ai-gateway.service';
 import { EMBED_BATCH_SIZE } from './ai-provider';
+import { AiTriggers } from './suggestions/ai-triggers';
 
 type IssueText = { id: string; description: string };
 type CandidateRow = IssueText & {
@@ -77,6 +78,7 @@ export class EmbeddingService {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly ai: AiGateway,
+    private readonly triggers: AiTriggers,
   ) {}
 
   /** False while AI is off or no key is set: nothing is embedded (AC-17, AC-20). */
@@ -94,17 +96,40 @@ export class EmbeddingService {
    */
   async embedIssuesInBackground(issueIds: string[]): Promise<void> {
     try {
-      if (!this.enabled || issueIds.length === 0) return;
+      if (issueIds.length === 0) return;
       const issues = await this.prisma.repairIssue.findMany({
         where: { id: { in: issueIds } },
-        select: { id: true, description: true },
+        select: { id: true, description: true, repairTicketId: true },
       });
+      // A saved ticket or issue text asks for fresh suggestions, whatever embedding does (AC-6)
+      await this.suggestAgain([
+        ...new Set(issues.map((i) => i.repairTicketId)),
+      ]);
+      if (!this.enabled) return;
       await this.embedIssues(issues);
     } catch (err) {
       this.logger.warn(
         `Embedding ${issueIds.length} issue(s) failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * Called after a link change, never awaited: queues the ticket's suggestions again (AC-6).
+   * Catches and logs every error, like the embedding above.
+   */
+  async suggestAgainInBackground(ticketId: string): Promise<void> {
+    try {
+      await this.suggestAgain([ticketId]);
+    } catch (err) {
+      this.logger.warn(
+        `Queueing suggestions for ${ticketId} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async suggestAgain(ticketIds: string[]): Promise<void> {
+    for (const id of ticketIds) await this.triggers.ticketChanged(id);
   }
 
   /** Embeds and stores the issues, up to EMBED_BATCH_SIZE per provider call. Throws on failure. */

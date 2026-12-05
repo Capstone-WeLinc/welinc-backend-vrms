@@ -3613,6 +3613,180 @@
         ]
       }
     },
+    "/vrms/knowledge/components": {
+      "get": {
+        "operationId": "KnowledgeController_listComponents",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      },
+      "post": {
+        "operationId": "KnowledgeController_createComponent",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateComponentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/components/{id}": {
+      "patch": {
+        "operationId": "KnowledgeController_updateComponent",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateComponentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
     "/vrms/knowledge/entries": {
       "get": {
         "operationId": "KnowledgeController_listEntries",
@@ -3658,7 +3832,31 @@
               "enum": [
                 "seen",
                 "updated",
-                "name"
+                "name",
+                "used",
+                "lowest_rate"
+              ]
+            }
+          },
+          {
+            "name": "model",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maxLength": 201,
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "needs-review",
+                "drafts",
+                "inactive"
               ]
             }
           },
@@ -3956,6 +4154,322 @@
         ]
       }
     },
+    "/vrms/knowledge/entries/{id}/draft": {
+      "delete": {
+        "operationId": "KnowledgeController_discardDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      },
+      "get": {
+        "operationId": "KnowledgeController_getDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      },
+      "put": {
+        "operationId": "KnowledgeController_saveDraft",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/entries/{id}/publish": {
+      "post": {
+        "operationId": "KnowledgeController_publishEntry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishEntryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/entries/{id}/restore": {
+      "post": {
+        "operationId": "KnowledgeController_restoreEntry",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreVersionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
     "/vrms/knowledge/entries/{id}/status": {
       "patch": {
         "operationId": "KnowledgeController_setEntryStatus",
@@ -4024,10 +4538,353 @@
         ]
       }
     },
+    "/vrms/knowledge/entries/{id}/versions": {
+      "get": {
+        "operationId": "KnowledgeController_entryVersions",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/entries/{id}/versions/{number}": {
+      "get": {
+        "operationId": "KnowledgeController_entryVersion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "number",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "compare",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
     "/vrms/knowledge/entries/options": {
       "get": {
         "operationId": "KnowledgeController_entryOptions",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/offers": {
+      "post": {
+        "operationId": "KnowledgeController_recordOffers",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordOffersDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/search": {
+      "get": {
+        "operationId": "KnowledgeController_search",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minLength": 1,
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "issueId",
+            "required": false,
+            "in": "query",
+            "description": "Alone: search by the issue's text. With q: only its truck orders the rows.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "vehicleId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "system",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "model",
+            "required": false,
+            "in": "query",
+            "description": "\"make|model\", lowercased, as GET entries lists them.",
+            "schema": {
+              "maxLength": 201,
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "needs-review",
+                "drafts",
+                "inactive"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "best",
+                "used",
+                "lowest_rate",
+                "name",
+                "updated"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 20,
+              "type": "number"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "type": "number"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -4312,6 +5169,243 @@
         },
         "responses": {
           "201": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/synonyms": {
+      "get": {
+        "operationId": "KnowledgeController_listSynonyms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      },
+      "post": {
+        "operationId": "KnowledgeController_createSynonyms",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SynonymGroupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      }
+    },
+    "/vrms/knowledge/synonyms/{id}": {
+      "delete": {
+        "operationId": "KnowledgeController_deleteSynonyms",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Knowledge Base"
+        ]
+      },
+      "patch": {
+        "operationId": "KnowledgeController_updateSynonyms",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSynonymGroupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
             "description": ""
           },
           "400": {
@@ -10320,7 +11414,8 @@
                 "SAVED_REPORT_SHARED",
                 "SAVED_REPORT_UNSHARED",
                 "SAVED_REPORT_DELETED",
-                "REPORT_SENT"
+                "REPORT_SENT",
+                "KNOWLEDGE_UPDATED"
               ]
             }
           },
@@ -10408,7 +11503,8 @@
                   "SAVED_REPORT_SHARED",
                   "SAVED_REPORT_UNSHARED",
                   "SAVED_REPORT_DELETED",
-                  "REPORT_SENT"
+                  "REPORT_SENT",
+                  "KNOWLEDGE_UPDATED"
                 ]
               }
             }
@@ -13530,6 +14626,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "offers": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferDto"
+            }
+          },
           "rootCause": {
             "type": "string",
             "maxLength": 100
@@ -13864,6 +14967,24 @@
           "name"
         ]
       },
+      "CreateComponentDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 50
+          }
+        },
+        "required": [
+          "categoryId",
+          "name"
+        ]
+      },
       "CreateEntryDto": {
         "type": "object",
         "properties": {
@@ -13873,6 +14994,9 @@
               "DRAFT",
               "ACTIVE"
             ]
+          },
+          "publish": {
+            "type": "boolean"
           },
           "linkIssueIds": {
             "maxItems": 200,
@@ -13939,14 +15063,32 @@
             "maxItems": 20,
             "type": "array",
             "items": {
+              "$ref": "#/components/schemas/PartLineDto"
+            }
+          },
+          "componentId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "truckModels": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TruckModelDto"
+            }
+          },
+          "vehicleIds": {
+            "uniqueItems": true,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
               "type": "string",
-              "maxLength": 100,
-              "minLength": 2
+              "format": "uuid"
             }
           }
         },
         "required": [
-          "status",
           "name",
           "categoryId",
           "suggestedPriority",
@@ -14329,6 +15471,13 @@
       "EditIssueDto": {
         "type": "object",
         "properties": {
+          "offers": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferDto"
+            }
+          },
           "categoryId": {
             "type": "string",
             "format": "uuid"
@@ -15122,6 +16271,11 @@
           },
           "lastUpdatedAt": {
             "type": "string"
+          },
+          "suggestionId": {
+            "type": "string",
+            "description": "Spec 0042, AC-11: Use this fix on an AI suggestion; stamps it accepted with the link.",
+            "format": "uuid"
           }
         },
         "required": [
@@ -15273,7 +16427,8 @@
             "type": "string",
             "enum": [
               "REPAIR_TICKET",
-              "REFERRAL"
+              "REFERRAL",
+              "KNOWLEDGE_ENTRY"
             ]
           },
           "id": {
@@ -15300,6 +16455,43 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "OfferDto": {
+        "type": "object",
+        "properties": {
+          "entryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rank": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "AI",
+              "WORD_SEARCH"
+            ]
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "TICKET_PANEL",
+              "REPAIR_FORM",
+              "PHONE",
+              "AI_SUGGESTION",
+              "AI_TYPING"
+            ]
+          }
+        },
+        "required": [
+          "entryId",
+          "rank",
+          "source",
+          "surface"
         ]
       },
       "OpenJobStatus": {
@@ -15672,6 +16864,39 @@
           "name"
         ]
       },
+      "PartLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "quantity": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "partNumber": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 60
+          },
+          "estimatedUnitCost": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0.01,
+            "maximum": 999999.99
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
       "PreferenceChangeDto": {
         "type": "object",
         "properties": {
@@ -15817,6 +17042,31 @@
           "customized"
         ]
       },
+      "PublishEntryDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "fixesFlagIds": {
+            "description": "Open Unsafe flags this version fixes.",
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "description": "The draft's updatedAt, or the never published fix's."
+          }
+        },
+        "required": [
+          "lastUpdatedAt"
+        ]
+      },
       "PushChoiceReply": {
         "type": "object",
         "properties": {
@@ -15849,6 +17099,27 @@
         "required": [
           "id",
           "pushAvailable"
+        ]
+      },
+      "RecordOffersDto": {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "offers": {
+            "minItems": 1,
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferDto"
+            }
+          }
+        },
+        "required": [
+          "issueId",
+          "offers"
         ]
       },
       "ReferralAcceptedView": {
@@ -15911,6 +17182,13 @@
           "categoryId": {
             "type": "string",
             "format": "uuid"
+          },
+          "offers": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferDto"
+            }
           }
         },
         "required": [
@@ -16192,6 +17470,13 @@
             "type": "string",
             "format": "uuid"
           },
+          "offers": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferDto"
+            }
+          },
           "rootCause": {
             "type": "string",
             "maxLength": 100
@@ -16363,6 +17648,24 @@
           "status"
         ]
       },
+      "RestoreVersionDto": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "number",
+            "minimum": 1
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "number",
+          "note"
+        ]
+      },
       "RetirementDecisionAcceptedView": {
         "type": "object",
         "properties": {
@@ -16508,6 +17811,104 @@
         },
         "required": [
           "checklistVersion",
+          "steps"
+        ]
+      },
+      "SaveDraftDto": {
+        "type": "object",
+        "properties": {
+          "baseVersion": {
+            "type": "number",
+            "minimum": 1
+          },
+          "lastUpdatedAt": {
+            "type": "string",
+            "description": "The draft's updatedAt as loaded; left out only when there was no draft yet."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 100
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "suggestedPriority": {
+            "type": "string",
+            "enum": [
+              "CRITICAL",
+              "LOW",
+              "MEDIUM",
+              "HIGH"
+            ]
+          },
+          "estimatedHours": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0.25,
+            "maximum": 200
+          },
+          "symptoms": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1000
+          },
+          "descriptionTemplate": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000
+          },
+          "safetyNotes": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "steps": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 300,
+              "minLength": 3
+            }
+          },
+          "parts": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartLineDto"
+            }
+          },
+          "componentId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "truckModels": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TruckModelDto"
+            }
+          },
+          "vehicleIds": {
+            "uniqueItems": true,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "baseVersion",
+          "name",
+          "categoryId",
+          "suggestedPriority",
+          "symptoms",
           "steps"
         ]
       },
@@ -16888,6 +18289,24 @@
             "format": "uuid"
           }
         }
+      },
+      "SynonymGroupDto": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "minItems": 2,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 40,
+              "minLength": 1
+            }
+          }
+        },
+        "required": [
+          "words"
+        ]
       },
       "TicketAbilitiesView": {
         "type": "object",
@@ -18991,6 +20410,24 @@
           "canWithdraw"
         ]
       },
+      "TruckModelDto": {
+        "type": "object",
+        "properties": {
+          "make": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "model"
+        ]
+      },
       "UnlockTicketDto": {
         "type": "object",
         "properties": {
@@ -19107,6 +20544,29 @@
           "lastUpdatedAt"
         ]
       },
+      "UpdateComponentDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 50
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "sortOrder": {
+            "type": "number",
+            "minimum": 0
+          },
+          "lastUpdatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lastUpdatedAt"
+        ]
+      },
       "UpdateCostsDto": {
         "type": "object",
         "properties": {
@@ -19195,9 +20655,28 @@
             "maxItems": 20,
             "type": "array",
             "items": {
+              "$ref": "#/components/schemas/PartLineDto"
+            }
+          },
+          "componentId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "truckModels": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TruckModelDto"
+            }
+          },
+          "vehicleIds": {
+            "uniqueItems": true,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
               "type": "string",
-              "maxLength": 100,
-              "minLength": 2
+              "format": "uuid"
             }
           }
         },
@@ -19393,6 +20872,28 @@
             "type": "boolean"
           }
         }
+      },
+      "UpdateSynonymGroupDto": {
+        "type": "object",
+        "properties": {
+          "words": {
+            "minItems": 2,
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 40,
+              "minLength": 1
+            }
+          },
+          "lastUpdatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "words",
+          "lastUpdatedAt"
+        ]
       },
       "UploadAttachmentDto": {
         "type": "object",

@@ -36,6 +36,7 @@ import { KnowledgeOffersService } from './knowledge-offers.service';
     KnowledgeEntriesService,
     KnowledgeReviewRegistry,
     KnowledgeReviewService,
+    KnowledgeSearchService,
   ],
 })
 export class KnowledgeModule {}

@@ -7,6 +7,7 @@ import { AiGateway } from '../ai-gateway.service';
 import { AiPauseService } from '../ai-pause.service';
 import { AiProviderError } from '../ai-provider';
 import { FakeAiProvider, fakeVector } from '../ai-provider.fake';
+import type { AiTriggers } from '../suggestions/ai-triggers';
 import { EmbeddingService, vectorLiteral } from '../embedding.service';
 import { GuideWordSearch } from './guide-word-search';
 import { HintsService } from './hints.service';
@@ -48,7 +49,9 @@ suite('typing hints', () => {
       new AiPauseService(prisma, settings),
       provider,
     );
-    const embeddings = new EmbeddingService(prisma, settings, ai);
+    const embeddings = new EmbeddingService(prisma, settings, ai, {
+      ticketChanged: () => Promise.resolve(),
+    } as unknown as AiTriggers);
     class Words extends GuideWordSearch {
       search = () =>
         Promise.resolve([{ entryId: ids.entry, name: `Brake bleed ${tag}` }]);
