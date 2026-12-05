@@ -221,7 +221,15 @@ const stubService = () =>
     {},
     {
       get: (_, prop) =>
-        prop === 'then' ? undefined : () => Promise.resolve({}),
+        prop === 'then'
+          ? undefined
+          : (...args: unknown[]) => {
+              // Spec 0041: the report export answers through the response it is handed
+              if (prop === 'export') {
+                (args.at(-1) as { end?: () => void })?.end?.();
+              }
+              return Promise.resolve({});
+            },
     },
   );
 

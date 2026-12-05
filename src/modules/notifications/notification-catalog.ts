@@ -32,16 +32,24 @@ export const NOTIFICATION_TYPES = [
   // VMMS answered
   'retirement.requested',
   'retirement.decided',
+  // Spec 0041, AC-37 and AC-38: a subscribed report, and a subscription that stopped
+  'report.ready',
+  'report.subscription_paused',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
 export type NotificationCategory =
-  'REPAIR' | 'VERIFICATION' | 'DEADLINE' | 'INTEGRATION';
+  'REPAIR' | 'VERIFICATION' | 'DEADLINE' | 'INTEGRATION' | 'REPORTS';
 export type NotificationSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
 
 /** Allow listed targets, never a URL (Key invariants). */
-export type NotificationTargetType = 'REPAIR_TICKET' | 'REFERRAL';
+export type NotificationTargetType =
+  | 'REPAIR_TICKET'
+  | 'REFERRAL'
+  // Spec 0041: both carry the subscription's id; the report itself is in `data`
+  | 'REPORT'
+  | 'REPORT_SUBSCRIPTIONS';
 
 /**
  * Who receives a type. `changed`: the mechanics the event names (added or removed). `assigned`:
@@ -55,7 +63,10 @@ export type RecipientRule =
   // Spec 0038: the sender and the closer of the ticket's open (or just decided) shop job. The
   // sender holds an outsourced ticket's deadline (0002 AC-21), so a locked bell covers them too
   | { kind: 'outsourceSender' }
-  | { kind: 'outsourceCloser' };
+  | { kind: 'outsourceCloser' }
+  // Spec 0041: the one person the event names (data.recipientUserId); `key` says who the
+  // settings view lists the type for
+  | { kind: 'person'; key: PermissionKey };
 
 /** The values one item's text is filled from, frozen into `data` at create. */
 export type NotificationData = Record<string, string | number | null>;
@@ -67,7 +78,12 @@ export type CatalogEntry = {
   label: string;
   /** The settings view's section. */
   group:
-    'Your work' | 'Requests' | 'Verification' | 'Deadlines' | 'Other systems';
+    | 'Your work'
+    | 'Requests'
+    | 'Verification'
+    | 'Deadlines'
+    | 'Other systems'
+    | 'Reports';
   category: NotificationCategory;
   /** Fixed, or worked out from the data (raised priority, earlier date). */
   severity: (data: NotificationData) => NotificationSeverity;
@@ -501,6 +517,36 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
             message: `${s(d, 'repairNumber')} was its last repair.`,
           },
   },
+  'report.ready': {
+    label: 'Report ready',
+    group: 'Reports',
+    category: 'REPORTS',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'person', key: 'reports.view' }],
+    bellLocked: 'none',
+    emailDefault: true,
+    pushDefault: false,
+    target: 'REPORT',
+    text: (d) => ({
+      title: `${s(d, 'reportName')}: ${s(d, 'headline')}`,
+      message: s(d, 'summary'),
+    }),
+  },
+  'report.subscription_paused': {
+    label: 'Report subscription paused',
+    group: 'Reports',
+    category: 'REPORTS',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'person', key: 'reports.view' }],
+    bellLocked: 'none',
+    emailDefault: true,
+    pushDefault: false,
+    target: 'REPORT_SUBSCRIPTIONS',
+    text: (d) => ({
+      title: 'Report subscription paused',
+      message: `${s(d, 'reportName')}: ${s(d, 'reason')}`,
+    }),
+  },
 };
 
 // VRMS spec 0035, AC-37: made up values, for the settings preview
@@ -525,6 +571,9 @@ const EXAMPLE_DATA: NotificationData = {
   estimatedRepairCost: 85000,
   decision: 'APPROVED',
   newRepairNumber: null,
+  reportName: 'Overdue tickets',
+  headline: '4 overdue',
+  summary: 'Overdue: 4, Critical: 1. As of 2026-12-05',
 };
 
 /** The type's own wording over sample data, so a preview never drifts from the real text. */

@@ -74,6 +74,7 @@ export class PreferenceTypeReply {
       'Verification',
       'Deadlines',
       'Other systems',
+      'Reports',
     ],
   })
   group!: string;

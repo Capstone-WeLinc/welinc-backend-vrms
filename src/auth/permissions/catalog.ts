@@ -58,6 +58,11 @@ export const PERMISSION_CATALOG = [
   { key: 'integration.respond' },
   { key: 'audit.view' },
   { key: 'analytics.view', module: 'analytics' },
+  // Spec 0041, AC-31: the Reports page, its files, and other people's shared saved reports.
+  // No CASL rule beyond the Permission flag: rows follow ticket visibility in the engine.
+  { key: 'reports.view' },
+  { key: 'reports.export' },
+  { key: 'reports.manage' },
   { key: 'config.read' },
   // Spec 0022, AC-1: the Team section on the Chief dashboard and the reads behind it
   { key: 'mechanics.view' },

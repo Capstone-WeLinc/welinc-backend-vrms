@@ -873,6 +873,7 @@ describe('RepairsService.findAuditEvents', () => {
         'FILES',
         'CHECKLIST',
         'KNOWLEDGE',
+        'REPORTS',
       ]);
       expect(full.find((c) => c.category === 'CHECKLIST')?.types).toEqual([
         'STEP_CHECKED',

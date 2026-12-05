@@ -121,6 +121,17 @@ export const ERASURE_COPY_COLUMNS: readonly {
     nameColumn: 'actor_name',
     emailColumn: 'actor_email',
   },
+  // Spec 0041: who owns and who last edited a saved report
+  {
+    table: 'saved_reports',
+    idColumn: 'owner_user_id',
+    nameColumn: 'owner_name',
+  },
+  {
+    table: 'saved_reports',
+    idColumn: 'updated_by_user_id',
+    nameColumn: 'updated_by_name',
+  },
   {
     // Spec 0031: the person whose action caused a bell item
     table: 'notifications',
@@ -245,6 +256,14 @@ export async function rewriteErased(
      WHERE "actor_user_id" = ${authUserId}::uuid
        AND "actor_name" IS DISTINCT FROM ${ERASED_NAME}
        AND "actor_name" <> ''`;
+
+  // Spec 0041, AC-44: their starred reports are theirs alone, so the rows go
+  await tx.reportFavorite.deleteMany({ where: { userId: authUserId } });
+  // Spec 0041: their subscriptions and private saved reports go; shared ones stay, renamed below
+  await tx.reportSubscription.deleteMany({ where: { userId: authUserId } });
+  await tx.savedReport.deleteMany({
+    where: { ownerUserId: authUserId, shared: false },
+  });
 
   for (const copy of ERASURE_COPY_COLUMNS) {
     const sets: string[] = [];

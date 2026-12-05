@@ -525,6 +525,8 @@ export const SETTINGS_CATALOG = [
   emailDefault('expedite.received'),
   emailDefault('retirement.requested'),
   emailDefault('retirement.decided'),
+  emailDefault('report.ready'),
+  emailDefault('report.subscription_paused'),
   pushDefault('ticket.assigned'),
   pushDefault('ticket.unassigned'),
   pushDefault('transfer.requested'),
@@ -547,6 +549,8 @@ export const SETTINGS_CATALOG = [
   pushDefault('expedite.received'),
   pushDefault('retirement.requested'),
   pushDefault('retirement.decided'),
+  pushDefault('report.ready'),
+  pushDefault('report.subscription_paused'),
   {
     // VRMS spec 0031, AC-22
     key: 'notifications.email_delay_minutes',
@@ -587,6 +591,20 @@ export const SETTINGS_CATALOG = [
     min: 30,
     max: 365,
     unit: 'days',
+  },
+  {
+    // VRMS spec 0041, AC-36
+    key: 'reports.subscription_hour',
+    kind: 'value',
+    group: 'Delivery and history',
+    label: 'Send subscribed reports at',
+    description:
+      'The hour, Philippine time, that daily, weekly, monthly and yearly reports go out.',
+    type: 'int',
+    default: 7,
+    min: 0,
+    max: 23,
+    unit: 'hour',
   },
 ] as const satisfies readonly SettingEntry[];
 

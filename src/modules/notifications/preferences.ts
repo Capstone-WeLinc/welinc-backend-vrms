@@ -72,7 +72,7 @@ export function receivableLock(
     keys.has('ticket.outsource.costs') &&
     entry.recipients.some((r) => r.kind === 'outsourceCloser');
   const asHolder = entry.recipients.some(
-    (r) => r.kind === 'permission' && keys.has(r.key),
+    (r) => (r.kind === 'permission' || r.kind === 'person') && keys.has(r.key),
   );
   if (!asMechanic && !asSender && !asCloser && !asHolder) return null;
   if (entry.bellLocked !== 'assigned') return entry.bellLocked;

@@ -57,6 +57,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
+    "exceljs": "4.4.0",
     "heic-convert": "^2.1.0",
     "jose": "^6.2.18",
     "multer": "^2.5.0",

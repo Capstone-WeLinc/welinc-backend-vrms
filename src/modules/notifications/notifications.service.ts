@@ -208,9 +208,11 @@ export class NotificationsService {
         actorName: actor.name.slice(0, 100),
         targetType: entry.target,
         targetId:
-          entry.target === 'REFERRAL'
-            ? (event.referralId ?? null)
-            : (event.ticketId ?? null),
+          entry.target === 'REPORT' || entry.target === 'REPORT_SUBSCRIPTIONS'
+            ? ((data.subscriptionId as string | undefined) ?? null)
+            : entry.target === 'REFERRAL'
+              ? (event.referralId ?? null)
+              : (event.ticketId ?? null),
         repairTicketId: event.ticketId ?? null,
         inApp,
       });
@@ -289,6 +291,11 @@ export class NotificationsService {
     event: NotifyEvent,
     ticket: TicketSnapshot | undefined,
   ): Promise<string[]> {
+    // Spec 0041: the caller has already checked the person's rights
+    if (rule.kind === 'person') {
+      const userId = event.data?.recipientUserId;
+      return typeof userId === 'string' ? [userId] : [];
+    }
     if (rule.kind === 'assigned') return ticket?.assigned ?? [];
     if (rule.kind === 'outsourceSender') {
       return ticket?.outsourceSender ? [ticket.outsourceSender] : [];

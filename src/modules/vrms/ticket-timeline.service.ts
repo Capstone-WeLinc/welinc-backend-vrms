@@ -59,9 +59,14 @@ export class TicketTimelineService {
     private readonly repairs: RepairsService,
   ) {}
 
-  /** AC-4: the seven categories, COSTS left out without ticket.costs.view. */
+  /**
+   * AC-4: the seven categories, COSTS left out without ticket.costs.view. Spec 0041's REPORTS
+   * rows are about no ticket, so a ticket's timeline never offers that category.
+   */
   catalog(ability: AppAbility) {
-    return auditCatalog(canViewCosts(ability));
+    return auditCatalog(canViewCosts(ability)).filter(
+      (c) => c.category !== 'REPORTS',
+    );
   }
 
   async timeline(

@@ -25,6 +25,45 @@ type Entry = {
 
 const COVERAGE: Entry[] = [
   {
+    // Spec 0041, AC-39: about no ticket
+    method: 'handle',
+    file: 'reports/report-subscriptions.job.ts',
+    writes: ['REPORT_SENT'],
+    provedBy: 'reports/report-subscriptions.job.spec.ts',
+  },
+  {
+    // Spec 0041, AC-30: about no ticket
+    method: 'create',
+    file: 'reports/saved-reports.service.ts',
+    writes: ['SAVED_REPORT_CREATED'],
+    provedBy: 'reports/saved-reports.service.spec.ts',
+  },
+  {
+    // Spec 0041, AC-30: about no ticket
+    method: 'update',
+    file: 'reports/saved-reports.service.ts',
+    writes: [
+      'SAVED_REPORT_UPDATED',
+      'SAVED_REPORT_SHARED',
+      'SAVED_REPORT_UNSHARED',
+    ],
+    provedBy: 'reports/saved-reports.service.spec.ts',
+  },
+  {
+    // Spec 0041, AC-30: about no ticket
+    method: 'remove',
+    file: 'reports/saved-reports.service.ts',
+    writes: ['SAVED_REPORT_DELETED'],
+    provedBy: 'reports/saved-reports.service.spec.ts',
+  },
+  {
+    // Spec 0041, AC-25: about no ticket
+    method: 'export',
+    file: 'reports/report-export.service.ts',
+    writes: ['REPORT_EXPORTED'],
+    provedBy: 'reports/report-export.service.spec.ts',
+  },
+  {
     // Spec 0040, AC-4: about a mechanic, not a ticket
     method: 'setGarage',
     file: 'vrms/mechanic-work.service.ts',
