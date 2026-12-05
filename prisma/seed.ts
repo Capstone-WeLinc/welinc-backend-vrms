@@ -21,6 +21,10 @@ import { seedTicketViews } from './seeds/views.seed';
 import { seedReports } from './seeds/reports.seed';
 import { embedIssues, seedAiHistory } from './seeds/ai.seed';
 import {
+  seedKnownFixes,
+  seedKnownFixesReference,
+} from './seeds/known-fixes.seed';
+import {
   referralPlans,
   seedExpedites,
   seedReferrals,
@@ -137,6 +141,7 @@ async function seedReference() {
       await seedGarages(tx);
       await seedVehicles(tx);
       await seedKnowledge(tx, Date.now(), { reference: true });
+      await seedKnownFixesReference(tx, Date.now());
       await seedSettings(tx);
       return null;
     },
@@ -224,6 +229,8 @@ async function main() {
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills
   await syncDirectory();
   await seedNotifications(prisma, now);
+  // Spec 0044, AC-4: after every other draw, so nothing before it moves
+  await seedKnownFixes(prisma, now);
   embedIssues();
 
   console.log('Database seeded successfully!');
