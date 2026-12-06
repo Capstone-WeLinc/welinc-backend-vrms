@@ -206,6 +206,12 @@ export class SuggestionsService implements OnModuleInit {
     return !issue.aiSuggestions.length || this.isStale(issue);
   }
 
+  // Spec 0042 AC-3: whether AI can run right now, for buttons outside a ticket (To review)
+  async status(): Promise<{ aiUsable: boolean; pausedUntil: Date | null }> {
+    const until = await this.ai.pausedUntil();
+    return { aiUsable: this.ai.enabled && !until, pausedUntil: until };
+  }
+
   private async view(ticket: Ticket, user: AuthUser, ability: AppAbility) {
     const until = await this.ai.pausedUntil();
     const aiUsable = this.ai.enabled && !until;

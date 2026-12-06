@@ -45,6 +45,12 @@ export class SuggestionsController {
   ) {}
 
   @RequirePermission('ai.use')
+  @Get('status')
+  status() {
+    return this.suggestions.status();
+  }
+
+  @RequirePermission('ai.use')
   @Get('tickets/:ticketId/suggestions')
   list(
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
