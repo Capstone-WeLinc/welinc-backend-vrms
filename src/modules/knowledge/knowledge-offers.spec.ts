@@ -1,5 +1,10 @@
 import type { Prisma } from '@prisma/client';
-import { offersOnCancel, offersOnLink, recordOffers } from './knowledge-offers';
+import {
+  offersOnCancel,
+  offersOnLink,
+  offersOnSettle,
+  recordOffers,
+} from './knowledge-offers';
 
 type Where = { where: Record<string, unknown>; data: Record<string, unknown> };
 
@@ -85,5 +90,19 @@ describe('offers (spec 0044 AC-38)', () => {
     const [[arg]] = knowledgeOffer.updateMany.mock.calls as [Where][];
     expect(arg.where).toMatchObject({ outcome: 'PENDING' });
     expect(arg.data).toMatchObject({ outcome: 'VOID' });
+  });
+});
+
+describe('offersOnSettle (spec 0044 AC-38)', () => {
+  it('settles each linked issue as a link', async () => {
+    const { tx, knowledgeOffer } = fakeTx();
+    await offersOnSettle(tx, [{ id: 'i1', knowledgeEntryId: 'e1' }]);
+    const calls = knowledgeOffer.updateMany.mock.calls as unknown as [Where][];
+    expect(calls.map(([c]) => c.data.outcome)).toEqual(['PICKED', 'SKIPPED']);
+    expect(calls[1][0].where).toMatchObject({
+      repairIssueId: 'i1',
+      entryId: { not: 'e1' },
+      outcome: 'PENDING',
+    });
   });
 });

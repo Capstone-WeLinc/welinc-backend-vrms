@@ -345,7 +345,7 @@ export async function seedKnownFixes(prisma: Db, now: number) {
         create: {
           entryId: full.id,
           number: n,
-          content: content as unknown as Prisma.InputJsonValue,
+          content: content,
           note: NOTES[Math.min(n - 1, NOTES.length - 1)],
           publishedById: publisher.id,
           publishedByName: publisher.name,
@@ -742,8 +742,9 @@ export async function seedKnownFixes(prisma: Db, now: number) {
         content: {
           ...live,
           steps: [...live.steps, 'Re-check the toe after the first loaded run'],
-        } as unknown as Prisma.InputJsonValue,
+        },
         baseVersion: full.version ?? 1,
+        updatedById: CHIEF.id,
         updatedByName: CHIEF.name,
         updatedByEmail: CHIEF.email,
       },
@@ -824,7 +825,7 @@ export async function seedKnownFixesReference(prisma: Db, now: number) {
       data: {
         entryId: e.id,
         number: 1,
-        content: content as unknown as Prisma.InputJsonValue,
+        content: content,
         note: 'First version',
         publishedByName: 'WeLinc setup',
         publishedByEmail: 'setup@welinc.app',

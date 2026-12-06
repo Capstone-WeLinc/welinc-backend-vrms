@@ -102,6 +102,7 @@ export class KnowledgeVersionsService {
       baseVersion: number;
       content: Prisma.JsonValue;
       highlightStep: number | null;
+      updatedById: string | null;
       updatedByName: string | null;
       updatedByEmail: string;
       updatedAt: Date;
@@ -112,6 +113,7 @@ export class KnowledgeVersionsService {
       entryId: draft.entryId,
       baseVersion: draft.baseVersion,
       highlightStep: draft.highlightStep,
+      updatedById: draft.updatedById,
       updatedByName: draft.updatedByName,
       updatedByEmail: draft.updatedByEmail,
       updatedAt: draft.updatedAt,
@@ -156,6 +158,7 @@ export class KnowledgeVersionsService {
         content,
         baseVersion: entry.version,
         highlightStep: null,
+        updatedById: user.sub,
         updatedByName: user.name || null,
         updatedByEmail: user.email,
       };
@@ -174,7 +177,7 @@ export class KnowledgeVersionsService {
       where: { entryId: id },
     });
     if (!draft) throw new NotFoundException('This guide has no draft.');
-    if (!publishesKnowledge(ability) && draft.updatedByEmail !== user.email) {
+    if (!publishesKnowledge(ability) && draft.updatedById !== user.sub) {
       throw new ForbiddenException("You can't discard someone else's draft.");
     }
     await this.prisma.knowledgeEntryDraft.deleteMany({

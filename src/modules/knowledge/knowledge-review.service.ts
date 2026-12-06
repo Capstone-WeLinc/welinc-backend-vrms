@@ -372,6 +372,7 @@ export class KnowledgeReviewService implements OnModuleInit {
           content: { ...base, steps: applied.steps } as object,
           baseVersion: entry.version,
           highlightStep: applied.index,
+          updatedById: user.sub,
           updatedByName: who.actorName,
           updatedByEmail: user.email,
         };

@@ -13,7 +13,7 @@ const user = {
 const ability = { can: () => true } as unknown as AppAbility;
 
 function setup(open: { id: string } | null = null) {
-  const knowledgeFeedback = {
+  const knowledgeFeedback: Record<string, jest.Mock> = {
     findFirst: jest.fn().mockResolvedValue(open),
     create: jest.fn().mockResolvedValue({ id: 'f1' }),
     update: jest.fn().mockResolvedValue({ id: open?.id }),
@@ -96,5 +96,20 @@ describe('KnowledgeFeedbackService (spec 0044 AC-31, AC-33)', () => {
         createdById: 'u1',
       }) as unknown,
     });
+  });
+});
+
+describe('clearing a flag (spec 0044 AC-32)', () => {
+  it('refuses anything but an Unsafe flag', async () => {
+    const { service, knowledgeFeedback } = setup();
+    knowledgeFeedback.findUnique = jest.fn().mockResolvedValue({
+      kind: 'FLAG',
+      reason: 'OTHER',
+      handledAt: null,
+    });
+    await expect(
+      service.clear('f1', { note: 'checked' }, user, ability),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(knowledgeFeedback.update).not.toHaveBeenCalled();
   });
 });

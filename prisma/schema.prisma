@@ -894,6 +894,8 @@ model KnowledgeEntryDraft {
   baseVersion    Int      @map("base_version")
   content        Json
   highlightStep  Int?     @map("highlight_step")
+  // Who saved it last: the draft's author, who may discard it without knowledge.publish
+  updatedById    String?  @map("updated_by_id") @db.Uuid
   updatedByName  String?  @map("updated_by_name") @db.VarChar(100)
   updatedByEmail String   @map("updated_by_email") @db.VarChar(255)
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
