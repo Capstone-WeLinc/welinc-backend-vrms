@@ -20,6 +20,7 @@ import { seedTransfers } from './seeds/transfers.seed';
 import { seedTicketViews } from './seeds/views.seed';
 import { seedReports } from './seeds/reports.seed';
 import { embedIssues, seedAiHistory } from './seeds/ai.seed';
+import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
 import {
   seedKnownFixes,
   seedKnownFixesReference,
@@ -88,6 +89,7 @@ async function cleanDatabase(prisma: PrismaClient) {
   await prisma.repairTicket.deleteMany({});
   // Steps and parts go with their entry; the issue categories belong to the migration and stay
   await prisma.knowledgeEntry.deleteMany({});
+  await prisma.aiCall.deleteMany({});
   await prisma.driver.deleteMany({});
   await prisma.mechanic.deleteMany({});
   // Spec 0032, AC-5 and AC-14: trucks and garages belong to VMMS and stay. Only the change rows
@@ -231,6 +233,8 @@ async function main() {
   await seedNotifications(prisma, now);
   // Spec 0044, AC-4: after every other draw, so nothing before it moves
   await seedKnownFixes(prisma, now);
+  // Spec 0042: after the known fixes, whose offers it upserts onto
+  await seedAiSuggestions(prisma, now);
   embedIssues();
 
   console.log('Database seeded successfully!');
