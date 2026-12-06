@@ -468,7 +468,7 @@ export async function seedReports(prisma: PrismaClient, now: number) {
         userId: person(sub.owner).id,
         reportKey: sub.reportKey,
         savedReportId: saved?.id ?? null,
-        filters: saved ? Prisma.JsonNull : {},
+        filters: saved ? Prisma.DbNull : {},
         frequency: sub.frequency,
         skipWhenEmpty: sub.skipWhenEmpty,
         nextRunAt: nextSlot(sub.frequency, SEND_HOUR, clock),
