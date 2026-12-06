@@ -135,6 +135,13 @@ const COVERAGE: Entry[] = [
     provedBy: 'vrms/issue-reviews.service.spec.ts',
   },
   {
+    // Spec 0042, AC-22: the verifier's pick on a fix note
+    method: 'choose',
+    file: 'vrms/fix-note.service.ts',
+    writes: ['FIX_NOTE_CHECKED'],
+    provedBy: 'vrms/fix-note.service.spec.ts',
+  },
+  {
     // Spec 0023: one row per changed step of a checklist save
     method: 'save',
     file: 'vrms/checklist-edits.service.ts',

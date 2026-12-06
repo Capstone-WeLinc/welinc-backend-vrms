@@ -55,6 +55,18 @@ export function groupPairs(
     .sort((x, y) => y.length - x.length || newest(y) - newest(x));
 }
 
+/**
+ * Spec 0042, AC-19: pairs by meaning for the given issues, plus which of them have a current
+ * embedding. Null when AI is unusable. Plugged in at startup by the AI module.
+ */
+export type MeaningPairs = (
+  ids: string[],
+) => Promise<{ pairs: Pair[]; embedded: Set<string> } | null>;
+let meaningPairs: MeaningPairs | null = null;
+export function useMeaningPairs(fn: MeaningPairs | null): void {
+  meaningPairs = fn;
+}
+
 /** The groups of similar unlinked issues, at most `limit`, each newest first (AC-32). */
 export async function findIssueGroups(
   prisma: PrismaService,
@@ -93,9 +105,22 @@ export async function findIssueGroups(
      AND similarity(a.text, b.text) >= ${s.GROUP_SIMILARITY}
   `);
 
+  // A pair where both issues have an embedding is judged by meaning; any other pair keeps the word rule
+  const meaning = meaningPairs
+    ? await meaningPairs(ids).catch(() => null)
+    : null;
+  const all = meaning
+    ? [
+        ...pairs.filter(
+          (p) => !meaning.embedded.has(p.a) || !meaning.embedded.has(p.b),
+        ),
+        ...meaning.pairs,
+      ]
+    : pairs;
+
   return groupPairs(
     candidates.map((c) => ({ id: c.id, createdAt: c.created_at })),
-    pairs,
+    all,
     minSize,
   ).slice(0, limit);
 }

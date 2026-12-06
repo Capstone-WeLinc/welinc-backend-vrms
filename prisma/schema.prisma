@@ -397,14 +397,13 @@ model RepairTicket {
   previousTicketId   String?            @map("previous_ticket_id") @db.Uuid
   isRepeatRepair     Boolean            @default(false) @map("is_repeat_repair")
 
-  vehicle           Vehicle            @relation(fields: [vehicleId], references: [id])
-  driver            Driver?            @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  garage            Garage             @relation(fields: [garageId], references: [id])
+  vehicle           Vehicle             @relation(fields: [vehicleId], references: [id])
+  driver            Driver?             @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  garage            Garage              @relation(fields: [garageId], references: [id])
   issues            RepairIssue[]
   assignments       TicketAssignment[]
   repairParts       RepairPart[]
   auditLogs         AuditLog[]
-  aiDiagnoses       AiDiagnosis[]
   attachments       Attachment[]
   vehicleChanges    VehicleChange[]
   referrals         Referral[]
@@ -413,10 +412,12 @@ model RepairTicket {
   notifications     Notification[]
   transferRequests  TransferRequest[]
   outsourcedJobs    OutsourcedJob[]
-  previousTicket    RepairTicket?      @relation("FollowUpTicket", fields: [previousTicketId], references: [id], onDelete: SetNull)
-  followUpTickets   RepairTicket[]     @relation("FollowUpTicket")
+  previousTicket    RepairTicket?       @relation("FollowUpTicket", fields: [previousTicketId], references: [id], onDelete: SetNull)
+  followUpTickets   RepairTicket[]      @relation("FollowUpTicket")
   retirementRequest RetirementRequest?
   views             TicketView[]
+  aiJobs            AiJob[]
+  aiSuggestions     AiIssueSuggestion[]
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])
@@ -504,6 +505,17 @@ model RepairIssue {
   firstReturnedAt       DateTime?        @map("first_returned_at") @db.Timestamptz(6)
   repeatOfIssueId       String?          @map("repeat_of_issue_id") @db.Uuid
   repeatMatch           Float?           @map("repeat_match")
+  // Spec 0042: an Unsafe flag hides every AI part for this issue until a reviewer keeps it
+  aiHiddenAt            DateTime?        @map("ai_hidden_at") @db.Timestamptz(6)
+  // Spec 0042: the tidy sits beside resolutionNote, which AI never writes; only fixNoteChecked
+  // reaches the library and the AI
+  fixNoteTidy           String?          @map("fix_note_tidy") @db.Text
+  fixNoteTidyState      FixNoteTidyState @default(NONE) @map("fix_note_tidy_state")
+  fixNoteTidyHash       String?          @map("fix_note_tidy_hash") @db.Char(64)
+  fixNoteChecked        String?          @map("fix_note_checked") @db.Text
+  fixNoteCheckedById    String?          @map("fix_note_checked_by_user_id") @db.Uuid
+  fixNoteCheckedByName  String?          @map("fix_note_checked_by_name") @db.VarChar(100)
+  fixNoteCheckedAt      DateTime?        @map("fix_note_checked_at") @db.Timestamptz(6)
   createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -518,6 +530,7 @@ model RepairIssue {
   repeatedBy     RepairIssue[]         @relation("RepeatRepair")
   offers         KnowledgeOffer[]
   feedback       KnowledgeFeedback[]
+  aiSuggestions  AiIssueSuggestion[]
 
   @@index([knowledgeEntryId])
   @@index([knowledgeEntryId, suggestionDismissedAt])
@@ -745,6 +758,9 @@ model KnowledgeEntry {
   offers      KnowledgeOffer[]
   feedback    KnowledgeFeedback[]
   decisions   KnowledgeTicketChangeDecision[]
+  embedding   KnowledgeEntryEmbedding?
+  aiDraft     AiDraft?
+  aiSuggested AiIssueSuggestion[]
 
   @@index([status, categoryId])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -1098,43 +1114,6 @@ model IssueEmbedding {
   issue RepairIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
 
   @@map("issue_embeddings")
-}
-
-// One successful diagnosis run, a frozen snapshot of what the AI saw and answered.
-model AiDiagnosis {
-  id                String   @id @default(uuid()) @db.Uuid
-  repairTicketId    String   @map("repair_ticket_id") @db.Uuid
-  requestedByUserId String   @map("requested_by_user_id") @db.Uuid // welinc-auth User.id, no FK
-  input             Json // { symptom, issues, vehiclePlate, vehicleModel, vehicleHistory }
-  similar           Json // [{ issueId, ticketId, repairNumber, description, similarity }]
-  result            Json // part prices always stored, nulled on read without ticket.costs.view
-  model             String   @db.VarChar(60)
-  confidence        String   @db.VarChar(10) // High, Moderate or Low
-  latencyMs         Int      @map("latency_ms")
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  repairTicket RepairTicket          @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
-  feedback     AiDiagnosisFeedback[]
-
-  @@index([repairTicketId, createdAt(sort: Desc)])
-  @@index([requestedByUserId, createdAt])
-  @@map("ai_diagnoses")
-}
-
-model AiDiagnosisFeedback {
-  id          String   @id @default(uuid()) @db.Uuid
-  diagnosisId String   @map("diagnosis_id") @db.Uuid
-  userId      String   @map("user_id") @db.Uuid // welinc-auth User.id, no FK
-  helpful     Boolean
-  rating      Int?     @db.SmallInt // 1 to 5, checked in the DTO
-  comment     String?  @db.Text // up to 500 characters
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-
-  diagnosis AiDiagnosis @relation(fields: [diagnosisId], references: [id], onDelete: Cascade)
-
-  @@unique([diagnosisId, userId])
-  @@map("ai_diagnosis_feedback")
 }
 
 // ==========================================
@@ -1523,4 +1502,219 @@ model ReportSubscription {
   @@index([userId])
   @@index([savedReportId])
   @@map("report_subscriptions")
+}
+
+// ==========================================
+// AI CALLS AND THE SHARED PAUSE (spec 0042)
+// ==========================================
+
+enum AiCallFeature {
+  SUGGEST
+  TIDY
+  DRAFT
+  HINTS
+  SEARCH
+  EMBED
+}
+
+enum AiTrigger {
+  BACKGROUND
+  MANUAL
+}
+
+enum AiCallResult {
+  OK
+  FAILED
+  RATE_LIMITED
+  SKIPPED_PAUSED
+}
+
+// One row per provider call; never the prompt or the typed text.
+model AiCall {
+  id        String        @id @default(uuid()) @db.Uuid
+  feature   AiCallFeature
+  trigger   AiTrigger
+  userId    String?       @map("user_id") @db.Uuid // welinc-auth User.id, null for background
+  model     String        @db.VarChar(60)
+  result    AiCallResult
+  latencyMs Int           @map("latency_ms")
+  tokensIn  Int?          @map("tokens_in")
+  tokensOut Int?          @map("tokens_out")
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId, feature, createdAt])
+  @@index([createdAt])
+  @@map("ai_calls")
+}
+
+// One row (id 1), created by the migration and updated under its row lock.
+model AiProviderState {
+  id                  Int       @id @default(1) @db.SmallInt
+  consecutiveFailures Int       @default(0) @map("consecutive_failures")
+  pausedUntil         DateTime? @map("paused_until") @db.Timestamptz(6)
+  trialUntil          DateTime? @map("trial_until") @db.Timestamptz(6)
+  lastFailureAt       DateTime? @map("last_failure_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("ai_provider_state")
+}
+
+// ==========================================
+// AI JOBS, SUGGESTIONS, GUIDE VECTORS, DRAFTS (spec 0042)
+// ==========================================
+
+enum FixNoteTidyState {
+  NONE
+  WAITING
+  READY
+  USED
+  EDITED
+  ORIGINAL_KEPT
+  FAILED
+}
+
+enum AiJobKind {
+  SUGGEST
+  TIDY
+}
+
+enum AiJobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum AiSuggestionKind {
+  KNOWN_FIX
+  AI_GUESS
+}
+
+enum AiMatchBy {
+  LINKED
+  MEANING
+}
+
+enum AiPartStatus {
+  READY
+  FAILED
+}
+
+// At most one PENDING and one RUNNING job per ticket and kind (partial unique indexes in the
+// migration). A run holds a lease (lockedUntil), never a transaction over a provider call.
+model AiJob {
+  id                String      @id @default(uuid()) @db.Uuid
+  kind              AiJobKind
+  repairTicketId    String      @map("repair_ticket_id") @db.Uuid
+  status            AiJobStatus @default(PENDING)
+  manual            Boolean     @default(false)
+  requestedByUserId String?     @map("requested_by_user_id") @db.Uuid
+  attempts          Int         @default(0) // failed tries so far
+  runAfter          DateTime    @default(now()) @map("run_after") @db.Timestamptz(6)
+  lockedUntil       DateTime?   @map("locked_until") @db.Timestamptz(6)
+  lastError         String?     @map("last_error") @db.VarChar(300)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repairTicket RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAfter])
+  @@index([status, lockedUntil])
+  @@map("ai_jobs")
+}
+
+// One current suggestion per issue (partial unique index); old rows stay for history and rates.
+model AiIssueSuggestion {
+  id                String           @id @default(uuid()) @db.Uuid
+  repairIssueId     String           @map("repair_issue_id") @db.Uuid
+  repairTicketId    String           @map("repair_ticket_id") @db.Uuid
+  kind              AiSuggestionKind
+  knowledgeEntryId  String?          @map("knowledge_entry_id") @db.Uuid
+  baseEntryVersion  Int?             @map("base_entry_version")
+  matchScore        Float?           @map("match_score")
+  matchBy           AiMatchBy?       @map("match_by")
+  notes             Json             @default("[]") // string list
+  guess             Json? // causes, parts with estCostPhp, hours, safetyNote
+  aiStatus          AiPartStatus     @map("ai_status")
+  inputHash         String           @map("input_hash") @db.Char(64)
+  embedModel        String           @map("embed_model") @db.VarChar(60)
+  model             String?          @db.VarChar(60)
+  trigger           AiTrigger
+  requestedByUserId String?          @map("requested_by_user_id") @db.Uuid
+  latencyMs         Int?             @map("latency_ms")
+  isCurrent         Boolean          @default(true) @map("is_current")
+  shownAt           DateTime?        @map("shown_at") @db.Timestamptz(6)
+  acceptedAt        DateTime?        @map("accepted_at") @db.Timestamptz(6)
+  acceptedByUserId  String?          @map("accepted_by_user_id") @db.Uuid
+  acceptedByName    String?          @map("accepted_by_name") @db.VarChar(100)
+  hiddenAt          DateTime?        @map("hidden_at") @db.Timestamptz(6)
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  repairIssue    RepairIssue     @relation(fields: [repairIssueId], references: [id], onDelete: Cascade)
+  repairTicket   RepairTicket    @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  knowledgeEntry KnowledgeEntry? @relation(fields: [knowledgeEntryId], references: [id], onDelete: SetNull)
+  flags          AiFlag[]
+
+  @@index([repairIssueId, createdAt(sort: Desc)])
+  @@index([knowledgeEntryId, shownAt])
+  @@index([repairTicketId])
+  @@map("ai_issue_suggestions")
+}
+
+// A twin of issue_embeddings for guides (name plus symptoms); written with raw SQL.
+model KnowledgeEntryEmbedding {
+  entryId   String                     @id @map("entry_id") @db.Uuid
+  embedding Unsupported("vector(768)")
+  model     String                     @db.VarChar(60)
+  textHash  String                     @map("text_hash") @db.Char(64)
+  createdAt DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  entry KnowledgeEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@map("knowledge_entry_embeddings")
+}
+
+model AiDraft {
+  id               String   @id @default(uuid()) @db.Uuid
+  knowledgeEntryId String   @unique @map("knowledge_entry_id") @db.Uuid
+  sourceIssueIds   String[] @map("source_issue_ids") @db.Uuid
+  totalWithNotes   Int      @map("total_with_notes") // issues with a checked note when asked, for "newest 20 of 34"
+  stepSources      Json     @map("step_sources") // [{ text, issueIds }] per AI step, matched to steps by text
+  model            String   @db.VarChar(60)
+  createdByUserId  String   @map("created_by_user_id") @db.Uuid
+  createdByEmail   String?  @map("created_by_email") @db.VarChar(255) // null once erased
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  entry KnowledgeEntry @relation(fields: [knowledgeEntryId], references: [id], onDelete: Cascade)
+
+  @@map("ai_drafts")
+}
+
+enum AiFlagStatus {
+  OPEN
+  KEPT
+  HIDDEN
+}
+
+// One flag per person per suggestion; the reason list and note rule are spec 0044's.
+model AiFlag {
+  id               String            @id @default(uuid()) @db.Uuid
+  suggestionId     String            @map("suggestion_id") @db.Uuid
+  userId           String            @map("user_id") @db.Uuid
+  userName         String            @map("user_name") @db.VarChar(100)
+  reason           FixFeedbackReason
+  note             String?           @db.VarChar(300)
+  status           AiFlagStatus      @default(OPEN)
+  resolvedByUserId String?           @map("resolved_by_user_id") @db.Uuid
+  resolvedByName   String?           @map("resolved_by_name") @db.VarChar(100)
+  resolvedAt       DateTime?         @map("resolved_at") @db.Timestamptz(6)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suggestion AiIssueSuggestion @relation(fields: [suggestionId], references: [id], onDelete: Cascade)
+
+  @@unique([suggestionId, userId])
+  @@index([status, createdAt])
+  @@map("ai_flags")
 }

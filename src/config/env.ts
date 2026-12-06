@@ -105,7 +105,26 @@ export const envSchema = z.object({
     z.enum(['true', 'false'], { error: 'must be true or false' }),
   ).transform((v) => (v === undefined ? undefined : v === 'true')),
 
-  // AI (spec 0013): optional in every mode
+  // AI (spec 0013, spec 0042): optional in every mode
+  AI_PROVIDER: z.preprocess(
+    blank,
+    z
+      .enum(['gemini', 'ollama'], { error: 'must be gemini or ollama' })
+      .default('gemini'),
+  ),
+  OLLAMA_URL: z.preprocess(
+    blank,
+    z.string().trim().default('http://host.docker.internal:11434'),
+  ),
+  OLLAMA_MODEL: z.preprocess(blank, z.string().trim().default('llama3.2:3b')),
+  OLLAMA_EMBED_MODEL: z.preprocess(
+    blank,
+    z.string().trim().default('nomic-embed-text'),
+  ),
+  OLLAMA_TIMEOUT_MS: z.preprocess(
+    blank,
+    z.coerce.number().int().min(1000).default(60_000),
+  ),
   GEMINI_API_KEY: optional(z.string().trim()),
   GEMINI_MODEL: z.preprocess(
     blank,
@@ -312,9 +331,9 @@ export function envWarnings(
   get: <K extends keyof Env>(key: K) => Env[K],
 ): string[] {
   const lines: string[] = [];
-  if (!get('GEMINI_API_KEY')) {
+  if (get('AI_PROVIDER') !== 'ollama' && !get('GEMINI_API_KEY')) {
     lines.push(
-      'AI is off: GEMINI_API_KEY is not set, so AI diagnosis answers 503 and embedding is skipped',
+      'AI is off: GEMINI_API_KEY is not set, so AI answers 503 and embedding is skipped',
     );
   }
   const connection = get('STORAGE_CONNECTION_STRING');

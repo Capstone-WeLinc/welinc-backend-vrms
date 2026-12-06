@@ -1,10 +1,16 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { withoutSystemPrefix } from '../knowledge/knowledge-grouping';
-import { AI_PROVIDER, type AiProvider, EMBED_BATCH_SIZE } from './ai-provider';
+import {
+  type AiCallContext,
+  AiGateway,
+  BACKGROUND_EMBED,
+} from './ai-gateway.service';
+import { EMBED_BATCH_SIZE } from './ai-provider';
+import { AiTriggers } from './suggestions/ai-triggers';
 
 type IssueText = { id: string; description: string };
 type CandidateRow = IssueText & {
@@ -46,6 +52,19 @@ export function textHash(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
+/** What gets embedded for a guide: its name and symptoms (spec 0042, AC-35). */
+export function entryText(entry: { name: string; symptoms: string }): string {
+  return `${entry.name}\n${entry.symptoms}`.trim();
+}
+
+type EntryRow = {
+  id: string;
+  name: string;
+  symptoms: string;
+  model: string | null;
+  textHash: string | null;
+};
+
 /** pgvector's text form, bound as a parameter and cast `::vector`. */
 export function vectorLiteral(vector: number[]): string {
   return `[${vector.join(',')}]`;
@@ -58,16 +77,17 @@ export class EmbeddingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
-    @Inject(AI_PROVIDER) private readonly provider: AiProvider,
+    private readonly ai: AiGateway,
+    private readonly triggers: AiTriggers,
   ) {}
 
   /** False while AI is off or no key is set: nothing is embedded (AC-17, AC-20). */
   get enabled(): boolean {
-    return this.provider.configured && this.settings.isModuleOn('ai');
+    return this.ai.enabled;
   }
 
   get model(): string {
-    return this.provider.embedModel;
+    return this.ai.embedModel;
   }
 
   /**
@@ -76,17 +96,40 @@ export class EmbeddingService {
    */
   async embedIssuesInBackground(issueIds: string[]): Promise<void> {
     try {
-      if (!this.enabled || issueIds.length === 0) return;
+      if (issueIds.length === 0) return;
       const issues = await this.prisma.repairIssue.findMany({
         where: { id: { in: issueIds } },
-        select: { id: true, description: true },
+        select: { id: true, description: true, repairTicketId: true },
       });
+      // A saved ticket or issue text asks for fresh suggestions, whatever embedding does (AC-6)
+      await this.suggestAgain([
+        ...new Set(issues.map((i) => i.repairTicketId)),
+      ]);
+      if (!this.enabled) return;
       await this.embedIssues(issues);
     } catch (err) {
       this.logger.warn(
         `Embedding ${issueIds.length} issue(s) failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * Called after a link change, never awaited: queues the ticket's suggestions again (AC-6).
+   * Catches and logs every error, like the embedding above.
+   */
+  async suggestAgainInBackground(ticketId: string): Promise<void> {
+    try {
+      await this.suggestAgain([ticketId]);
+    } catch (err) {
+      this.logger.warn(
+        `Queueing suggestions for ${ticketId} failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async suggestAgain(ticketIds: string[]): Promise<void> {
+    for (const id of ticketIds) await this.triggers.ticketChanged(id);
   }
 
   /** Embeds and stores the issues, up to EMBED_BATCH_SIZE per provider call. Throws on failure. */
@@ -97,7 +140,11 @@ export class EmbeddingService {
     for (let start = 0; start < issues.length; start += EMBED_BATCH_SIZE) {
       const batch = issues.slice(start, start + EMBED_BATCH_SIZE);
       const texts = batch.map((issue) => embeddingText(issue.description));
-      const vectors = await this.provider.embed(texts, 'RETRIEVAL_DOCUMENT');
+      const vectors = await this.ai.embed(
+        BACKGROUND_EMBED,
+        texts,
+        'RETRIEVAL_DOCUMENT',
+      );
       await this.store(
         batch.map((issue, i) => ({
           issueId: issue.id,
@@ -119,7 +166,8 @@ export class EmbeddingService {
   async catchUp(): Promise<number> {
     // No request may have loaded settings yet (or in a while), so the job loads them itself
     await this.settings.load();
-    if (!this.enabled) return 0;
+    // While the pause is on, the pass waits rather than failing
+    if (!this.enabled || (await this.ai.pausedUntil())) return 0;
     const days = this.settings.get('ai.embed_catchup_days');
     return this.prisma.$transaction(
       async (tx) => {
@@ -128,9 +176,11 @@ export class EmbeddingService {
         `;
         if (!locked) return 0;
         const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+        const entries = (await this.staleEntries(tx)).slice(0, CATCHUP_LIMIT);
+        const guides = await this.embedEntries(entries, tx);
         const rows = await this.candidates(tx, since);
         const stale = selectStale(rows, this.model, CATCHUP_LIMIT);
-        return this.embedIssues(stale, tx);
+        return guides + (await this.embedIssues(stale, tx));
       },
       { timeout: 60_000, maxWait: 5_000 },
     );
@@ -156,9 +206,60 @@ export class EmbeddingService {
     `;
   }
 
+  /**
+   * Active guides with no embedding, another model's, or changed text (spec 0042, AC-35). There are
+   * few guides, so every one is checked whatever its age.
+   */
+  async staleEntries(client: SqlClient = this.prisma): Promise<EntryRow[]> {
+    const rows = await client.$queryRaw<EntryRow[]>`
+      SELECT k.id, k.name, k.symptoms, e.model, e.text_hash AS "textHash"
+      FROM knowledge_entries k
+      LEFT JOIN knowledge_entry_embeddings e ON e.entry_id = k.id
+      WHERE k.status = 'ACTIVE'
+      ORDER BY k.created_at ASC, k.id ASC
+    `;
+    return rows.filter(
+      (row) =>
+        row.model !== this.model || row.textHash !== textHash(entryText(row)),
+    );
+  }
+
+  /** Embeds and stores guides, up to EMBED_BATCH_SIZE per provider call. Throws on failure. */
+  async embedEntries(
+    entries: { id: string; name: string; symptoms: string }[],
+    client: SqlClient = this.prisma,
+  ): Promise<number> {
+    for (let start = 0; start < entries.length; start += EMBED_BATCH_SIZE) {
+      const batch = entries.slice(start, start + EMBED_BATCH_SIZE);
+      const texts = batch.map(entryText);
+      const vectors = await this.ai.embed(
+        BACKGROUND_EMBED,
+        texts,
+        'RETRIEVAL_DOCUMENT',
+      );
+      const values = batch.map(
+        (entry, i) =>
+          Prisma.sql`(${entry.id}::uuid, ${vectorLiteral(vectors[i])}::vector, ${this.model}, ${textHash(texts[i])}, now(), now())`,
+      );
+      await client.$executeRaw`
+        INSERT INTO knowledge_entry_embeddings (entry_id, embedding, model, text_hash, created_at, updated_at)
+        VALUES ${Prisma.join(values)}
+        ON CONFLICT (entry_id) DO UPDATE
+          SET embedding = EXCLUDED.embedding,
+              model = EXCLUDED.model,
+              text_hash = EXCLUDED.text_hash,
+              updated_at = now()
+      `;
+    }
+    return entries.length;
+  }
+
   /** A symptom as a search query vector. Throws AiProviderError on failure. */
-  async embedQuery(text: string): Promise<number[]> {
-    const [vector] = await this.provider.embed([text], 'RETRIEVAL_QUERY');
+  async embedQuery(
+    text: string,
+    context: AiCallContext = BACKGROUND_EMBED,
+  ): Promise<number[]> {
+    const [vector] = await this.ai.embed(context, [text], 'RETRIEVAL_QUERY');
     return vector;
   }
 

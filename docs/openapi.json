@@ -76,6 +76,258 @@
         ]
       }
     },
+    "/vrms/ai/drafts": {
+      "post": {
+        "operationId": "SuggestionsController_draft",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "summary": "Draft with AI (AC-20): one generation call, a never published guide through the editor.",
+        "tags": [
+          "AI Suggestions"
+        ]
+      }
+    },
+    "/vrms/ai/drafts/{entryId}": {
+      "get": {
+        "operationId": "SuggestionsController_draftSources",
+        "parameters": [
+          {
+            "name": "entryId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "AI Suggestions"
+        ]
+      }
+    },
+    "/vrms/ai/hints": {
+      "post": {
+        "operationId": "SuggestionsController_hint",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HintsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "summary": "Known fixes and warnings while an issue is typed (AC-15, AC-16); never fails on AI.",
+        "tags": [
+          "AI Suggestions"
+        ]
+      }
+    },
+    "/vrms/ai/outcomes": {
+      "get": {
+        "operationId": "SuggestionsController_outcomesView",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "summary": "The AI tab's numbers (AC-26). The old /vrms/ai/stats stays until the web change ships.",
+        "tags": [
+          "AI Suggestions"
+        ]
+      }
+    },
     "/vrms/ai/stats": {
       "get": {
         "operationId": "AiController_stats",
@@ -122,6 +374,258 @@
         ],
         "tags": [
           "AI Diagnosis"
+        ]
+      }
+    },
+    "/vrms/ai/suggestions/{id}/flag": {
+      "delete": {
+        "operationId": "SuggestionsController_unflag",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "AI Suggestions"
+        ]
+      },
+      "put": {
+        "operationId": "SuggestionsController_flag",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "summary": "One flag per person and suggestion; changing it replaces it (AC-27).",
+        "tags": [
+          "AI Suggestions"
+        ]
+      }
+    },
+    "/vrms/ai/suggestions/{id}/review": {
+      "post": {
+        "operationId": "SuggestionsController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewFlagsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "summary": "Keep showing or Hide, from To review (AC-27).",
+        "tags": [
+          "AI Suggestions"
+        ]
+      }
+    },
+    "/vrms/ai/suggestions/{id}/shown": {
+      "post": {
+        "operationId": "SuggestionsController_shown",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "AI Suggestions"
         ]
       }
     },
@@ -252,6 +756,130 @@
         ],
         "tags": [
           "AI Diagnosis"
+        ]
+      }
+    },
+    "/vrms/ai/tickets/{ticketId}/suggestions": {
+      "get": {
+        "operationId": "SuggestionsController_list",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "AI Suggestions"
+        ]
+      },
+      "post": {
+        "operationId": "SuggestionsController_suggest",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "The input failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "AI Suggestions"
         ]
       }
     },
@@ -9384,6 +10012,114 @@
         ]
       }
     },
+    "/vrms/repairs/{id}/issues/{issueId}/fix-note": {
+      "put": {
+        "operationId": "RepairsController_chooseFixNote",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "issueId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixNoteChoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueFixNoteResultView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No valid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`FIX_NOTE_NOT_READY`, `NO_TIDY` or no `code`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/CodedError"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "FIX_NOTE_NOT_READY",
+                            "NO_TIDY"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "userToken": []
+          }
+        ],
+        "tags": [
+          "Repair Tickets"
+        ]
+      }
+    },
     "/vrms/repairs/{id}/issues/{issueId}/knowledge": {
       "patch": {
         "operationId": "RepairsController_linkKnowledge",
@@ -11303,6 +12039,7 @@
                 "OUTSOURCE_BROUGHT_BACK",
                 "JOB_ORDER_CREATED",
                 "ISSUE_REVIEWED",
+                "FIX_NOTE_CHECKED",
                 "MECHANIC_GARAGE_CHANGED",
                 "REPORT_EXPORTED",
                 "SAVED_REPORT_CREATED",
@@ -11391,6 +12128,7 @@
                   "OUTSOURCE_BROUGHT_BACK",
                   "JOB_ORDER_CREATED",
                   "ISSUE_REVIEWED",
+                  "FIX_NOTE_CHECKED",
                   "MECHANIC_GARAGE_CHANGED",
                   "REPORT_EXPORTED",
                   "SAVED_REPORT_CREATED",
@@ -14322,6 +15060,9 @@
       "name": "AI Diagnosis"
     },
     {
+      "name": "AI Suggestions"
+    },
+    {
       "name": "Analytics"
     },
     {
@@ -15384,6 +16125,24 @@
           "issueIds"
         ]
       },
+      "DraftDto": {
+        "type": "object",
+        "properties": {
+          "issueIds": {
+            "description": "The group's issues, or the one closed issue. The newest 20 with a checked note are used.",
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "issueIds"
+        ]
+      },
       "DueDatePreviewIssue": {
         "type": "object",
         "properties": {
@@ -15673,6 +16432,52 @@
           "ticketPriority"
         ]
       },
+      "FixNoteChoiceDto": {
+        "type": "object",
+        "properties": {
+          "choice": {
+            "type": "string",
+            "enum": [
+              "USE",
+              "EDIT",
+              "ORIGINAL"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "The edited text, 5 to 500 characters; only with EDIT.",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "choice"
+        ]
+      },
+      "FlagDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "WRONG_PROBLEM",
+              "WRONG_PARTS",
+              "TOO_VAGUE",
+              "UNSAFE",
+              "OTHER"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "5 to 300 characters when given, required for Other.",
+            "minLength": 5,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "FlatCounts": {
         "type": "object",
         "properties": {
@@ -15803,6 +16608,43 @@
           "id",
           "repairNumber",
           "plate"
+        ]
+      },
+      "HintsDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 500
+          },
+          "vehicleId": {
+            "type": "string",
+            "description": "The truck, for the repeat repair warning on a form with no ticket yet.",
+            "format": "uuid"
+          },
+          "ticketId": {
+            "type": "string",
+            "description": "The existing ticket the issue is typed on (add or edit issue).",
+            "format": "uuid"
+          },
+          "issueId": {
+            "type": "string",
+            "description": "The issue being edited, left out of \"already open\".",
+            "format": "uuid"
+          },
+          "draftIssues": {
+            "description": "The other issues on an unsaved form, in order, for \"already listed\".",
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 500
+            }
+          }
+        },
+        "required": [
+          "text"
         ]
       },
       "InboxCountsReply": {
@@ -15959,6 +16801,72 @@
           "repairTicketId",
           "actionTarget",
           "data"
+        ]
+      },
+      "IssueFixNoteResultView": {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "string"
+          },
+          "fixNote": {
+            "$ref": "#/components/schemas/IssueFixNoteView"
+          }
+        },
+        "required": [
+          "issueId",
+          "fixNote"
+        ]
+      },
+      "IssueFixNoteView": {
+        "type": "object",
+        "properties": {
+          "original": {
+            "type": "string",
+            "nullable": true
+          },
+          "tidy": {
+            "type": "string",
+            "nullable": true
+          },
+          "tidyState": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "WAITING",
+              "READY",
+              "USED",
+              "EDITED",
+              "ORIGINAL_KEPT",
+              "FAILED"
+            ]
+          },
+          "checked": {
+            "type": "string",
+            "nullable": true
+          },
+          "checkedBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueReviewerView"
+              }
+            ]
+          },
+          "checkedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "original",
+          "tidy",
+          "tidyState",
+          "checked",
+          "checkedBy",
+          "checkedAt"
         ]
       },
       "IssueResolutionDto": {
@@ -16121,6 +17029,11 @@
           },
           "refresh": {
             "type": "boolean"
+          },
+          "suggestionId": {
+            "type": "string",
+            "description": "Spec 0042, AC-11: Use this fix on an AI suggestion; stamps it accepted with the link.",
+            "format": "uuid"
           }
         },
         "required": [
@@ -17042,6 +17955,13 @@
           "categoryId": {
             "type": "string",
             "format": "uuid"
+          },
+          "offers": {
+            "maxItems": 5,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferDto"
+            }
           }
         },
         "required": [
@@ -17611,6 +18531,21 @@
           "lastUpdatedAt"
         ]
       },
+      "ReviewFlagsDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "KEEP",
+              "HIDE"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
       "ReviewIssueDto": {
         "type": "object",
         "properties": {
@@ -18121,6 +19056,16 @@
           "reason",
           "expectedStatus"
         ]
+      },
+      "SuggestDto": {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "string",
+            "description": "Absent means every issue on the ticket.",
+            "format": "uuid"
+          }
+        }
       },
       "SynonymGroupDto": {
         "type": "object",
@@ -18727,6 +19672,14 @@
               }
             ]
           },
+          "fixNote": {
+            "description": "Spec 0042, AC-22: the \"What fixed it\" note, its tidy and the verifier's check",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueFixNoteView"
+              }
+            ]
+          },
           "knowledgeHint": {
             "nullable": true,
             "description": "Null without knowledge.suggest or while the knowledge module is off",
@@ -18751,6 +19704,7 @@
           "followedKnownFix",
           "resolvedAt",
           "review",
+          "fixNote",
           "knowledgeHint"
         ]
       },
@@ -19289,6 +20243,14 @@
                 "$ref": "#/components/schemas/IssueReviewView"
               }
             ]
+          },
+          "fixNote": {
+            "description": "Spec 0042, AC-22: the \"What fixed it\" note, its tidy and the verifier's check",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IssueFixNoteView"
+              }
+            ]
           }
         },
         "required": [
@@ -19303,7 +20265,8 @@
           "hoursSpent",
           "followedKnownFix",
           "resolvedAt",
-          "review"
+          "review",
+          "fixNote"
         ]
       },
       "TicketKnowledgeEntryView": {

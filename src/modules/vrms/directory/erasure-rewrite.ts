@@ -17,6 +17,28 @@ export const ERASURE_COPY_COLUMNS: readonly {
   nameColumn?: string;
   emailColumn?: string;
 }[] = [
+  // Spec 0042: who checked a fix note, took a suggestion, or drafted a guide with AI
+  {
+    table: 'repair_issues',
+    idColumn: 'fix_note_checked_by_user_id',
+    nameColumn: 'fix_note_checked_by_name',
+  },
+  {
+    table: 'ai_issue_suggestions',
+    idColumn: 'accepted_by_user_id',
+    nameColumn: 'accepted_by_name',
+  },
+  { table: 'ai_flags', idColumn: 'user_id', nameColumn: 'user_name' },
+  {
+    table: 'ai_flags',
+    idColumn: 'resolved_by_user_id',
+    nameColumn: 'resolved_by_name',
+  },
+  {
+    table: 'ai_drafts',
+    idColumn: 'created_by_user_id',
+    emailColumn: 'created_by_email',
+  },
   {
     table: 'mechanics',
     idColumn: 'auth_user_id',

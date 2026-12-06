@@ -14,7 +14,7 @@ export class EmbeddingCatchupJob {
   async run(): Promise<void> {
     try {
       const count = await this.embeddings.catchUp();
-      if (count > 0) this.logger.log(`Catch up embedded ${count} issue(s)`);
+      if (count > 0) this.logger.log(`Catch up embedded ${count} text(s)`);
     } catch (err) {
       // A provider error stops the pass; the next run tries again
       this.logger.warn(

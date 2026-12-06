@@ -217,7 +217,9 @@ describe('SettingsAdminService.update', () => {
     const [{ data }] = tx.settingChange.createMany.mock.calls[0] as [
       { data: Record<string, unknown>[] },
     ];
-    expect(data[0]).toMatchObject({
+    // The AI module needs the knowledge module (spec 0042), so it turns off with it
+    expect(data.map((row) => row.key)).toContain('module.ai');
+    expect(data.find((row) => row.key === 'module.knowledge')).toMatchObject({
       key: 'module.knowledge',
       before: true,
       after: false,

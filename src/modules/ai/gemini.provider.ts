@@ -5,10 +5,12 @@ import type { Env } from '../../config/env';
 import {
   AiProvider,
   AiProviderError,
+  AiReply,
   checkedVectors,
   EMBED_BATCH_SIZE,
   EMBED_DIMENSIONS,
   EmbedTask,
+  failureKind,
 } from './ai-provider';
 
 const GENERATE_TIMEOUT_MS = 20_000;
@@ -23,6 +25,8 @@ export class GeminiProvider implements AiProvider {
   private readonly client: GoogleGenAI | null;
   readonly generationModel: string;
   readonly embedModel: string;
+  readonly generateTimeoutMs = GENERATE_TIMEOUT_MS;
+  readonly embedTimeoutMs = EMBED_TIMEOUT_MS;
 
   constructor(config: ConfigService<Env, true>) {
     const apiKey = config.get('GEMINI_API_KEY', { infer: true });
@@ -35,7 +39,7 @@ export class GeminiProvider implements AiProvider {
     return this.client !== null;
   }
 
-  async embed(texts: string[], task: EmbedTask): Promise<number[][]> {
+  async embed(texts: string[], task: EmbedTask): Promise<AiReply<number[][]>> {
     if (texts.length > EMBED_BATCH_SIZE) {
       throw new AiProviderError(
         `At most ${EMBED_BATCH_SIZE} texts per embed call`,
@@ -54,20 +58,25 @@ export class GeminiProvider implements AiProvider {
         },
       }),
     );
-    return checkedVectors(
-      response.embeddings?.map((e) => e.values),
-      texts.length,
-    );
+    // The embed reply reports no token counts
+    return {
+      value: checkedVectors(
+        response.embeddings?.map((e) => e.values),
+        texts.length,
+      ),
+      tokensIn: null,
+      tokensOut: null,
+    };
   }
 
-  async generateJson<T>(prompt: string, schema: object): Promise<T> {
+  async generateJson<T>(prompt: string, schema: object): Promise<AiReply<T>> {
     const response = await this.call(() =>
       this.requireClient().models.generateContent({
         model: this.generationModel,
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
-          responseSchema: schema,
+          responseJsonSchema: schema,
           abortSignal: AbortSignal.timeout(GENERATE_TIMEOUT_MS),
         },
       }),
@@ -76,7 +85,11 @@ export class GeminiProvider implements AiProvider {
     const text = response.text;
     if (!text) throw new AiProviderError('The reply had no text');
     try {
-      return JSON.parse(text) as T;
+      return {
+        value: JSON.parse(text) as T,
+        tokensIn: response.usageMetadata?.promptTokenCount ?? null,
+        tokensOut: response.usageMetadata?.candidatesTokenCount ?? null,
+      };
     } catch (cause) {
       throw new AiProviderError('The reply was not valid JSON', { cause });
     }
@@ -95,7 +108,10 @@ export class GeminiProvider implements AiProvider {
       if (cause instanceof AiProviderError) throw cause;
       throw new AiProviderError(
         cause instanceof Error ? cause.message : 'Provider call failed',
-        { cause },
+        {
+          cause,
+          kind: failureKind((cause as { status?: number } | null)?.status),
+        },
       );
     }
   }

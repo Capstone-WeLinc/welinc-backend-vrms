@@ -19,6 +19,11 @@ export class LinkIssueKnowledgeDto {
   @IsOptional()
   @IsBoolean()
   refresh?: boolean;
+
+  /** Spec 0042, AC-11: Use this fix on an AI suggestion; stamps it accepted with the link. */
+  @IsOptional()
+  @IsUUID()
+  suggestionId?: string;
 }
 
 // Spec 0007, AC-28: tick or untick one copied step.

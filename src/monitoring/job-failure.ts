@@ -5,6 +5,8 @@ export type JobName =
   | 'directory-poll'
   | 'permission-sync'
   | 'embedding-catchup'
+  | 'ai-jobs'
+  | 'ai-cleanup'
   | 'attachment-purge'
   | 'delivery-worker'
   | 'fleet-reconcile'

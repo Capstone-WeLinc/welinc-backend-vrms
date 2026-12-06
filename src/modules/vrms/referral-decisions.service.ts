@@ -10,6 +10,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
+import { recordOffers } from '../knowledge/knowledge-offers';
 import { EmbeddingService } from '../ai/embedding.service';
 import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { referralLabel } from '../integrations/referrals/referral-intake';
@@ -151,6 +152,9 @@ export class ReferralDecisionsService {
           },
         });
         issueIds.push(issue.id);
+        if (line.offers?.length) {
+          await recordOffers(tx, issue.id, line.offers, user.sub);
+        }
         await tx.auditLog.create({
           data: {
             repairTicketId: ticket.id,

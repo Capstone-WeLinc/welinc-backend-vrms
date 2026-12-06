@@ -1,3 +1,4 @@
+import { fixNoteView } from './fix-note-tidy';
 import { issueReview } from './issue-reviews';
 import { BadRequestException } from '@nestjs/common';
 import { FixFeedbackReason, Prisma, RepairStatus } from '@prisma/client';
@@ -102,6 +103,8 @@ export function formatIssue(
     resolvedAt: issue.resolvedAt,
     // Spec 0035 child 0002: the verifier's check, kept in every status for the record
     review: issueReview(issue),
+    // Spec 0042, AC-22: the note, its tidy and the check
+    fixNote: fixNoteView(issue),
   };
 }
 

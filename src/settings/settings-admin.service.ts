@@ -97,9 +97,7 @@ export class SettingsAdminService {
         isDefault: raw === undefined || !valid,
         hides: entry.kind === 'module' ? entry.hides : [],
         requires:
-          entry.kind === 'module' && 'requires' in entry
-            ? (entry.requires as readonly string[])
-            : [],
+          entry.kind === 'module' && 'requires' in entry ? entry.requires : [],
         module: 'module' in entry ? entry.module : null,
         updatedAt: change?.createdAt ?? null,
         updatedBy:

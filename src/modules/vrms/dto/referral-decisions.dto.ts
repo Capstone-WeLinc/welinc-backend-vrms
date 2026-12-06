@@ -4,6 +4,7 @@ import {
   ArrayMinSize,
   IsArray,
   IsISO8601,
+  IsOptional,
   IsNotEmpty,
   IsString,
   IsUUID,
@@ -11,6 +12,7 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
+import { OfferDto } from '../../knowledge/dto/offers.dto';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -27,6 +29,14 @@ export class ReferralIssueDto {
 
   @IsUUID('all', { message: 'Choose a system.' })
   categoryId: string;
+
+  // Spec 0042, AC-15: the fixes the typing hints showed for this line, recorded as offers on save
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => OfferDto)
+  offers?: OfferDto[];
 }
 
 /** POST /vrms/referrals/:id/add-to-ticket (AC-9). */
