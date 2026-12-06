@@ -1,8 +1,13 @@
 import { KnowledgeEntryStatus, Prisma } from '@prisma/client';
 import type { PrismaService } from '../../shared/prisma.service';
 import type { SettingsService } from '../../settings/settings.service';
-import type { Applies } from './knowledge-applies';
-import { daysAgo, headline, loadUses } from './knowledge-headline';
+import { Applies, countTrucks, loadFleet } from './knowledge-applies';
+import {
+  daysAgo,
+  headline,
+  headlineCounts,
+  loadUses,
+} from './knowledge-headline';
 import {
   loadNeedsReview,
   ReviewReason,
@@ -58,14 +63,16 @@ export async function loadRowFacts(
     select: SELECT,
   });
   const ids = entries.map((e) => e.id);
-  const [stats, uses, review] = await Promise.all([
+  const [stats, uses, review, fleet] = await Promise.all([
     loadStats(prisma, ids, settings.get('knowledge.min_samples')),
     // AC-20: the headline and Most used both read the last 12 months
     loadUses(prisma, ids, daysAgo(365)),
     editor
       ? loadNeedsReview(prisma, ids, reviewRules(settings))
       : new Map<string, ReviewReason[]>(),
+    loadFleet(prisma),
   ]);
+  const repeatWindowDays = settings.get('knowledge.repeat_window_days');
   const minUses = settings.get('knowledge.rate_min_uses');
   return entries.map((e) => {
     const applies: Applies = {
@@ -85,6 +92,9 @@ export async function loadRowFacts(
       stats: stats.get(e.id)!,
       uses: own.length,
       headline: headline(own, minUses),
+      ...headlineCounts(own),
+      repeatWindowDays,
+      trucks: countTrucks(applies, fleet),
       review: review.get(e.id) ?? [],
     };
   });
@@ -107,8 +117,12 @@ export function rowView(f: RowFacts, editor: boolean) {
       models: f.applies.models.map((m) => m.label),
       // A retired pin is left out of the row (AC-43)
       plates: f.applies.pins.filter((p) => !p.retired).map((p) => p.plate),
+      trucks: f.trucks,
     },
     fixedFirstTime: f.headline,
+    fixedFirstTimeCount: f.fixedFirstTimeCount,
+    ratedUses: f.ratedUses,
+    repeatWindowDays: f.repeatWindowDays,
     usualHours: f.stats.typicalHours ?? estimated,
     symptom: firstSentence(e.symptoms),
     partNames: e.parts.map((p) => p.name),
@@ -116,6 +130,7 @@ export function rowView(f: RowFacts, editor: boolean) {
     ...(editor
       ? {
           needsReview: f.review[0]?.text ?? null,
+          needsReviewReasons: f.review,
           hasDraft: e.draft !== null,
         }
       : {}),

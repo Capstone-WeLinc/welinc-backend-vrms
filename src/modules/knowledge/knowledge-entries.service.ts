@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { subject } from '@casl/ability';
 import { KnowledgeEntryStatus, Prisma } from '@prisma/client';
 import { matchesModel, truckKey } from './knowledge-applies';
@@ -18,7 +22,11 @@ import { openChangeGroups } from './knowledge-ticket-changes';
 import { loadUsualUnitCosts } from './knowledge-part-costs';
 import { loadUsage } from './knowledge-usage';
 import { loadDetailSignals } from './knowledge-detail';
-import type { Period } from './knowledge-headline';
+import {
+  customRangeError,
+  resolveRange,
+  type Period,
+} from './knowledge-headline';
 import { describeContent } from './knowledge-describe';
 import {
   EntryStats,
@@ -291,7 +299,13 @@ export class KnowledgeEntriesService {
   }
 
   /** GET /vrms/knowledge/entries/:id/usage (AC-17). */
-  async usage(id: string, period: Period) {
+  async usage(
+    id: string,
+    period: Period,
+    custom?: { from?: string; to?: string },
+  ) {
+    const bad = customRangeError(custom?.from, custom?.to);
+    if (bad) throw new BadRequestException(bad);
     const exists = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
       select: { id: true },
@@ -303,6 +317,8 @@ export class KnowledgeEntriesService {
         id,
         period,
         this.settings.get('knowledge.rate_min_uses'),
+        resolveRange(period, custom),
+        this.settings.get('knowledge.repeat_window_days'),
       ),
       openChangeGroups(this.prisma, [id], 0),
     ]);

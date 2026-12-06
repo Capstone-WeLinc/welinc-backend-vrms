@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { modelKey } from './knowledge-content';
 
 // Spec 0044, AC-43: how a guide's Applies to meets a truck or a truck model.
@@ -38,4 +39,28 @@ export function matchesModel(a: Applies, key: string): boolean {
     listed(a, key) ||
     a.pins.some((p) => !p.retired && truckKey(p) === key)
   );
+}
+
+/** A truck of the active fleet, as far as Applies to needs it. */
+export type FleetTruck = Truck;
+
+export async function loadFleet(
+  db: Pick<Prisma.TransactionClient, 'vehicle'>,
+): Promise<FleetTruck[]> {
+  return db.vehicle.findMany({
+    where: { isActive: true, deletedAt: null },
+    select: { id: true, make: true, model: true },
+  });
+}
+
+/**
+ * How many fleet trucks a guide applies to: its listed models plus its pinned trucks, once each.
+ * A guide with no Applies to covers the whole active fleet. A retired pin isn't in the fleet.
+ */
+export function countTrucks(a: Applies, fleet: FleetTruck[]): number {
+  if (neutral(a)) return fleet.length;
+  const pinned = new Set(
+    a.pins.filter((p) => !p.retired).map((p) => p.vehicleId),
+  );
+  return fleet.filter((t) => pinned.has(t.id) || listed(a, truckKey(t))).length;
 }
