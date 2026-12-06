@@ -169,7 +169,7 @@ export const SETTINGS_CATALOG = [
     key: 'knowledge.repeat_window_days',
     kind: 'value',
     group: 'Knowledge base',
-    label: 'Repeat window',
+    label: 'Keeps coming back window',
     description: 'How far back the repeat count looks.',
     type: 'int',
     default: 365,
@@ -190,6 +190,93 @@ export const SETTINGS_CATALOG = [
     min: 2,
     max: 20,
     unit: 'issues',
+    module: 'knowledge',
+  },
+  {
+    // Spec 0044
+    key: 'knowledge.review_months',
+    kind: 'value',
+    group: 'Knowledge base',
+    label: 'Review every',
+    description:
+      'How long after publishing or reviewing a guide until it is due for review again.',
+    type: 'int',
+    default: 6,
+    min: 1,
+    max: 36,
+    unit: 'months',
+    module: 'knowledge',
+  },
+  {
+    // Spec 0044
+    key: 'knowledge.rate_min_uses',
+    kind: 'value',
+    group: 'Knowledge base',
+    label: 'Uses before Fixed first time shows',
+    description:
+      'Closed repairs using a guide before its Fixed first time percentage shows.',
+    type: 'int',
+    default: 5,
+    min: 3,
+    max: 50,
+    unit: 'uses',
+    module: 'knowledge',
+  },
+  {
+    // Spec 0044
+    key: 'knowledge.rate_warn_percent',
+    kind: 'value',
+    group: 'Knowledge base',
+    label: 'Needs review when Fixed first time is at or below',
+    description: 'A guide whose Fixed first time falls to this needs review.',
+    type: 'int',
+    default: 70,
+    min: 10,
+    max: 99,
+    unit: '%',
+    module: 'knowledge',
+  },
+  {
+    // Spec 0044
+    key: 'knowledge.skip_min_offers',
+    kind: 'value',
+    group: 'Knowledge base',
+    label: 'Suggestions before the skip rule counts',
+    description: 'Answered suggestions of a guide before skipping can flag it.',
+    type: 'int',
+    default: 5,
+    min: 3,
+    max: 50,
+    unit: 'suggestions',
+    module: 'knowledge',
+  },
+  {
+    // Spec 0044
+    key: 'knowledge.skip_warn_percent',
+    kind: 'value',
+    group: 'Knowledge base',
+    label: 'Needs review when skipped at least',
+    description: 'A guide skipped at least this often needs review.',
+    type: 'int',
+    default: 50,
+    min: 10,
+    max: 100,
+    unit: '%',
+    module: 'knowledge',
+  },
+  {
+    // Spec 0044
+    key: 'knowledge.reason_repeat_count',
+    kind: 'value',
+    group: 'Knowledge base',
+    label: 'Same reason or ticket change before review',
+    description:
+      'How many times the same reason or ticket step change comes up before it needs review.',
+    type: 'int',
+    default: 3,
+    min: 2,
+    max: 20,
+    unit: 'times',
     module: 'knowledge',
   },
   {
@@ -345,6 +432,20 @@ export const SETTINGS_CATALOG = [
     min: 1,
     max: 168,
     unit: 'hours',
+  },
+  {
+    // Spec 0044
+    key: 'tickets.repeat_repair_days',
+    kind: 'value',
+    group: 'Tickets',
+    label: 'Repeat repair window',
+    description:
+      'A problem on the same truck within this many days of a closed repair counts as a repeat repair.',
+    type: 'int',
+    default: 30,
+    min: 7,
+    max: 180,
+    unit: 'days',
   },
   {
     // Spec 0017, AC-5
@@ -527,6 +628,7 @@ export const SETTINGS_CATALOG = [
   emailDefault('retirement.decided'),
   emailDefault('report.ready'),
   emailDefault('report.subscription_paused'),
+  emailDefault('knowledge.flag_outcome'),
   pushDefault('ticket.assigned'),
   pushDefault('ticket.unassigned'),
   pushDefault('transfer.requested'),
@@ -551,6 +653,7 @@ export const SETTINGS_CATALOG = [
   pushDefault('retirement.decided'),
   pushDefault('report.ready'),
   pushDefault('report.subscription_paused'),
+  pushDefault('knowledge.flag_outcome'),
   {
     // VRMS spec 0031, AC-22
     key: 'notifications.email_delay_minutes',

@@ -1,3 +1,4 @@
+import { offersOnCancel, offersOnSettle } from '../knowledge/knowledge-offers';
 import { ConflictException } from '@nestjs/common';
 import { Prisma, RepairStatus } from '@prisma/client';
 import {
@@ -262,6 +263,23 @@ export async function applyStatusMove(
       where: { repairTicketId: ticket.id },
       data: { resolvedAt: null },
     });
+  }
+
+  // Spec 0044, AC-38: offers settle with the move, whichever path made it (override included)
+  if (move.to === RepairStatus.CANCELLED) {
+    await offersOnCancel(tx, ticket.id, now);
+  } else if (
+    move.to === RepairStatus.FOR_VERIFICATION ||
+    move.to === RepairStatus.CLOSED
+  ) {
+    await offersOnSettle(
+      tx,
+      await tx.repairIssue.findMany({
+        where: { repairTicketId: ticket.id },
+        select: { id: true, knowledgeEntryId: true },
+      }),
+      now,
+    );
   }
 
   // 3. The audit row

@@ -79,6 +79,8 @@ export const AUDIT_ACTIONS = [
   'SAVED_REPORT_DELETED',
   // Spec 0041, AC-39: a subscription's send
   'REPORT_SENT',
+  // Spec 0044, AC-34: a publish moved an untouched ticket copy to the new version
+  'KNOWLEDGE_UPDATED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -98,6 +100,7 @@ export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
 /** A Record over the union, so a new type without a category is a compile error. */
 export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
+  KNOWLEDGE_UPDATED: 'KNOWLEDGE',
   CREATED: 'STATUS',
   REFERRAL_OPENED_TICKET: 'STATUS',
   // Spec 0029: decisions on VMMS's referrals, and on the messages VRMS sends, sit with the
@@ -697,6 +700,28 @@ export function knowledgeLinkEvent(
       { field: 'issueId', before: null, after: issueId },
     ],
     note: null,
+  };
+}
+
+/** Spec 0044, AC-34: written as System; the note names who published. */
+export function knowledgeUpdatedEvent(
+  issueId: string,
+  entry: { name: string; version: number },
+  from: number,
+  publisher: { name?: string; email: string },
+): AuditEventData {
+  return {
+    action: 'KNOWLEDGE_UPDATED',
+    changes: [
+      { field: 'knowledgeEntry', before: entry.name, after: entry.name },
+      {
+        field: 'knowledgeVersion',
+        before: `v${from}`,
+        after: `v${entry.version}`,
+      },
+      { field: 'issueId', before: null, after: issueId },
+    ],
+    note: `Guide updated to v${entry.version}, published by ${publisher.name || publisher.email}`,
   };
 }
 

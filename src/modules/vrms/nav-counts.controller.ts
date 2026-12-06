@@ -45,6 +45,13 @@ export class NavCountsResponse {
     description: 'Fix library suggestions waiting for review (knowledge.edit)',
   })
   suggestions?: number;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'To review rows: needs review, from mechanics, ticket changes (knowledge.edit)',
+  })
+  knowledgeReview?: number;
 }
 
 // VRMS spec 0027, AC-5 and AC-7: the sidebar's counts. Any signed in VRMS user may ask; each

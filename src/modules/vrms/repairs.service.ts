@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -130,6 +131,11 @@ import {
   LinkIssueKnowledgeDto,
 } from './dto/link-issue-knowledge.dto';
 import { loadStats } from '../knowledge/knowledge-stats';
+import { matchRepeat, matchTicketRepeats } from '../knowledge/repeat-matcher';
+import { loadTicketKnowledge } from '../knowledge/knowledge-ticket-view';
+import { seesPartCosts } from '../knowledge/knowledge-actor';
+import { saveNotFollowed } from '../knowledge/knowledge-feedback';
+import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { ModuleDisabledException } from '../../settings/module-disabled';
 import { SettingsService } from '../../settings/settings.service';
 import { EmbeddingService } from '../ai/embedding.service';
@@ -571,6 +577,7 @@ export class RepairsService {
         {
           id: string;
           name: string;
+          version: number | null;
           steps: { position: number; text: string }[];
         }
       >;
@@ -661,6 +668,8 @@ export class RepairsService {
     );
     // Spec 0030, AC-1: the due date's own audit row sorts 1 ms after the create rows
     const dueRowAt = stampedAt(now, events.length);
+    // Spec 0044 AC-38: ids chosen up front so each issue's offers can be written with it
+    const issueIds = dto.issues.map(() => randomUUID());
     const ticket = await tx.repairTicket.create({
       data: {
         repairNumber,
@@ -680,11 +689,12 @@ export class RepairsService {
         statusChangedAt: now,
         // Linked issues get a copy of the entry's steps (the CREATED row covers the link, no KNOWLEDGE_LINK)
         issues: {
-          create: dto.issues.map((issue) => {
+          create: dto.issues.map((issue, index) => {
             const entry = issue.knowledgeEntryId
               ? entries.get(issue.knowledgeEntryId)
               : undefined;
             return {
+              id: issueIds[index],
               // A blank description with a linked entry takes the entry's name (spec 0016, AC-5)
               description: issueDescription(
                 categories.get(issue.categoryId)!.name,
@@ -694,6 +704,7 @@ export class RepairsService {
               ),
               categoryId: issue.categoryId,
               knowledgeEntryId: entry?.id ?? null,
+              knowledgeVersion: entry?.version ?? null,
               ...(entry
                 ? {
                     steps: {
@@ -748,6 +759,25 @@ export class RepairsService {
       at: dueRowAt,
       skipBmsUpdate: true,
     });
+    // Spec 0044 AC-38: what the form showed, then the picked fix settles the rest
+    for (const [index, issue] of dto.issues.entries()) {
+      if (issue.offers?.length) {
+        await recordOffers(tx, issueIds[index], issue.offers, reporter.userId);
+      }
+      await offersOnLink(
+        tx,
+        issueIds[index],
+        issue.knowledgeEntryId ?? null,
+        null,
+        now,
+      );
+    }
+    // Spec 0044 AC-49: the word repeat link of each new issue
+    await matchTicketRepeats(
+      tx,
+      ticket.id,
+      this.settings.get('tickets.repeat_repair_days'),
+    );
     // Child 0003, AC-17: BMS gets one update with the ticket as created, Assigned or not
     await queueBmsRepairUpdate(tx, ticket.id, CHANGE_REASON.opened);
     // Spec 0031, AC-1: each mechanic named on create hears of it, in this transaction
@@ -1277,6 +1307,28 @@ export class RepairsService {
           }),
         },
       );
+      // Spec 0044 AC-33: the one tap reason, saved with the move
+      for (const issue of ticket.issues) {
+        const r = resolutions?.get(issue.id);
+        if (
+          r?.followedKnownFix === false &&
+          r.notFollowedReason &&
+          issue.knowledgeEntryId
+        ) {
+          await saveNotFollowed(tx, {
+            issueId: issue.id,
+            entryId: issue.knowledgeEntryId,
+            entryVersion: issue.knowledgeVersion ?? 1,
+            reason: r.notFollowedReason,
+            note: null,
+            author: {
+              createdById: user.sub,
+              createdByName: user.name ?? null,
+              createdByEmail: user.email,
+            },
+          });
+        }
+      }
       // Spec 0031: the move's notification, queued by applyStatusMove
       await this.notifications.notify(tx, personActor(user));
       return tx.repairTicket.findUniqueOrThrow({
@@ -1559,6 +1611,11 @@ export class RepairsService {
     if (ticket.updatedAt.toISOString() !== dto.lastUpdatedAt) {
       throw new ConflictException(STALE_TICKET);
     }
+    if (dto.refresh && dto.knowledgeEntryId !== issue.knowledgeEntryId) {
+      throw new BadRequestException(
+        'Update checklist only refreshes the guide this issue already follows.',
+      );
+    }
 
     const entry = dto.knowledgeEntryId
       ? await this.prisma.knowledgeEntry.findFirst({
@@ -1597,6 +1654,7 @@ export class RepairsService {
         where: { id: issueId },
         data: {
           knowledgeEntryId: entry?.id ?? null,
+          knowledgeVersion: entry?.version ?? null,
           // Spec 0035 child 0002: another known fix is other work, so the verifier's mark goes
           ...NO_REVIEW,
           ...(entry && !issue.categoryId
@@ -1626,6 +1684,20 @@ export class RepairsService {
           ),
         },
       });
+      await offersOnLink(
+        tx,
+        issueId,
+        entry?.id ?? null,
+        issue.knowledgeEntryId,
+        now,
+      );
+      // Spec 0044 AC-49: a link change re-checks the repeat link
+      await matchRepeat(
+        tx,
+        issueId,
+        this.settings.get('tickets.repeat_repair_days'),
+        'link',
+      );
       // Spec 0030, AC-5: link, relink and unlink change the issue's hours
       await recomputeDueAt(tx, id, this.settings, {
         trigger: 'KNOWN_FIX',
@@ -1721,6 +1793,23 @@ export class RepairsService {
   // ── Update costs (dedicated endpoint) ────────────────────────────────────
 
   // ticket.costs.edit is checked by the route's guard
+  /** AC-24: a part may only name a line of a fix linked on this ticket (400 otherwise). */
+  private async assertFixParts(ticketId: string, lineIds: string[]) {
+    const wanted = [...new Set(lineIds)];
+    if (wanted.length === 0) return;
+    const found = await this.prisma.knowledgeEntryPart.count({
+      where: {
+        id: { in: wanted },
+        entry: { issues: { some: { repairTicketId: ticketId } } },
+      },
+    });
+    if (found !== wanted.length) {
+      throw new BadRequestException(
+        "A part names a line that is not on this ticket's linked guides.",
+      );
+    }
+  }
+
   async updateCosts(
     id: string,
     dto: UpdateCostsDto,
@@ -1770,6 +1859,7 @@ export class RepairsService {
       unitCost: number;
       quantity: number;
       subtotal: number;
+      knowledgeEntryPartId: string | null;
     }[] = [];
 
     if (dto.isLumpSum) {
@@ -1781,7 +1871,14 @@ export class RepairsService {
         unitCost: p.unitCost,
         quantity: p.quantity,
         subtotal: p.unitCost * p.quantity,
+        knowledgeEntryPartId: p.knowledgeEntryPartId ?? null,
       }));
+      await this.assertFixParts(
+        id,
+        partsData.flatMap((p) =>
+          p.knowledgeEntryPartId ? [p.knowledgeEntryPartId] : [],
+        ),
+      );
       partsCost = partsData.reduce((sum, p) => sum + Number(p.subtotal), 0);
     }
 
@@ -2077,11 +2174,24 @@ export class RepairsService {
       entryIds.map((id) => [id, stats.get(id)?.typicalHours ?? null]),
     );
     const base = this.formatTicket(ticket, ability, hours);
+    // Spec 0044: versions, headline, the Unsafe strip and the part lines of each linked fix
+    const fromFix = await loadTicketKnowledge(this.prisma, {
+      issues,
+      addedLineIds: new Set(
+        (ticket.repairParts ?? []).flatMap((p) =>
+          p.knowledgeEntryPartId ? [p.knowledgeEntryPartId] : [],
+        ),
+      ),
+      costs: seesPartCosts(ability),
+      minUses: this.settings.get('knowledge.rate_min_uses'),
+      minSamples: this.settings.get('knowledge.min_samples'),
+    });
     return {
       ...base,
       issues: base.issues.map((issue) => ({
         ...issue,
         knowledgeHint: knowledgeHints?.get(issue.id) ?? null,
+        ...(fromFix.get(issue.id) ?? {}),
       })),
       // Single ticket responses only; list rows carry neither (spec 0014, AC-13, AC-14)
       moves: this.movesOut(ticket, ability, photoCounts),
@@ -2345,6 +2455,8 @@ export class RepairsService {
           unitCost: Number(p.unitCost),
           quantity: p.quantity,
           subtotal: Number(p.subtotal),
+          // Spec 0044 AC-24: the fix part line it came from, kept when costs are edited
+          knowledgeEntryPartId: p.knowledgeEntryPartId,
         })),
       };
     }

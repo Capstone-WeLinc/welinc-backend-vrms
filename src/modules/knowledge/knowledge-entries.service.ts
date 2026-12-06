@@ -1,11 +1,25 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { subject } from '@casl/ability';
 import { KnowledgeEntryStatus, Prisma } from '@prisma/client';
+import { matchesModel, truckKey } from './knowledge-applies';
+import {
+  activeOnly,
+  compareRows,
+  loadRowFacts,
+  rowView,
+} from './knowledge-rows';
 import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { FindEntriesQueryDto } from './dto/find-entries-query.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
-import { editsKnowledge } from './knowledge-actor';
+import { editsKnowledge, seesPartCosts } from './knowledge-actor';
+import { CONTENT_INCLUDE, contentFromEntry } from './knowledge-content';
+import { openChangeGroups } from './knowledge-ticket-changes';
+import { loadUsualUnitCosts } from './knowledge-part-costs';
+import { loadUsage } from './knowledge-usage';
+import { loadDetailSignals } from './knowledge-detail';
+import type { Period } from './knowledge-headline';
+import { describeContent } from './knowledge-describe';
 import {
   EntryStats,
   loadRepeatVehicles,
@@ -40,84 +54,101 @@ export class KnowledgeEntriesService {
     return this.settings.get('knowledge.min_samples');
   }
 
-  /** GET /vrms/knowledge/entries (spec 0007, AC-8 to AC-10, Value sourcing). */
+  /**
+   * GET /vrms/knowledge/entries (spec 0044, AC-6 to AC-8): the library. Everything is worked out
+   * over the whole library, which is a few hundred guides at most.
+   */
   async list(query: FindEntriesQueryDto, ability: AppAbility) {
     const editor = editsKnowledge(ability);
-    const status = editor ? (query.status ?? 'ACTIVE') : 'ACTIVE';
-    const statusWhere: Prisma.KnowledgeEntryWhereInput =
-      status === 'ALL' ? {} : { status: status };
+    const status = !editor
+      ? 'ACTIVE'
+      : query.view === 'drafts'
+        ? 'DRAFT'
+        : query.view === 'inactive'
+          ? 'INACTIVE'
+          : (query.status ?? 'ACTIVE');
 
     const q = query.q?.trim();
     const matchedIds = q ? await searchEntryIds(this.prisma, q) : null;
 
-    const where: Prisma.KnowledgeEntryWhereInput = {
-      ...statusWhere,
-      ...(query.categoryId ? { categoryId: query.categoryId } : {}),
-      ...(matchedIds ? { id: { in: matchedIds } } : {}),
-    };
-
-    const [entries, counts, libraryTotal] = await Promise.all([
-      this.prisma.knowledgeEntry.findMany({
-        where,
-        include: { category: { select: { id: true, name: true } } },
-      }),
-      // Per category under the status filter only, not q or the chosen category
-      this.prisma.knowledgeEntry.groupBy({
-        by: ['categoryId'],
-        where: statusWhere,
-        _count: { _all: true },
-      }),
-      // Tells an empty library apart from a search with no match (AC-11)
-      this.prisma.knowledgeEntry.count({
-        where: editor ? {} : { status: KnowledgeEntryStatus.ACTIVE },
-      }),
+    const [all, models] = await Promise.all([
+      loadRowFacts(
+        this.prisma,
+        this.settings,
+        editor ? {} : activeOnly,
+        editor,
+      ),
+      this.fleetModels(),
     ]);
-
-    const stats = await loadStats(
-      this.prisma,
-      entries.map((e) => e.id),
-      this.minSamples(),
+    const inView = all.filter(
+      (r) =>
+        (status === 'ALL' || r.entry.status === status) &&
+        (query.view !== 'needs-review' || r.review.length > 0),
     );
-    const rows = entries.map((e) => ({ entry: e, stats: stats.get(e.id)! }));
+    const ofModel = inView.filter(
+      (r) => !query.model || matchesModel(r.applies, query.model),
+    );
+    const rows = ofModel.filter(
+      (r) =>
+        (!query.categoryId || r.entry.category.id === query.categoryId) &&
+        (!matchedIds || matchedIds.includes(r.entry.id)),
+    );
+    rows.sort(compareRows(query.sort ?? 'used'));
 
-    const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) =>
-      a.entry.name.localeCompare(b.entry.name, undefined, {
-        sensitivity: 'base',
-      });
-    const sort = query.sort ?? 'seen';
-    rows.sort((a, b) => {
-      if (sort === 'updated')
-        return b.entry.updatedAt.getTime() - a.entry.updatedAt.getTime();
-      if (sort === 'name') return byName(a, b);
-      return b.stats.seenCount - a.stats.seenCount || byName(a, b);
-    });
+    // The rail counts by system under the view and model filters, never q or the system
+    const categoryCounts: Record<string, number> = {};
+    for (const r of ofModel) {
+      const id = r.entry.category.id;
+      categoryCounts[id] = (categoryCounts[id] ?? 0) + 1;
+    }
 
     const page = query.page ?? 1;
-    const pageRows = rows.slice(
-      (page - 1) * ENTRIES_PAGE_SIZE,
-      page * ENTRIES_PAGE_SIZE,
-    );
-
     return {
-      data: pageRows.map(({ entry, stats: s }) => ({
-        id: entry.id,
-        name: entry.name,
-        category: entry.category,
-        status: entry.status,
-        symptoms: entry.symptoms,
-        estimatedHours: toNumber(entry.estimatedHours),
-        updatedAt: entry.updatedAt,
-        seenCount: s.seenCount,
-        lastSeenAt: s.lastSeenAt,
-        typicalHours: s.typicalHours,
-        ...(editor ? { typicalCost: s.typicalCost } : {}),
-      })),
+      data: rows
+        .slice((page - 1) * ENTRIES_PAGE_SIZE, page * ENTRIES_PAGE_SIZE)
+        .map((r) => ({
+          ...rowView(r, editor),
+          highlight: null,
+        })),
       total: rows.length,
-      libraryTotal,
-      categoryCounts: Object.fromEntries(
-        counts.map((c) => [c.categoryId, c._count._all]),
-      ),
+      // Tells an empty library apart from a search with no match (AC-11)
+      libraryTotal: all.length,
+      categoryCounts,
+      ...(editor
+        ? {
+            viewCounts: {
+              needsReview: all.filter((r) => r.review.length > 0).length,
+              drafts: all.filter((r) => r.entry.status === 'DRAFT').length,
+              inactive: all.filter((r) => r.entry.status === 'INACTIVE').length,
+            },
+          }
+        : {}),
+      truckModels: models.map((m) => ({
+        ...m,
+        count: inView.filter((r) => matchesModel(r.applies, m.key)).length,
+      })),
     };
+  }
+
+  /** Every make and model in the fleet, retired trucks left out (AC-6). */
+  private async fleetModels() {
+    const trucks = await this.prisma.vehicle.findMany({
+      where: { isActive: true, deletedAt: null },
+      select: { make: true, model: true },
+      orderBy: [{ make: 'asc' }, { model: 'asc' }],
+    });
+    const models = new Map(
+      trucks.map((t) => [
+        truckKey(t),
+        {
+          key: truckKey(t),
+          make: t.make?.trim() ?? '',
+          model: t.model.trim(),
+          label: [t.make?.trim(), t.model.trim()].filter(Boolean).join(' '),
+        },
+      ]),
+    );
+    return [...models.values()];
   }
 
   /**
@@ -160,34 +191,67 @@ export class KnowledgeEntriesService {
   }
 
   /** GET /vrms/knowledge/entries/:id. A mechanic gets 404 for anything not ACTIVE (AC-16). */
-  async findOne(id: string, ability: AppAbility) {
+  async findOne(id: string, ability: AppAbility, period: Period = '12m') {
     const editor = editsKnowledge(ability);
     const entry = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
       include: {
+        ...CONTENT_INCLUDE,
         category: { select: { id: true, name: true, isActive: true } },
-        steps: {
-          orderBy: { position: 'asc' },
-          select: { position: true, text: true },
+        draft: {
+          select: {
+            baseVersion: true,
+            authorId: true,
+            updatedByName: true,
+            updatedByEmail: true,
+            updatedAt: true,
+          },
         },
-        parts: {
-          orderBy: { position: 'asc' },
-          select: { position: true, name: true },
+        versions: {
+          orderBy: { number: 'desc' },
+          take: 1,
+          select: { publishedAt: true },
         },
       },
     });
     // knowledge.view reads Active entries only; anything else is a 404, never a 403 (AC-13)
     if (!entry || !ability.can('read', subject('KnowledgeEntry', entry))) {
-      throw new NotFoundException("This entry isn't available.");
+      throw new NotFoundException("This guide isn't available.");
     }
 
-    const [stats, repeatVehicles, recentTickets] = await Promise.all([
+    const costs = seesPartCosts(ability);
+    const described = await describeContent(
+      this.prisma,
+      contentFromEntry(entry),
+      { costs, retiredPins: editor },
+    );
+    // AC-23: the usual unit cost shows to whoever sees part costs
+    const usual = costs
+      ? await loadUsualUnitCosts(
+          this.prisma,
+          described.parts.map((p) => ({
+            id: p.id,
+            estimatedUnitCost: p.estimatedUnitCost ?? null,
+          })),
+          this.minSamples(),
+        )
+      : null;
+    const content = {
+      ...described,
+      parts: described.parts.map((p) => ({
+        ...p,
+        ...(usual ? { usualUnitCost: usual.get(p.id) ?? null } : {}),
+      })),
+    };
+
+    const [stats, repeatVehicles, recentTickets, signals] = await Promise.all([
       loadStats(this.prisma, [id], this.minSamples()),
       loadRepeatVehicles(this.prisma, id, {
         threshold: this.settings.get('knowledge.repeat_threshold'),
         windowDays: this.settings.get('knowledge.repeat_window_days'),
       }),
       editor ? this.recentTickets(id) : Promise.resolve(null),
+      loadDetailSignals(this.prisma, this.settings, id, editor, period),
     ]);
     const s = stats.get(id)!;
 
@@ -201,18 +265,58 @@ export class KnowledgeEntriesService {
       suggestedPriority: entry.suggestedPriority,
       estimatedHours: toNumber(entry.estimatedHours),
       safetyNotes: entry.safetyNotes,
-      steps: entry.steps,
-      parts: entry.parts,
+      steps: content.steps,
+      parts: content.parts,
+      // Spec 0044
+      component: content.component,
+      appliesTo: content.appliesTo,
+      version: entry.version,
+      publishedAt: entry.versions[0]?.publishedAt ?? null,
+      reviewBy: entry.reviewBy,
+      lastReviewedAt: entry.lastReviewedAt,
+      ...(editor ? { draft: entry.draft } : {}),
       stats: {
         ...statsFor(s, editor),
         estimatedHours: toNumber(entry.estimatedHours),
       },
       repeatVehicles,
+      // Spec 0044: the headline, the open Unsafe flag, and (editors) Needs review
+      ...signals,
       ...(recentTickets ? { recentTickets } : {}),
       createdByEmail: entry.createdByEmail,
       updatedByEmail: entry.updatedByEmail,
       createdAt: entry.createdAt,
       updatedAt: entry.updatedAt,
+    };
+  }
+
+  /** GET /vrms/knowledge/entries/:id/usage (AC-17). */
+  async usage(id: string, period: Period) {
+    const exists = await this.prisma.knowledgeEntry.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!exists) throw new NotFoundException("This guide isn't available.");
+    const [usage, groups] = await Promise.all([
+      loadUsage(
+        this.prisma,
+        id,
+        period,
+        this.settings.get('knowledge.rate_min_uses'),
+      ),
+      openChangeGroups(this.prisma, [id], 0),
+    ]);
+    const need = this.settings.get('knowledge.reason_repeat_count');
+    return {
+      ...usage,
+      // AC-29: every group, with whether it reached Review and whether someone decided it
+      ticketChanges: groups.all
+        .map((g) => ({
+          ...g,
+          decided: groups.decided.has(`${g.entryId}|${g.kind}|${g.textKey}`),
+          inReview: g.tickets >= need,
+        }))
+        .sort((a, b) => b.tickets - a.tickets),
     };
   }
 

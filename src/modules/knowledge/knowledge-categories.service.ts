@@ -15,6 +15,7 @@ import {
   notFound,
   staleConflict,
 } from './knowledge-changes';
+import { refreshSearch } from './knowledge-content';
 
 const STALE_CATEGORY =
   'Someone else changed this category. Reload to see their changes.';
@@ -210,6 +211,18 @@ export class KnowledgeCategoriesService {
               ),
             });
           }
+        }
+
+        // Spec 0044, AC-10: the system's name is one of its guides' search words
+        if (dto.name !== undefined && dto.name !== existing.name) {
+          const used = await tx.knowledgeEntry.findMany({
+            where: { categoryId: id },
+            select: { id: true },
+          });
+          await refreshSearch(
+            tx,
+            used.map((e) => e.id),
+          );
         }
 
         await tx.knowledgeEntryChange.createMany({

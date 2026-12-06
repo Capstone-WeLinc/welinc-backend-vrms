@@ -4,7 +4,7 @@ import { ApiProperty } from '@nestjs/swagger';
 // (vmms/0030) plus the additive VRMS fields (AC-27).
 
 export class NotificationTarget {
-  @ApiProperty({ enum: ['REPAIR_TICKET', 'REFERRAL'] })
+  @ApiProperty({ enum: ['REPAIR_TICKET', 'REFERRAL', 'KNOWLEDGE_ENTRY'] })
   type!: string;
 
   @ApiProperty({ format: 'uuid' })

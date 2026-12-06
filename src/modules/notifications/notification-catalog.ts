@@ -35,6 +35,8 @@ export const NOTIFICATION_TYPES = [
   // Spec 0041, AC-37 and AC-38: a subscribed report, and a subscription that stopped
   'report.ready',
   'report.subscription_paused',
+  // Spec 0044, AC-32: the person who flagged a guide unsafe hears how it ended
+  'knowledge.flag_outcome',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -49,7 +51,9 @@ export type NotificationTargetType =
   | 'REFERRAL'
   // Spec 0041: both carry the subscription's id; the report itself is in `data`
   | 'REPORT'
-  | 'REPORT_SUBSCRIPTIONS';
+  | 'REPORT_SUBSCRIPTIONS'
+  // Spec 0044: carries the knowledge entry's id
+  | 'KNOWLEDGE_ENTRY';
 
 /**
  * Who receives a type. `changed`: the mechanics the event names (added or removed). `assigned`:
@@ -547,12 +551,31 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
       message: `${s(d, 'reportName')}: ${s(d, 'reason')}`,
     }),
   },
+  'knowledge.flag_outcome': {
+    label: 'Your unsafe flag on a guide is answered',
+    group: 'Your work',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'person', key: 'knowledge.suggest' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: false,
+    target: 'KNOWLEDGE_ENTRY',
+    // `version` set: a publish fixed it, `reason` is its note. Else a publisher cleared it
+    text: (d) => ({
+      title: d.version ? 'Unsafe flag fixed' : 'Unsafe flag cleared',
+      message: d.version
+        ? `Your unsafe flag on '${s(d, 'guideName')}' was fixed in v${s(d, 'version')}: ${s(d, 'reason')}`
+        : `Your unsafe flag on '${s(d, 'guideName')}' was cleared: ${s(d, 'reason')}`,
+    }),
+  },
 };
 
 // VRMS spec 0035, AC-37: made up values, for the settings preview
 const EXAMPLE_ACTOR = 'Alex Cruz';
 const EXAMPLE_DATA: NotificationData = {
   repairNumber: 'REP-20261201-A1B2',
+  guideName: 'Brake pads worn',
   plate: 'ABC 1234',
   issue: 'Brakes',
   reason: 'Waiting on a part',

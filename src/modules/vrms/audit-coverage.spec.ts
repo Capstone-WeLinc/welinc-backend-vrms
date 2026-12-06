@@ -25,6 +25,13 @@ type Entry = {
 
 const COVERAGE: Entry[] = [
   {
+    // Spec 0044, AC-34: a publish moves an untouched copy
+    method: 'switchUntouchedCopies',
+    file: 'knowledge/knowledge-switch.ts',
+    writes: ['KNOWLEDGE_UPDATED'],
+    provedBy: 'knowledge/knowledge-switch.spec.ts',
+  },
+  {
     // Spec 0041, AC-39: about no ticket
     method: 'handle',
     file: 'reports/report-subscriptions.job.ts',

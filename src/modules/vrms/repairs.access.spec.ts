@@ -101,6 +101,13 @@ function ticketOf(owner: string, status: RepairStatus) {
 function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
   const row = ticketOf(owner, status);
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
     // Spec 0038: the detail's outside shop job
     outsourcedJob: {

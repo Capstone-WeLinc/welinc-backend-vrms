@@ -1,6 +1,6 @@
 import { issueReview } from './issue-reviews';
 import { BadRequestException } from '@nestjs/common';
-import { Prisma, RepairStatus } from '@prisma/client';
+import { FixFeedbackReason, Prisma, RepairStatus } from '@prisma/client';
 
 // Spec 0007, AC-27 to AC-31: what a ticket's issues carry from the knowledge base, and the
 // "What fixed it" rules on the move to For verification. Pure, so the rules test without a database.
@@ -34,6 +34,14 @@ export const issueInclude = {
       },
     },
     steps: { orderBy: { position: 'asc' } },
+    // Spec 0044 AC-49: the Repeat repair badge links the earlier ticket
+    repeatOf: {
+      select: {
+        id: true,
+        repairTicketId: true,
+        repairTicket: { select: { repairNumber: true, closedAt: true } },
+      },
+    },
   },
 } satisfies Prisma.RepairTicket$issuesArgs;
 
@@ -79,6 +87,15 @@ export function formatIssue(
       origin: s.origin,
       editedAt: s.editedAt,
     })),
+    repeatOf: issue.repeatOf
+      ? {
+          issueId: issue.repeatOf.id,
+          ticketId: issue.repeatOf.repairTicketId,
+          repairNumber: issue.repeatOf.repairTicket.repairNumber,
+          closedAt: issue.repeatOf.repairTicket.closedAt,
+          byMeaning: issue.repeatMatch != null,
+        }
+      : null,
     resolutionNote: issue.resolutionNote,
     hoursSpent: num(issue.hoursSpent),
     followedKnownFix: issue.followedKnownFix,
@@ -93,6 +110,8 @@ export type ResolutionInput = {
   resolutionNote?: string;
   hoursSpent?: number;
   followedKnownFix?: boolean;
+  // Spec 0044 AC-33
+  notFollowedReason?: FixFeedbackReason;
 };
 
 type TicketIssue = {

@@ -21,6 +21,7 @@ export type TicketAction =
   | 'overrideStatus'
   | 'assign'
   | 'edit'
+  | 'publish'
   | 'editChecklist'
   | 'editDueDate'
   | 'addFiles'
@@ -139,6 +140,10 @@ export function buildAbility(
         can('read', 'KnowledgeEntry');
         can('edit', 'KnowledgeEntry');
         can('review', 'KnowledgeSuggestion');
+        break;
+      case 'knowledge.publish':
+        // Spec 0044, AC-44: callers also check 'edit'
+        can('publish', 'KnowledgeEntry');
         break;
       case 'lookups.manage':
         can('edit', 'IssueCategory');

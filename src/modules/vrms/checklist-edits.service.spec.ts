@@ -176,6 +176,7 @@ describe('ChecklistEditsService.save (spec 0023)', () => {
         checkedAt: null,
         checkedByEmail: null,
         editedAt: expect.any(Date) as Date,
+        originalText: 'Step 2',
       },
     });
     // An unchanged step only takes its place back

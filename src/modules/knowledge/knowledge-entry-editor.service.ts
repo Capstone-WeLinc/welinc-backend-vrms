@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import {
   KnowledgeEntryStatus,
   Prisma,
@@ -8,21 +12,33 @@ import {
 import { NO_REVIEW } from '../vrms/issue-reviews';
 import { PrismaService } from '../../shared/prisma.service';
 import { CreateEntryDto } from './dto/create-entry.dto';
-import { EntryFieldsDto, UpdateEntryDto } from './dto/entry-fields.dto';
+import { UpdateEntryDto } from './dto/entry-fields.dto';
 import { UpdateEntryStatusDto } from './dto/update-entry-status.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
-import { JwtUser } from './knowledge-actor';
+import { assertPublishes, JwtUser } from './knowledge-actor';
+import { matchRepeat } from './repeat-matcher';
+import { offersOnLink } from './knowledge-offers';
+import { SettingsService } from '../../settings/settings.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import {
+  checkContent,
+  CONTENT_INCLUDE,
+  contentFromDto,
+  contentFromEntry,
+  entryColumns,
+  refreshSearch,
+  snapshotOf,
+  writeChildren,
+} from './knowledge-content';
+import { publishContent } from './knowledge-publish';
 import {
   changeRows,
   diffFields,
   duplicateConflict,
-  EntrySnapshot,
-  hoursText,
   isUniqueViolation,
   loadedAt,
   nameKey,
   notFound,
-  numberedList,
   staleConflict,
 } from './knowledge-changes';
 import { KnowledgeEntriesService } from './knowledge-entries.service';
@@ -34,7 +50,7 @@ import {
 import { LINKABLE_STATUSES } from '../vrms/ticket-knowledge';
 
 const STALE_ENTRY =
-  'Someone else changed this entry. Reload to see their changes.';
+  'Someone else changed this guide. Reload to see their changes.';
 const CHANGE_LOG_LIMIT = 200;
 
 /** Spec 0007, State transitions. Any other move is 400. */
@@ -43,34 +59,6 @@ const ALLOWED_MOVES: Record<KnowledgeEntryStatus, KnowledgeEntryStatus[]> = {
   ACTIVE: [KnowledgeEntryStatus.INACTIVE],
   INACTIVE: [KnowledgeEntryStatus.ACTIVE],
 };
-
-function snapshot(fields: EntryFieldsDto, categoryName: string): EntrySnapshot {
-  return {
-    name: fields.name,
-    category: categoryName,
-    suggestedPriority: fields.suggestedPriority,
-    estimatedHours: hoursText(fields.estimatedHours),
-    symptoms: fields.symptoms,
-    descriptionTemplate: fields.descriptionTemplate ?? null,
-    safetyNotes: fields.safetyNotes ?? null,
-    steps: numberedList(fields.steps),
-    parts: fields.parts?.length ? numberedList(fields.parts) : null,
-  };
-}
-
-function entryData(fields: EntryFieldsDto, user: JwtUser) {
-  return {
-    name: fields.name,
-    nameKey: nameKey(fields.name),
-    categoryId: fields.categoryId,
-    suggestedPriority: fields.suggestedPriority,
-    estimatedHours: fields.estimatedHours ?? null,
-    symptoms: fields.symptoms,
-    descriptionTemplate: fields.descriptionTemplate ?? null,
-    safetyNotes: fields.safetyNotes ?? null,
-    updatedByEmail: user.email,
-  };
-}
 
 const positioned = <K extends string>(items: string[], key: K) =>
   items.map((value, index) => ({ position: index + 1, [key]: value })) as ({
@@ -82,11 +70,16 @@ export class KnowledgeEntryEditorService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entries: KnowledgeEntriesService,
+    private readonly settings: SettingsService,
+    private readonly notifications: NotificationsService,
   ) {}
 
-  /** POST /vrms/knowledge/entries (AC-17 to AC-19). */
+  /** POST /vrms/knowledge/entries (AC-17 to AC-19). Publishing writes version 1. */
   async create(dto: CreateEntryDto, user: JwtUser, ability: AppAbility) {
-    await this.activeCategory(dto.categoryId);
+    const publish = dto.publish ?? dto.status === 'ACTIVE';
+    if (publish) assertPublishes(ability);
+    const content = contentFromDto(dto, null);
+    await checkContent(this.prisma, content, null);
     await this.assertNameFree(dto.name);
 
     let id: string;
@@ -94,21 +87,42 @@ export class KnowledgeEntryEditorService {
     let skipped = 0;
     try {
       id = await this.prisma.$transaction(async (tx) => {
+        const status = publish
+          ? KnowledgeEntryStatus.ACTIVE
+          : KnowledgeEntryStatus.DRAFT;
         const entry = await tx.knowledgeEntry.create({
           data: {
-            ...entryData(dto, user),
-            status: dto.status,
+            ...entryColumns(content),
+            status,
             createdByEmail: user.email,
-            steps: { create: positioned(dto.steps, 'text') },
-            parts: { create: positioned(dto.parts ?? [], 'name') },
+            updatedByEmail: user.email,
           },
         });
+        if (publish) {
+          await publishContent(tx, this.notifications, {
+            entryId: entry.id,
+            content,
+            currentVersion: null,
+            note: 'First version',
+            fixesFlagIds: [],
+            reviewMonths: this.settings.get('knowledge.review_months'),
+            user,
+          });
+        } else {
+          await writeChildren(tx, entry.id, content);
+          await refreshSearch(tx, [entry.id]);
+        }
         await tx.knowledgeEntryChange.createMany({
           data: changeRows(user, 'ENTRY_CREATED', { entryId: entry.id }, [
-            { field: 'status', before: null, after: dto.status },
+            { field: 'status', before: null, after: status },
           ]),
         });
-        ({ linked, skipped } = await this.linkGroup(tx, entry, dto, user));
+        ({ linked, skipped } = await this.linkGroup(
+          tx,
+          { ...entry, version: publish ? 1 : null },
+          dto,
+          user,
+        ));
         if (dto.suggestionId) {
           await tx.knowledgeSuggestion.updateMany({
             where: { id: dto.suggestionId, status: SuggestionStatus.OPEN },
@@ -153,7 +167,12 @@ export class KnowledgeEntryEditorService {
    */
   private async linkGroup(
     tx: Prisma.TransactionClient,
-    entry: { id: string; name: string; categoryId: string },
+    entry: {
+      id: string;
+      name: string;
+      categoryId: string;
+      version?: number | null;
+    },
     dto: CreateEntryDto,
     user: JwtUser,
   ) {
@@ -178,6 +197,10 @@ export class KnowledgeEntryEditorService {
         where: { id: issue.id },
         data: {
           knowledgeEntryId: entry.id,
+          // Spec 0044: the version the copy came from
+          ...(copies && entry.version
+            ? { knowledgeVersion: entry.version }
+            : {}),
           categoryId: issue.categoryId ?? entry.categoryId,
           // Spec 0035 child 0002: a newly linked fix is checked again
           ...NO_REVIEW,
@@ -191,6 +214,16 @@ export class KnowledgeEntryEditorService {
             : {}),
         },
       });
+    }
+    // Spec 0044 AC-49: a link change re-checks the repeat link, closed tickets included
+    for (const issue of eligible) {
+      await offersOnLink(tx, issue.id, entry.id, null);
+      await matchRepeat(
+        tx,
+        issue.id,
+        this.settings.get('tickets.repeat_repair_days'),
+        'link',
+      );
     }
     // A person's audited action, so each linked ticket's lastActivityAt moves with it (spec 0010, AC-10)
     const now = new Date();
@@ -209,7 +242,10 @@ export class KnowledgeEntryEditorService {
     return { linked: eligible.length, skipped: ids.length - eligible.length };
   }
 
-  /** PATCH /vrms/knowledge/entries/:id: every field, steps and parts replaced as a set (AC-20). */
+  /**
+   * PATCH /vrms/knowledge/entries/:id: edits a never published guide in place. A published one is
+   * edited through its draft (spec 0044, AC-25).
+   */
   async update(
     id: string,
     dto: UpdateEntryDto,
@@ -218,56 +254,47 @@ export class KnowledgeEntryEditorService {
   ) {
     const existing = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
-      include: {
-        category: true,
-        steps: { orderBy: { position: 'asc' } },
-        parts: { orderBy: { position: 'asc' } },
-      },
+      include: { ...CONTENT_INCLUDE, category: true, component: true },
     });
-    if (!existing) throw notFound('entry');
+    if (!existing) throw notFound('guide');
+    if (existing.version !== null) {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'PUBLISHED',
+        message: 'This guide is published. Edit its draft.',
+      });
+    }
 
-    const category =
-      existing.categoryId === dto.categoryId
-        ? existing.category
-        : await this.activeCategory(dto.categoryId);
+    const held = contentFromEntry(existing);
+    const content = contentFromDto(dto, held);
+    const names = await checkContent(this.prisma, content, held);
     await this.assertNameFree(dto.name, id);
 
-    const before = snapshot(
-      {
-        ...existing,
-        estimatedHours:
-          existing.estimatedHours == null
-            ? null
-            : Number(existing.estimatedHours),
-        steps: existing.steps.map((s) => s.text),
-        parts: existing.parts.map((p) => p.name),
-      },
-      existing.category.name,
+    const heldTrucks = held.vehicleIds.length
+      ? await this.prisma.vehicle.findMany({
+          where: { id: { in: held.vehicleIds } },
+          select: { plateNumber: true },
+        })
+      : [];
+    const changes = diffFields(
+      snapshotOf(held, {
+        categoryName: existing.category.name,
+        componentName: existing.component?.name ?? null,
+        plates: heldTrucks.map((v) => v.plateNumber).sort(),
+      }),
+      snapshotOf(content, names),
     );
-    const changes = diffFields(before, snapshot(dto, category.name));
 
     try {
       await this.prisma.$transaction(async (tx) => {
         const { count } = await tx.knowledgeEntry.updateMany({
-          where: { id, updatedAt: loadedAt(dto.lastUpdatedAt) },
-          data: entryData(dto, user),
+          where: { id, updatedAt: loadedAt(dto.lastUpdatedAt), version: null },
+          data: { ...entryColumns(content), updatedByEmail: user.email },
         });
         if (count === 0) throw staleConflict(STALE_ENTRY);
-
-        await tx.knowledgeEntryStep.deleteMany({ where: { entryId: id } });
-        await tx.knowledgeEntryStep.createMany({
-          data: positioned(dto.steps, 'text').map((s) => ({
-            ...s,
-            entryId: id,
-          })),
-        });
-        await tx.knowledgeEntryPart.deleteMany({ where: { entryId: id } });
-        await tx.knowledgeEntryPart.createMany({
-          data: positioned(dto.parts ?? [], 'name').map((p) => ({
-            ...p,
-            entryId: id,
-          })),
-        });
+        await writeChildren(tx, id, content);
+        await refreshSearch(tx, [id]);
         await tx.knowledgeEntryChange.createMany({
           data: changeRows(user, 'ENTRY_UPDATED', { entryId: id }, changes),
         });
@@ -287,14 +314,15 @@ export class KnowledgeEntryEditorService {
     user: JwtUser,
     ability: AppAbility,
   ) {
+    assertPublishes(ability);
     const existing = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
-      include: { category: true },
+      include: { ...CONTENT_INCLUDE, category: true },
     });
-    if (!existing) throw notFound('entry');
+    if (!existing) throw notFound('guide');
     if (!ALLOWED_MOVES[existing.status].includes(dto.status)) {
       throw new BadRequestException(
-        `An entry can't move from ${existing.status.toLowerCase()} to ${dto.status.toLowerCase()}.`,
+        `A guide can't move from ${existing.status.toLowerCase()} to ${dto.status.toLowerCase()}.`,
       );
     }
     // Keeps the invariant that an inactive category holds no Active or Draft entry.
@@ -313,6 +341,23 @@ export class KnowledgeEntryEditorService {
         data: { status: dto.status, updatedByEmail: user.email },
       });
       if (count === 0) throw staleConflict(STALE_ENTRY);
+      // Spec 0044: the first move to Active is the first publish
+      if (
+        dto.status === KnowledgeEntryStatus.ACTIVE &&
+        existing.version === null
+      ) {
+        const content = contentFromEntry(existing);
+        await checkContent(tx, content, { vehicleIds: content.vehicleIds });
+        await publishContent(tx, this.notifications, {
+          entryId: id,
+          content,
+          currentVersion: null,
+          note: 'First version',
+          fixesFlagIds: [],
+          reviewMonths: this.settings.get('knowledge.review_months'),
+          user,
+        });
+      }
       await tx.knowledgeEntryChange.createMany({
         data: changeRows(user, 'ENTRY_STATUS', { entryId: id }, [
           {
@@ -350,21 +395,6 @@ export class KnowledgeEntryEditorService {
     return rows.map((row) => ({ ...row, changes: readChanges(row.changes) }));
   }
 
-  /** An entry can only be created in, or moved to, an active category (Key invariants). */
-  private async activeCategory(categoryId: string) {
-    const category = await this.prisma.issueCategory.findUnique({
-      where: { id: categoryId },
-    });
-    if (!category || !category.isActive) {
-      throw new BadRequestException({
-        statusCode: 400,
-        error: 'Bad Request',
-        message: ['Choose an active category.'],
-      });
-    }
-    return category;
-  }
-
   private async assertNameFree(name: string, exceptId?: string) {
     const clash = await this.prisma.knowledgeEntry.findUnique({
       where: { nameKey: nameKey(name) },
@@ -374,6 +404,6 @@ export class KnowledgeEntryEditorService {
   }
 
   private duplicate(name: string) {
-    return duplicateConflict(`An entry named '${name}' already exists.`);
+    return duplicateConflict(`A guide named '${name}' already exists.`);
   }
 }

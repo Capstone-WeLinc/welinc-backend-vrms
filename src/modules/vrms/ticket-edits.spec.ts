@@ -82,6 +82,13 @@ function setup(
   bounds: { before?: Bound; after?: Bound } = {},
 ) {
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     repairTicket: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       update: jest.fn().mockResolvedValue({}),
@@ -797,6 +804,7 @@ describe('TicketEditsService issues (AC-14 to AC-17)', () => {
     Object.assign(ctx.tx, {
       repairIssue: {
         create: jest.fn().mockResolvedValue({ id: 'i-new' }),
+        findUnique: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({}),
         delete: jest.fn().mockResolvedValue({}),
       },

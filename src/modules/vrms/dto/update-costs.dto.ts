@@ -4,6 +4,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   IsArray,
   ValidateNested,
   Min,
@@ -23,6 +24,11 @@ export class RepairPartDto {
   @IsNumber()
   @Min(1)
   quantity: number;
+
+  // Spec 0044 AC-24: the guide's part line this row came from; kept when costs are edited by hand
+  @IsOptional()
+  @IsUUID()
+  knowledgeEntryPartId?: string;
 }
 
 export class UpdateCostsDto {

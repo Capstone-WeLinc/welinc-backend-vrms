@@ -1,4 +1,5 @@
 import { NO_REVIEW } from './issue-reviews';
+import * as ticketView from '../knowledge/knowledge-ticket-view';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { RepairStatus } from '@prisma/client';
 import { UserRole } from '../../auth/built-in-roles.testing';
@@ -132,6 +133,13 @@ function setupLink(
   } = {},
 ) {
   const tx = {
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+    knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     // Spec 0029 (child 0005): no retirement waits
     retirementRequest: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -146,7 +154,11 @@ function setupLink(
       update: jest.fn().mockResolvedValue({}),
     },
     repairIssueStep: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
-    repairIssue: { update: jest.fn().mockResolvedValue({}) },
+    repairIssue: {
+      update: jest.fn().mockResolvedValue({}),
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
     // Spec 0034, AC-8: no waiting transfer request to close
     transferRequest: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -159,6 +171,17 @@ function setupLink(
     // Spec 0029 (child 0005): no retirement waits
     retirementRequest: {
       findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
+    knowledgeOffer: {
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({}),
+      update: jest.fn().mockResolvedValue({}),
+    },
+
+    repairIssue: {
+      findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null),
     },
     repairTicket: {
@@ -205,6 +228,12 @@ function setupLink(
 }
 
 // Spec 0035, AC-37
+// Spec 0044: what each linked issue carries from its fix is read by its own tests
+beforeEach(() => {
+  jest.spyOn(ticketView, 'loadTicketKnowledge').mockResolvedValue(new Map());
+});
+afterEach(() => jest.restoreAllMocks());
+
 describe('the detail reply knowledgeHint', () => {
   const detail = async (ability = defaultAbility(admin)) => {
     const { prisma, service } = setupLink();
@@ -254,6 +283,7 @@ describe('RepairsService.linkKnowledge', () => {
       where: { id: ISSUE },
       data: {
         knowledgeEntryId: entry.id,
+        knowledgeVersion: null,
         ...NO_REVIEW,
         steps: { create: entry.steps },
       },
@@ -302,7 +332,12 @@ describe('RepairsService.linkKnowledge', () => {
     expect(prisma.knowledgeEntry.findFirst).not.toHaveBeenCalled();
     expect(tx.repairIssue.update).toHaveBeenCalledWith({
       where: { id: ISSUE },
-      data: { knowledgeEntryId: null, ...NO_REVIEW, steps: undefined },
+      data: {
+        knowledgeEntryId: null,
+        knowledgeVersion: null,
+        ...NO_REVIEW,
+        steps: undefined,
+      },
     });
     expect(tx.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -423,6 +458,17 @@ describe('RepairsService.create with a common issue', () => {
       lookupValue: {
         findFirst: jest.fn().mockResolvedValue({ name: 'Metro Freight Corp' }),
       },
+      knowledgeOffer: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+        update: jest.fn().mockResolvedValue({}),
+      },
+
+      repairIssue: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
       repairTicket: {
         create: jest.fn().mockResolvedValue(fullTicket()),
         findFirst: jest.fn().mockResolvedValue(null),
@@ -482,15 +528,19 @@ describe('RepairsService.create with a common issue', () => {
     ];
     expect(args.data.issues.create).toEqual([
       {
+        id: expect.any(String) as string,
         description: '[Brakes] Wear and tear: grinding',
         categoryId: 'cat-brakes',
         knowledgeEntryId: entry.id,
+        knowledgeVersion: null,
         steps: { create: entry.steps },
       },
       {
+        id: expect.any(String) as string,
         description: '[Brakes] Unknown: noise',
         categoryId: 'cat-brakes',
         knowledgeEntryId: null,
+        knowledgeVersion: null,
       },
     ]);
   });

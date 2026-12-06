@@ -55,6 +55,8 @@ import {
 } from './ticket-inputs';
 import { EmbeddingService } from '../ai/embedding.service';
 import { correctedOdometerProblem, ticketOdometerBounds } from './odometer';
+import { matchRepeat } from '../knowledge/repeat-matcher';
+import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { SettingsService } from '../../settings/settings.service';
 import { setDueAt } from '../integrations/bms/set-due-at';
 import { MAX_MANUAL_DAYS, previewDueAt } from './due-dates';
@@ -529,6 +531,16 @@ export class TicketEditsService {
           ...auditData(user, issueAddedEvent(issue.id, description, note), now),
         },
       });
+      if (dto.offers?.length) {
+        await recordOffers(tx, issue.id, dto.offers, user.sub);
+      }
+      await offersOnLink(tx, issue.id, entry?.id ?? null, null, now);
+      await matchRepeat(
+        tx,
+        issue.id,
+        this.settings.get('tickets.repeat_repair_days'),
+        'create',
+      );
       // Spec 0030, AC-5
       await this.repairs.recomputeDueAt(tx, id, {
         trigger: 'ISSUE_ADDED',
@@ -630,6 +642,18 @@ export class TicketEditsService {
           ...auditData(user, issueEditedEvent(issueId, changes, note), now),
         },
       });
+      if (dto.offers?.length) {
+        await recordOffers(tx, issueId, dto.offers, user.sub);
+      }
+      if (clearsFix) {
+        await offersOnLink(tx, issueId, null, issue.knowledgeEntryId, now);
+      }
+      await matchRepeat(
+        tx,
+        issueId,
+        this.settings.get('tickets.repeat_repair_days'),
+        clearsFix ? 'link' : 'description',
+      );
       // Spec 0030, AC-5: only another category or a cleared fix changes the issue's hours
       if (category.id !== issue.categoryId || clearsFix) {
         await this.repairs.recomputeDueAt(tx, id, {

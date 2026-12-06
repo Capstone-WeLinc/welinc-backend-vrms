@@ -6,6 +6,16 @@ import { KnowledgeEntriesService } from './knowledge-entries.service';
 import { KnowledgeEntryEditorService } from './knowledge-entry-editor.service';
 import { KnowledgeSuggestionsService } from './knowledge-suggestions.service';
 
+import { KnowledgeVersionsService } from './knowledge-versions.service';
+
+import { KnowledgeLookupsService } from './knowledge-lookups.service';
+
+import { KnowledgeSearchService } from './knowledge-search.service';
+import { KnowledgeReviewRegistry } from './knowledge-review';
+import { KnowledgeReviewService } from './knowledge-review.service';
+import { KnowledgeFeedbackService } from './knowledge-feedback.service';
+import { KnowledgeOffersService } from './knowledge-offers.service';
+
 @Module({
   imports: [SharedModule],
   controllers: [KnowledgeController],
@@ -14,7 +24,18 @@ import { KnowledgeSuggestionsService } from './knowledge-suggestions.service';
     KnowledgeEntriesService,
     KnowledgeEntryEditorService,
     KnowledgeSuggestionsService,
+    KnowledgeVersionsService,
+    KnowledgeLookupsService,
+    KnowledgeSearchService,
+    KnowledgeOffersService,
+    KnowledgeFeedbackService,
+    KnowledgeReviewRegistry,
+    KnowledgeReviewService,
   ],
-  exports: [KnowledgeEntriesService],
+  exports: [
+    KnowledgeEntriesService,
+    KnowledgeReviewRegistry,
+    KnowledgeReviewService,
+  ],
 })
 export class KnowledgeModule {}

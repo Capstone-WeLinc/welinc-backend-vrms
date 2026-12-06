@@ -12,8 +12,10 @@ import {
   Matches,
   MaxLength,
   ArrayMinSize,
+  ArrayMaxSize,
   Min,
 } from 'class-validator';
+import { OfferDto } from '../../knowledge/dto/offers.dto';
 import { Transform, Type } from 'class-transformer';
 
 const trim = ({ value }: { value: unknown }) =>
@@ -53,6 +55,14 @@ export class RepairIssueDto {
   @IsOptional()
   @IsUUID()
   knowledgeEntryId?: string;
+
+  // Spec 0044 AC-38: the fixes the form showed for this issue, recorded as offers on save
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => OfferDto)
+  offers?: OfferDto[];
 
   @IsString()
   @IsNotEmpty()

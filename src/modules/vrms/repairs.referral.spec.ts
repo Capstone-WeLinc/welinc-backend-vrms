@@ -102,6 +102,10 @@ function setup(
           : [{ id: 'v1', status: 'AVAILABLE' }],
       );
     }),
+    repairIssue: {
+      findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     repairTicket: {
       findFirst: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn().mockResolvedValue({ _max: { odometer: null } }),
