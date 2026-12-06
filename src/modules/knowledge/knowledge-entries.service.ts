@@ -218,7 +218,7 @@ export class KnowledgeEntriesService {
         versions: {
           orderBy: { number: 'desc' },
           take: 1,
-          select: { publishedAt: true },
+          select: { publishedAt: true, publishedByName: true },
         },
       },
     });
@@ -280,6 +280,8 @@ export class KnowledgeEntriesService {
       appliesTo: content.appliesTo,
       version: entry.version,
       publishedAt: entry.versions[0]?.publishedAt ?? null,
+      // The guide page header: "v4, published Oct 14, 2026 by <name>"
+      publishedByName: entry.versions[0]?.publishedByName ?? null,
       reviewBy: entry.reviewBy,
       lastReviewedAt: entry.lastReviewedAt,
       ...(editor ? { draft: entry.draft } : {}),
