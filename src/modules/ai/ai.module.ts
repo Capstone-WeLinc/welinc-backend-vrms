@@ -6,8 +6,6 @@ import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { AiGateway } from './ai-gateway.service';
 import { AiPauseService } from './ai-pause.service';
 import { AI_PROVIDER } from './ai-provider';
-import { AiController } from './ai.controller';
-import { DiagnosisService } from './diagnosis.service';
 import { EmbeddingCatchupJob } from './embedding-catchup.job';
 import { EmbeddingService } from './embedding.service';
 import { GeminiProvider } from './gemini.provider';
@@ -32,10 +30,10 @@ import { SuggestionsController } from './suggestions/suggestions.controller';
 import { SuggestionsService } from './suggestions/suggestions.service';
 import { OllamaProvider } from './ollama.provider';
 
-// Spec 0013: AI diagnosis and issue embeddings, on the VRMS database only
+// Specs 0013 and 0042: AI suggestions and issue embeddings, on the VRMS database only
 @Module({
   imports: [SharedModule, KnowledgeModule],
-  controllers: [AiController, SuggestionsController],
+  controllers: [SuggestionsController],
   providers: [
     {
       provide: AI_PROVIDER,
@@ -64,7 +62,6 @@ import { OllamaProvider } from './ollama.provider';
     TidyService,
     EmbeddingService,
     EmbeddingCatchupJob,
-    DiagnosisService,
   ],
   exports: [
     EmbeddingService,

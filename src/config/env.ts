@@ -333,7 +333,7 @@ export function envWarnings(
   const lines: string[] = [];
   if (get('AI_PROVIDER') !== 'ollama' && !get('GEMINI_API_KEY')) {
     lines.push(
-      'AI is off: GEMINI_API_KEY is not set, so AI diagnosis answers 503 and embedding is skipped',
+      'AI is off: GEMINI_API_KEY is not set, so AI answers 503 and embedding is skipped',
     );
   }
   const connection = get('STORAGE_CONNECTION_STRING');

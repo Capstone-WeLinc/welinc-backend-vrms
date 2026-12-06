@@ -103,13 +103,14 @@ export const SETTINGS_CATALOG = [
     kind: 'module',
     group: 'Modules',
     label: 'AI',
-    description: 'AI diagnosis on repair tickets and the AI service behind it.',
+    description:
+      'AI suggestions on repair tickets and the AI service behind them.',
     type: 'boolean',
     default: true,
     requires: ['module.knowledge'],
     hides: [
-      'AI diagnosis panel on repair tickets',
-      'AI feedback',
+      'AI notes and AI guesses on repair tickets',
+      'AI flags and Draft with AI',
       'Issue embedding',
     ],
   },

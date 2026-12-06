@@ -129,7 +129,7 @@ export class SuggestionsController {
     return this.flags.review(id, dto, req.user);
   }
 
-  /** The AI tab's numbers (AC-26). The old /vrms/ai/stats stays until the web change ships. */
+  /** The AI tab's numbers (AC-26). */
   @RequirePermission('analytics.view')
   @Get('outcomes')
   outcomesView(@Query() query: OutcomesQueryDto) {

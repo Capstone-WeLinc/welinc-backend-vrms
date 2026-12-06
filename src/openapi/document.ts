@@ -27,7 +27,7 @@ export const SECURITY = {
 
 const DESCRIPTION = [
   'The VRMS API: repair tickets, issues and checklists, vehicles, the knowledge base, attachments,',
-  'analytics, AI diagnosis and settings. Every API route takes a VRMS user access token; the',
+  'analytics, AI suggestions and settings. Every API route takes a VRMS user access token; the',
   "`/vrms/session` routes are the web app's login and refresh, with the `vrms_rt` cookie.",
   '',
   'These docs are generated from the code and show the shapes of each route. Sign in and tokens',

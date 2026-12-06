@@ -19,7 +19,7 @@ import { seedPhotos } from './seeds/photos.seed';
 import { seedTransfers } from './seeds/transfers.seed';
 import { seedTicketViews } from './seeds/views.seed';
 import { seedReports } from './seeds/reports.seed';
-import { embedIssues, seedAiHistory } from './seeds/ai.seed';
+import { embedIssues } from './seeds/ai.seed';
 import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
 import {
   seedKnownFixes,
@@ -205,8 +205,6 @@ async function main() {
   await seedTransfers(prisma, now, showcase, handoffs);
   // Spec 0037, AC-15: what the Chief and the Admin opened before, some changed since
   await seedTicketViews(prisma, now);
-  // AC-15: past diagnoses read the history just written
-  await seedAiHistory(prisma, now, entries);
   await seedPermissions(prisma);
   // AC-13: the defaults, then the year's saves on top, in one transaction (one version bump seen)
   await prisma.$transaction(async (tx) => {
