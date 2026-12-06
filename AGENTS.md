@@ -50,8 +50,7 @@ npm run lint         # eslint --fix edits files; check git diff afterwards
 npm run build        # also the typecheck
 npm run env:check    # checks the environment without starting the app (after a build); exits 1 with the list
 npm run db:deploy:job  # env:check, then db:deploy (migrations plus the audit_logs revoke): what the hosted migration job runs
-npm run openapi      # rewrites docs/openapi.json from the built app; commit it with any route, DTO or reply class change
-npm run openapi:check  # exits 1 when docs/openapi.json differs from the code (CI runs it)
+npm run openapi      # rewrites docs/openapi.json from the built app; not kept current any more (CI no longer checks it), so don't run it as part of a change
 npm run test         # Jest unit tests
 npm run test:e2e
 npm run seed         # wipes and rebuilds the data (and clears the matrix sync's ETag, so the next tick applies welinc-auth's matrix again); SEED=<n> npm run seed repeats a run
