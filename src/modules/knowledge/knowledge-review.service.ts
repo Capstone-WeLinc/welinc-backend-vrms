@@ -372,13 +372,12 @@ export class KnowledgeReviewService implements OnModuleInit {
           content: { ...base, steps: applied.steps } as object,
           baseVersion: entry.version,
           highlightStep: applied.index,
-          updatedById: user.sub,
           updatedByName: who.actorName,
           updatedByEmail: user.email,
         };
         const saved = await tx.knowledgeEntryDraft.upsert({
           where: { entryId: dto.entryId },
-          create: { entryId: dto.entryId, ...data },
+          create: { entryId: dto.entryId, authorId: user.sub, ...data },
           update: data,
         });
         draft = {

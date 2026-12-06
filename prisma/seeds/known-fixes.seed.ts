@@ -744,7 +744,7 @@ export async function seedKnownFixes(prisma: Db, now: number) {
           steps: [...live.steps, 'Re-check the toe after the first loaded run'],
         },
         baseVersion: full.version ?? 1,
-        updatedById: CHIEF.id,
+        authorId: CHIEF.id,
         updatedByName: CHIEF.name,
         updatedByEmail: CHIEF.email,
       },

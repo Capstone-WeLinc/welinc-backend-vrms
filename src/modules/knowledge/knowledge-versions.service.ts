@@ -102,7 +102,7 @@ export class KnowledgeVersionsService {
       baseVersion: number;
       content: Prisma.JsonValue;
       highlightStep: number | null;
-      updatedById: string | null;
+      authorId: string | null;
       updatedByName: string | null;
       updatedByEmail: string;
       updatedAt: Date;
@@ -113,7 +113,7 @@ export class KnowledgeVersionsService {
       entryId: draft.entryId,
       baseVersion: draft.baseVersion,
       highlightStep: draft.highlightStep,
-      updatedById: draft.updatedById,
+      authorId: draft.authorId,
       updatedByName: draft.updatedByName,
       updatedByEmail: draft.updatedByEmail,
       updatedAt: draft.updatedAt,
@@ -158,26 +158,25 @@ export class KnowledgeVersionsService {
         content,
         baseVersion: entry.version,
         highlightStep: null,
-        updatedById: user.sub,
         updatedByName: user.name || null,
         updatedByEmail: user.email,
       };
       return tx.knowledgeEntryDraft.upsert({
         where: { entryId: id },
-        create: { entryId: id, ...data },
+        create: { entryId: id, authorId: user.sub, ...data },
         update: data,
       });
     });
     return this.draftView(this.prisma, saved, ability);
   }
 
-  /** DELETE entries/:id/draft: a publisher, or whoever saved it last. */
+  /** DELETE entries/:id/draft: a publisher, or whoever started it. */
   async discardDraft(id: string, user: JwtUser, ability: AppAbility) {
     const draft = await this.prisma.knowledgeEntryDraft.findUnique({
       where: { entryId: id },
     });
     if (!draft) throw new NotFoundException('This guide has no draft.');
-    if (!publishesKnowledge(ability) && draft.updatedById !== user.sub) {
+    if (!publishesKnowledge(ability) && draft.authorId !== user.sub) {
       throw new ForbiddenException("You can't discard someone else's draft.");
     }
     await this.prisma.knowledgeEntryDraft.deleteMany({

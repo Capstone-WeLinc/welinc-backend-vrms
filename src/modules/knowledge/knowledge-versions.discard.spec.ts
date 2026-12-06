@@ -10,7 +10,7 @@ const publisher = { can: () => true } as unknown as AppAbility;
 
 function setup() {
   const knowledgeEntryDraft = {
-    findUnique: jest.fn().mockResolvedValue({ updatedById: 'u1' }),
+    findUnique: jest.fn().mockResolvedValue({ authorId: 'u1' }),
     deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
   };
   const Service = KnowledgeVersionsService as unknown as new (

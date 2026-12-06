@@ -201,7 +201,7 @@ export class KnowledgeEntriesService {
         draft: {
           select: {
             baseVersion: true,
-            updatedById: true,
+            authorId: true,
             updatedByName: true,
             updatedByEmail: true,
             updatedAt: true,
