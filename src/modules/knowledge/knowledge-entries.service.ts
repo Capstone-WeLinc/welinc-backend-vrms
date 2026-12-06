@@ -347,7 +347,8 @@ export class KnowledgeEntriesService {
         repairNumber: true,
         repairStatus: true,
         createdAt: true,
-        vehicle: { select: { plateNumber: true } },
+        vehicle: { select: { plateNumber: true, make: true, model: true } },
+        garage: { select: { name: true } },
       },
     });
     return tickets.map((t) => ({
@@ -355,6 +356,9 @@ export class KnowledgeEntriesService {
       repairNumber: t.repairNumber,
       status: t.repairStatus,
       plate: t.vehicle.plateNumber,
+      make: t.vehicle.make,
+      model: t.vehicle.model,
+      garage: t.garage.name,
       createdAt: t.createdAt,
     }));
   }
