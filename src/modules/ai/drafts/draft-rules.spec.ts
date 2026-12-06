@@ -1,5 +1,7 @@
 import { AiProviderError } from '../ai-provider';
 import {
+  sourcesForSteps,
+  storeStepSources,
   draftHours,
   draftName,
   draftParts,
@@ -93,5 +95,46 @@ describe('validateDraft', () => {
     { ...good, safetyNote: 'x'.repeat(501) },
   ])('refuses a reply the editor would reject', (reply) => {
     expect(() => validateDraft(reply, sources, cats)).toThrow(AiProviderError);
+  });
+});
+
+describe('sourcesForSteps (spec 0042 AC-20)', () => {
+  const stored = storeStepSources([
+    { text: 'Drain the coolant', issueIds: ['a'] },
+    { text: 'Replace the hose', issueIds: ['b', 'c'] },
+  ]);
+
+  it('keeps sources on their own steps after a reorder and an added step', () => {
+    const steps = [
+      { text: 'Replace the hose' },
+      { text: 'Check the clamps' },
+      { text: 'Drain the coolant' },
+    ];
+    expect(sourcesForSteps(stored, steps)).toEqual([['b', 'c'], [], ['a']]);
+  });
+
+  it('drops the sources of a step whose text was changed', () => {
+    expect(
+      sourcesForSteps(stored, [
+        { text: 'Drain and flush the coolant' },
+        { text: 'Replace the hose' },
+      ]),
+    ).toEqual([[], ['b', 'c']]);
+  });
+
+  it('ignores spacing differences and uses each stored step once', () => {
+    const twice = storeStepSources([{ text: 'Test drive', issueIds: ['x'] }]);
+    expect(
+      sourcesForSteps(twice, [
+        { text: ' Test  drive ' },
+        { text: 'Test drive' },
+      ]),
+    ).toEqual([['x'], []]);
+  });
+
+  it('answers no sources for anything that is not the stored list', () => {
+    expect(
+      sourcesForSteps({ '0': ['a'] }, [{ text: 'Drain the coolant' }]),
+    ).toEqual([[]]);
   });
 });

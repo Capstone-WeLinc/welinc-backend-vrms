@@ -1718,7 +1718,7 @@ model AiDraft {
   knowledgeEntryId String   @unique @map("knowledge_entry_id") @db.Uuid
   sourceIssueIds   String[] @map("source_issue_ids") @db.Uuid
   totalWithNotes   Int      @map("total_with_notes") // issues with a checked note when asked, for "newest 20 of 34"
-  stepSources      Json     @map("step_sources") // step index to issue ids
+  stepSources      Json     @map("step_sources") // [{ text, issueIds }] per AI step, matched to steps by text
   model            String   @db.VarChar(60)
   createdByUserId  String   @map("created_by_user_id") @db.Uuid
   createdByEmail   String?  @map("created_by_email") @db.VarChar(255) // null once erased

@@ -24,6 +24,8 @@ import {
   overlapShare,
   OVERLAP,
   pickSources,
+  sourcesForSteps,
+  storeStepSources,
   validateDraft,
   type DraftContent,
   type SourceIssue,
@@ -153,8 +155,11 @@ export class DraftsService {
           knowledgeEntryId: entryId,
           sourceIssueIds: usedIssueIds,
           totalWithNotes: withNotes.length,
-          stepSources: Object.fromEntries(
-            content.steps.map((s, i) => [String(i), s.sourceIssueIds]),
+          stepSources: storeStepSources(
+            content.steps.map((s) => ({
+              text: s.text,
+              issueIds: s.sourceIssueIds,
+            })),
           ),
           model: this.ai.generationModel,
           createdByUserId: user.sub,
@@ -194,7 +199,7 @@ export class DraftsService {
       },
     });
     const byId = new Map(issues.map((i) => [i.id, i]));
-    const map = draft.stepSources as Record<string, string[]>;
+    const perStep = sourcesForSteps(draft.stepSources, draft.entry.steps);
     return {
       entryId,
       published: draft.entry.version !== null,
@@ -204,7 +209,7 @@ export class DraftsService {
       steps: draft.entry.steps.map((step, i) => ({
         position: i + 1,
         text: step.text,
-        sources: (map[String(i)] ?? []).flatMap((id) => {
+        sources: perStep[i].flatMap((id) => {
           const issue = byId.get(id);
           return issue
             ? [

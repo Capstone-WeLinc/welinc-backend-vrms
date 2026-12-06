@@ -623,12 +623,13 @@ async function seedDrafts(prisma: PrismaClient, now: number, calls: Call[]) {
         knowledgeEntryId: entry.id,
         sourceIssueIds: sources.map((s) => s.id),
         totalWithNotes: group.length,
-        stepSources: Object.fromEntries(
-          steps.map((text, i) => [
-            String(i),
-            sources.filter((s) => s.fixNoteChecked === text).map((s) => s.id),
-          ]),
-        ),
+        // Same shape as DraftsService writes: each step's text with its source issues
+        stepSources: steps.map((text) => ({
+          text,
+          issueIds: sources
+            .filter((s) => s.fixNoteChecked === text)
+            .map((s) => s.id),
+        })),
         model: MODEL,
         createdByUserId: CHIEF.id,
         createdByEmail: CHIEF.email,

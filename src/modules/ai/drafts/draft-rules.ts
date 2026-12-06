@@ -216,3 +216,34 @@ export function draftName(base: string, attempt: number): string {
   const suffix = ` (draft ${attempt})`;
   return base.slice(0, 100 - suffix.length).trimEnd() + suffix;
 }
+
+/** What `ai_drafts.step_sources` holds: each AI step's text with the issues it came from. */
+export type StepSource = { text: string; issueIds: string[] };
+
+export function storeStepSources(
+  steps: { text: string; issueIds: string[] }[],
+): StepSource[] {
+  return steps.map((s) => ({ text: s.text, issueIds: s.issueIds }));
+}
+
+/**
+ * The sources of each current step, matched by the step's text, so adding, removing or
+ * reordering steps keeps every source on its own step. A step whose text was changed has
+ * no sources: it is no longer what the AI wrote. Each stored step is used once.
+ */
+export function sourcesForSteps(
+  stored: unknown,
+  steps: { text: string }[],
+): string[][] {
+  const list = Array.isArray(stored) ? (stored as StepSource[]) : [];
+  const used = new Set<number>();
+  const norm = (t: string) => t.trim().replace(/\s+/g, ' ');
+  return steps.map((step) => {
+    const at = list.findIndex(
+      (s, i) => !used.has(i) && norm(s.text) === norm(step.text),
+    );
+    if (at < 0) return [];
+    used.add(at);
+    return list[at].issueIds;
+  });
+}
