@@ -1,4 +1,4 @@
-import { funnel, monthlyTrend } from './knowledge-usage';
+import { funnel, periodTrend } from './knowledge-usage';
 import type { Use } from './knowledge-headline';
 
 const use = (over: Partial<Use>): Use => ({
@@ -12,40 +12,90 @@ const use = (over: Partial<Use>): Use => ({
   ...over,
 });
 
-describe('monthlyTrend (spec 0044 AC-17)', () => {
-  it('counts uses and fixed first time per month, oldest first', () => {
-    const trend = monthlyTrend([
-      use({ closedAt: new Date('2026-11-10T00:00:00Z') }),
-      use({ closedAt: new Date('2026-11-12T00:00:00Z'), returned: true }),
-      use({ closedAt: new Date('2026-10-02T00:00:00Z') }),
-    ]);
-    expect(trend).toEqual([
-      { month: '2026-10', uses: 1, fixedFirstTime: 1, cameBack: 0 },
-      { month: '2026-11', uses: 2, fixedFirstTime: 1, cameBack: 1 },
-    ]);
+describe('periodTrend (spec 0044 AC-17)', () => {
+  const day = (d: string) => new Date(`${d}T04:00:00Z`);
+
+  it('shows every day of a 30 day period, zeros included', () => {
+    const t = periodTrend(
+      [
+        use({ closedAt: day('2026-11-10') }),
+        use({ closedAt: day('2026-11-10'), returned: true }),
+      ],
+      new Date('2026-11-06T16:00:00Z'), // Nov 7 in Manila
+      null,
+      new Date('2026-12-06T04:00:00Z'),
+    );
+    expect(t.bucket).toBe('day');
+    expect(t.rows).toHaveLength(30);
+    expect(t.rows[0].start).toBe('2026-11-07');
+    expect(t.rows.find((r) => r.start === '2026-11-10')).toMatchObject({
+      uses: 2,
+      fixedFirstTime: 1,
+      cameBack: 1,
+    });
   });
 
-  it('leaves out a use where the guide was not followed', () => {
-    expect(monthlyTrend([use({ followed: false })])).toEqual([]);
+  it('uses Monday weeks for about three months', () => {
+    const t = periodTrend(
+      [use({ closedAt: day('2026-11-12') })], // a Thursday
+      new Date('2026-09-06T16:00:00Z'),
+      null,
+      new Date('2026-12-06T04:00:00Z'),
+    );
+    expect(t.bucket).toBe('week');
+    expect(t.rows.find((r) => r.uses === 1)?.start).toBe('2026-11-09');
   });
-});
 
-describe('monthlyTrend months and the funnel', () => {
-  it('puts a late night close in the Manila month', () => {
+  it('uses months for a year and starts all time at the first use', () => {
+    const t = periodTrend(
+      [
+        use({ closedAt: day('2025-10-02') }),
+        use({ closedAt: day('2026-11-12') }),
+      ],
+      null,
+      null,
+      new Date('2026-12-06T04:00:00Z'),
+    );
+    expect(t.bucket).toBe('month');
+    expect(t.rows[0].start).toBe('2025-10-01');
+    expect(t.rows.at(-1)?.month).toBe('2026-12');
+  });
+
+  it('puts a late night close on the Manila day and leaves out unfollowed uses', () => {
     // 23:30 UTC on Oct 31 is Nov 1 in Manila
-    const t = monthlyTrend([
-      use({ closedAt: new Date('2026-10-31T23:30:00Z') }),
+    const t = periodTrend(
+      [
+        use({ closedAt: new Date('2026-10-31T23:30:00Z') }),
+        use({ followed: false }),
+      ],
+      new Date('2026-10-31T16:00:00Z'),
+      new Date('2026-11-02T16:00:00Z'),
+    );
+    expect(t.rows.map((r) => [r.start, r.uses])).toEqual([
+      ['2026-11-01', 1],
+      ['2026-11-02', 0],
     ]);
-    expect(t.map((m) => m.month)).toEqual(['2026-11']);
   });
 
   it('counts a repeat link as came back', () => {
-    const t = monthlyTrend([use({ repeated: true }), use({})]);
-    expect(t).toEqual([
-      { month: '2026-11', uses: 2, fixedFirstTime: 1, cameBack: 1 },
+    const t = periodTrend(
+      [use({ repeated: true }), use({})],
+      new Date('2026-11-09T16:00:00Z'),
+      new Date('2026-11-10T16:00:00Z'),
+    );
+    expect(t.rows).toEqual([
+      {
+        start: '2026-11-10',
+        month: '2026-11',
+        uses: 2,
+        fixedFirstTime: 1,
+        cameBack: 1,
+      },
     ]);
   });
+});
 
+describe('the funnel', () => {
   it('walks suggested to fixed first time', () => {
     const offers = [
       { outcome: 'PICKED' },
