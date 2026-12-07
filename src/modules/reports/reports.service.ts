@@ -119,6 +119,10 @@ export class ReportsService {
       userId,
       now,
       this.settings.get('tickets.due_soon_hours'),
+      {
+        minSamples: this.settings.get('knowledge.min_samples'),
+        gapPercent: this.settings.get('timelog.entered_gap_flag_percent'),
+      },
     );
 
     const { rows, total, summary, totalsRow } = await this.prisma.$transaction(

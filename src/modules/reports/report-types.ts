@@ -96,6 +96,8 @@ export type ReportContext = {
   /** ticket.costs.view and ticket.outsource.costs: outside shop money (AC-33) */
   showOutsideCosts: boolean;
   dueSoonHours: number;
+  /** What a known fix's usual time is worked out with (spec 0039, AC-26) */
+  usualTime: { minSamples: number; gapPercent: number };
   /** A SQL boolean over `t` (repair_tickets): the rows the caller may read (AC-32) */
   scope: Prisma.Sql;
 };

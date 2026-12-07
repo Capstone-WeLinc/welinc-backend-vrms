@@ -4,7 +4,7 @@ import { MECHANICS } from './report-definitions/ticket-sql';
 import type { FileColumn, FileRow } from './writers/format';
 
 // Spec 0041, AC-20: the Issues sheet, one row per issue of the exported tickets. Its columns are
-// fixed and hold no money. "hours logged" joins them with spec 0039's time_entries.
+// fixed and hold no money.
 
 export const ISSUE_COLUMNS: FileColumn[] = [
   { id: 'ticketId', label: 'Ticket ID', type: 'text' },
@@ -14,6 +14,7 @@ export const ISSUE_COLUMNS: FileColumn[] = [
   { id: 'rootCause', label: 'Root cause', type: 'text' },
   { id: 'knownFix', label: 'Known fix used', type: 'text' },
   { id: 'hoursEntered', label: 'Hours entered', type: 'decimal' },
+  { id: 'hoursLogged', label: 'Hours logged', type: 'decimal' },
   { id: 'fixedBy', label: 'Fixed by', type: 'text' },
 ];
 
@@ -47,7 +48,8 @@ export async function issueBatch(
     SELECT i.id::text AS "_id", t.repair_number AS "ticketId", v.plate_number AS "plate",
       c.name AS "issueType", i.description AS "description",
       i.resolution_note AS "rootCause", k.name AS "knownFix",
-      i.hours_spent::float8 AS "hoursEntered", ${MECHANICS} AS "fixedBy"
+      i.hours_spent::float8 AS "hoursEntered", i.logged_hours::float8 AS "hoursLogged",
+      ${MECHANICS} AS "fixedBy"
     ${issuesOf(def, ctx)} AND i.id::text > ${after}
     ORDER BY i.id::text
     LIMIT ${size}`;

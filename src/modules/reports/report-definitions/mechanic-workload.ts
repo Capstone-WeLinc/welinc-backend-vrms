@@ -1,12 +1,18 @@
 import { Prisma } from '@prisma/client';
+import type { PermissionKey } from '../../../auth/permissions/catalog';
+import { usualHoursSql } from '../../knowledge/knowledge-stats';
 import { OPEN_STATUSES } from '../../vrms/ticket-statuses';
 import type { ReportContext, ReportDefinition } from '../report-types';
 import { onTimePercent } from '../due-result';
 import { allOf, column, inPeriod, ticketWhere } from './ticket-sql';
 
 // Spec 0041, AC-12: one row per roster mechanic (active and assignable). Ticket counts follow
-// the caller's row scope and the filters. The labour hours columns join with spec 0039's
-// time_entries.
+// the caller's row scope and the filters. The labour columns (spec 0039, AC-32) need
+// reports.labour.view.
+
+const LABOUR: { requires: PermissionKey[] } = {
+  requires: ['reports.labour.view'],
+};
 
 /** Each rostered mechanic's tickets under the scope and filters, one row per assignment. */
 function assignments(ctx: ReportContext): Prisma.Sql {
@@ -31,11 +37,65 @@ const SENT_BACK = JSON.stringify([
   { field: 'repairStatus', before: 'FOR_VERIFICATION', after: 'IN_PROGRESS' },
 ]);
 
+/**
+ * Spec 0039, AC-32: per mechanic, two figures on two bases. Logged hours and tickets worked count
+ * the time inside the period. Efficiency reads tickets closed in the period whose every issue has
+ * a usual time, with each ticket's whole logged time: the usual hours split by each person's share
+ * of the time, over the hours they took.
+ */
+function labour(ctx: ReportContext): Prisma.Sql {
+  const { mechanicId: _picked, ...filters } = ctx.filters;
+  void _picked;
+  const tickets = allOf(ticketWhere({ ...ctx, filters }));
+  const end = Prisma.sql`COALESCE(e.ended_at, ${ctx.now}::timestamptz)`;
+  const from = ctx.period?.from ?? new Date(0);
+  const to = ctx.period?.to ?? ctx.now;
+  const clipped = Prisma.sql`EXTRACT(EPOCH FROM (LEAST(${end}, ${to}::timestamptz) - GREATEST(e.started_at, ${from}::timestamptz)))`;
+  const { minSamples, gapPercent } = ctx.usualTime;
+  return Prisma.sql`SELECT m.id AS mechanic_id, worked.seconds, worked.tickets,
+      eff.usual_hours, eff.hours, eff.tickets AS rated
+    FROM mechanics m
+    LEFT JOIN (
+      SELECT e.mechanic_id, SUM(${clipped}) AS seconds, COUNT(DISTINCT t.id)::int AS tickets
+      FROM time_entries e JOIN repair_tickets t ON t.id = e.repair_ticket_id
+      WHERE e.removed_at IS NULL AND ${clipped} > 0 AND ${tickets}
+      GROUP BY e.mechanic_id
+    ) worked ON worked.mechanic_id = m.id
+    LEFT JOIN (
+      SELECT p.mechanic_id, SUM(u.usual * p.seconds / p.total) AS usual_hours,
+        SUM(p.seconds) / 3600 AS hours, COUNT(*)::int AS tickets
+      FROM (
+        SELECT e.repair_ticket_id, e.mechanic_id, SUM(EXTRACT(EPOCH FROM (${end} - e.started_at))) AS seconds,
+          SUM(SUM(EXTRACT(EPOCH FROM (${end} - e.started_at)))) OVER (PARTITION BY e.repair_ticket_id) AS total
+        FROM time_entries e
+        WHERE e.removed_at IS NULL
+        GROUP BY e.repair_ticket_id, e.mechanic_id
+      ) p
+      JOIN (
+        SELECT t.id, SUM(h.hours) AS usual
+        FROM repair_tickets t
+        JOIN repair_issues ri ON ri.repair_ticket_id = t.id
+        LEFT JOIN (${usualHoursSql(minSamples, gapPercent)}) h ON h.entry_id = ri.knowledge_entry_id
+        WHERE t.repair_status = 'CLOSED' AND ${inPeriod(Prisma.sql`t.closed_at`, ctx)} AND ${tickets}
+        GROUP BY t.id
+        HAVING COUNT(*) = COUNT(h.hours)
+      ) u ON u.id = p.repair_ticket_id
+      WHERE p.seconds > 0
+      GROUP BY p.mechanic_id
+    ) eff ON eff.mechanic_id = m.id`;
+}
+
 function source(ctx: ReportContext): Prisma.Sql {
   const closed = Prisma.sql`a.repair_status = 'CLOSED' AND ${inPeriod(Prisma.sql`a.closed_at`, ctx)}`;
   return Prisma.sql`SELECT x.*,
       ROUND(x."sentBack"::numeric * 100 / NULLIF(x."closed" + x."sentBack", 0), 1)::float8 AS "returnRate",
-      ROUND(x."_onTime"::numeric * 100 / NULLIF(x."_onTime" + x."_late", 0), 1)::float8 AS "onTimePercent"
+      ROUND(x."_onTime"::numeric * 100 / NULLIF(x."_onTime" + x."_late", 0), 1)::float8 AS "onTimePercent",
+      ROUND((COALESCE(w.seconds, 0) / 3600)::numeric, 2)::float8 AS "loggedHours",
+      COALESCE(w.tickets, 0)::int AS "ticketsWorked",
+      ROUND((w.usual_hours * 100 / NULLIF(w.hours, 0))::numeric, 1)::float8 AS "efficiency",
+      CASE WHEN w.rated IS NULL THEN 'Not enough past jobs'
+        WHEN w.rated = 1 THEN 'Based on 1 ticket'
+        ELSE 'Based on ' || w.rated || ' tickets' END AS "efficiencyBasis"
     FROM (
       SELECT m.id::text AS "_id", m.name AS "mechanic", g.name AS "homeGarage",
         COUNT(a.id) FILTER (WHERE a.repair_status = ANY(${OPEN_STATUSES}::"RepairStatus"[]))::int AS "openNow",
@@ -54,7 +114,8 @@ function source(ctx: ReportContext): Prisma.Sql {
       LEFT JOIN (${assignments(ctx)}) a ON a.mechanic_id = m.id
       WHERE ${roster(ctx)}
       GROUP BY m.id, m.name, g.name
-    ) x`;
+    ) x
+    LEFT JOIN (${labour(ctx)}) w ON w.mechanic_id::text = x."_id"`;
 }
 
 export const mechanicWorkload: ReportDefinition = {
@@ -74,6 +135,13 @@ export const mechanicWorkload: ReportDefinition = {
     column('returnRate', 'Return rate', 'percent'),
     column('avgTurnaround', 'Average turnaround days', 'decimal'),
     column('onTimePercent', 'On time', 'percent'),
+    column('loggedHours', 'Logged hours', 'decimal', LABOUR),
+    column('ticketsWorked', 'Tickets worked', 'int', LABOUR),
+    column('efficiency', 'Efficiency', 'percent', LABOUR),
+    column('efficiencyBasis', 'Efficiency basis', 'text', {
+      ...LABOUR,
+      sortable: false,
+    }),
   ],
   defaultSort: { key: 'openNow', dir: 'desc' },
   sorts: {
@@ -86,6 +154,9 @@ export const mechanicWorkload: ReportDefinition = {
     returnRate: { column: 'returnRate', cast: 'float8' },
     avgTurnaround: { column: 'avgTurnaround', cast: 'float8' },
     onTimePercent: { column: 'onTimePercent', cast: 'float8' },
+    loggedHours: { column: 'loggedHours', cast: 'float8' },
+    ticketsWorked: { column: 'ticketsWorked', cast: 'int4' },
+    efficiency: { column: 'efficiency', cast: 'float8' },
   },
   summary: [
     { id: 'closed', label: 'Closed in the period', type: 'int' },

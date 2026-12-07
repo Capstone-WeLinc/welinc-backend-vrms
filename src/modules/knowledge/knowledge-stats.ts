@@ -105,6 +105,28 @@ export function pickRepeatVehicles(
 }
 
 /** One query for every entry id, grouped by entry. Takes the service or a transaction client. */
+/**
+ * Spec 0039, AC-26: hours from before the time log count; typed hours the log doesn't back up
+ * don't. Over `ri` = repair_issues.
+ */
+const hoursBacked = (gapPercent: number) => Prisma.sql`(ri.logged_hours IS NULL
+  OR (ri.logged_hours > 0
+      AND abs(ri.hours_spent - ri.logged_hours) <= ${gapPercent}::numeric / 100 * ri.logged_hours))`;
+
+/**
+ * The usual time of every entry that has one, as `loadStats` works out `typicalHours`, for SQL
+ * that joins on it (the mechanic workload report). Columns: entry_id, hours.
+ */
+export const usualHoursSql = (minSamples: number, gapPercent: number) =>
+  Prisma.sql`SELECT ri.knowledge_entry_id AS entry_id,
+      ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY ri.hours_spent))::numeric, 2) AS hours
+    FROM repair_issues ri
+    JOIN repair_tickets t ON t.id = ri.repair_ticket_id
+    WHERE ri.knowledge_entry_id IS NOT NULL AND t.repair_status = 'CLOSED'
+      AND ri.hours_spent IS NOT NULL AND ${hoursBacked(gapPercent)}
+    GROUP BY ri.knowledge_entry_id
+    HAVING count(*) >= ${minSamples}`;
+
 export async function loadStats(
   prisma:
     | Pick<PrismaService, '$queryRaw'>
@@ -118,12 +140,7 @@ export async function loadStats(
   const rows = await prisma.$queryRaw<StatsRow[]>(Prisma.sql`
     WITH linked AS (
       SELECT ri.knowledge_entry_id AS entry_id, ri.hours_spent, t.id AS ticket_id, t.repair_status,
-             -- Spec 0039, AC-26: hours from before the time log count; typed hours the log
-             -- doesn't back up don't
-             (ri.logged_hours IS NULL
-               OR (ri.logged_hours > 0
-                   AND abs(ri.hours_spent - ri.logged_hours)
-                       <= ${gapPercent}::numeric / 100 * ri.logged_hours)) AS hours_backed,
+             ${hoursBacked(gapPercent)} AS hours_backed,
              t.created_at, t.closed_at, t.total_cost,
              -- Spec 0038, AC-6c: a ticket an outside shop finished skews in house days and cost
              EXISTS (SELECT 1 FROM outsourced_jobs j
