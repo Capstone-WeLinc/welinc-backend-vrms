@@ -828,6 +828,7 @@ describe('RepairsService.findAuditEvents', () => {
               'STEP_REMOVED',
               'STEP_EDITED',
               'STEP_MOVED',
+              'TIME_AUTO_STOPPED',
             ],
           },
         },
@@ -882,6 +883,7 @@ describe('RepairsService.findAuditEvents', () => {
         'STEP_REMOVED',
         'STEP_EDITED',
         'STEP_MOVED',
+        'TIME_AUTO_STOPPED',
       ]);
       expect(
         service.findAuditCatalog(asMechanic).map((c) => c.category),

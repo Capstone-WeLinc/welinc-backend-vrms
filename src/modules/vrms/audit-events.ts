@@ -40,6 +40,8 @@ export const AUDIT_ACTIONS = [
   'STEP_REMOVED',
   'STEP_EDITED',
   'STEP_MOVED',
+  // Spec 0039, AC-17: the shift end or overtime limit ended a clock
+  'TIME_AUTO_STOPPED',
   // Spec 0029
   'REFERRAL_OPENED_TICKET',
   'REFERRAL_ADDED',
@@ -151,6 +153,8 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   ATTACHMENT_ADDED: 'FILES',
   ATTACHMENT_REMOVED: 'FILES',
   ATTACHMENT_MOVED: 'FILES',
+  // Spec 0039, AC-27: time entry rows sit with the step ticks
+  TIME_AUTO_STOPPED: 'CHECKLIST',
   STEP_CHECKED: 'CHECKLIST',
   STEP_UNCHECKED: 'CHECKLIST',
   STEP_ADDED: 'CHECKLIST',
@@ -1314,5 +1318,20 @@ export function outsourceEvent(
         .map(([field, value]) => ({ field, before: null, after: value })),
     ],
     note: note?.trim() || null,
+  };
+}
+
+/** Spec 0039, AC-17: whose clock stopped itself, and when. */
+export function timeAutoStoppedEvent(
+  mechanicName: string,
+  endedAt: Date,
+): AuditEventData {
+  return {
+    action: 'TIME_AUTO_STOPPED',
+    changes: [
+      { field: 'mechanic', before: null, after: mechanicName },
+      { field: 'endedAt', before: null, after: endedAt.toISOString() },
+    ],
+    note: null,
   };
 }

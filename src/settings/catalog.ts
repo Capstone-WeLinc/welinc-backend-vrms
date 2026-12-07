@@ -775,6 +775,7 @@ export const SETTINGS_CATALOG = [
   emailDefault('report.ready'),
   emailDefault('report.subscription_paused'),
   emailDefault('knowledge.flag_outcome'),
+  emailDefault('timelog.auto_stopped'),
   pushDefault('ticket.assigned'),
   pushDefault('ticket.unassigned'),
   pushDefault('transfer.requested'),
@@ -800,6 +801,7 @@ export const SETTINGS_CATALOG = [
   pushDefault('report.ready'),
   pushDefault('report.subscription_paused'),
   pushDefault('knowledge.flag_outcome'),
+  pushDefault('timelog.auto_stopped'),
   {
     // VRMS spec 0031, AC-22
     key: 'notifications.email_delay_minutes',

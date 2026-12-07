@@ -158,6 +158,7 @@ import {
 import { computeVerifyChecks } from './verify-checks';
 import { buildTimeLog, entryInclude } from './time-log/time-log-view';
 import { suggestedHours } from './time-log/split-hours';
+import { CLOCK_SKEW_MS } from './time-log/time-rules';
 import { loadKnowledgeHints } from '../knowledge/knowledge-hints';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -330,6 +331,21 @@ const ownerInclude = {
 type OwnedTicket = Prisma.RepairTicketGetPayload<{
   include: { assignments: typeof ownerInclude };
 }>;
+
+/**
+ * Spec 0039, AC-20: the phone's tap time, never in the future past the skew and never before work
+ * started on the ticket.
+ */
+function tickedAt(
+  at: string | undefined,
+  workStartedAt: Date | null,
+  now: Date,
+): Date {
+  if (!at) return now;
+  const tapped = new Date(at);
+  if (tapped.getTime() > now.getTime() + CLOCK_SKEW_MS) return now;
+  return workStartedAt && tapped < workStartedAt ? workStartedAt : tapped;
+}
 
 // ── Service ───────────────────────────────────────────────────────────────────
 
@@ -1882,7 +1898,10 @@ export class RepairsService {
           checkedAt: dto.checked ? null : { not: null },
         },
         data: dto.checked
-          ? { checkedAt: now, checkedByEmail: user.email }
+          ? {
+              checkedAt: tickedAt(dto.at, ticket.workStartedAt, now),
+              checkedByEmail: user.email,
+            }
           : { checkedAt: null, checkedByEmail: null },
       });
       if (count > 0) {

@@ -28,10 +28,12 @@ function matches(row: Row, where: Where, people: FakePeople): boolean {
       not?: unknown;
       gt?: Date;
       lt?: Date;
+      lte?: Date;
     };
     if (op.in) return op.in.includes(value);
     if ('not' in op) return value !== op.not;
     if (op.gt) return value != null && (value as Date) > op.gt;
+    if (op.lte) return value != null && (value as Date) <= op.lte;
     if (op.lt) return value != null && (value as Date) < op.lt;
     return false;
   });
@@ -119,6 +121,12 @@ export function fakeTimeEntries(
       Object.assign(row, args.data);
       check();
       return Promise.resolve({ ...row });
+    }),
+    updateMany: jest.fn((args: { where: Where; data: Partial<Row> }) => {
+      const hit = find(args.where);
+      for (const row of hit) Object.assign(row, args.data);
+      check();
+      return Promise.resolve({ count: hit.length });
     }),
     deleteMany: jest.fn((args: { where: Where }) => {
       const gone = find(args.where);
