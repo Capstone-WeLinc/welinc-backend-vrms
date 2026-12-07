@@ -405,8 +405,22 @@ export async function seedKnownFixes(prisma: Db, now: number) {
     (i) => i.repairTicket.repairStatus === 'CLOSED' && i.repairTicket.closedAt,
   );
   const weak = keyed.find((k) => k.key === 'injector')?.entry.id;
+  // Sent back at verify: about 1 in 5 on long, tricky jobs, 1 in 8 on mid-size ones, 1 in 16 on
+  // quick ones (the repeat links below add the trucks that come back later). One weak fix stays bad.
+  const hours = new Map(
+    (
+      await prisma.knowledgeEntry.findMany({
+        select: { id: true, estimatedHours: true },
+      })
+    ).map((e) => [e.id, e.estimatedHours ? Number(e.estimatedHours) : 0]),
+  );
+  const returnRate = (entryId: string) => {
+    if (entryId === weak) return 0.45;
+    const h = hours.get(entryId) ?? 0;
+    return h >= 6 ? 0.2 : h >= 3 ? 0.125 : 0.0625;
+  };
   for (const i of closedLinked) {
-    const rate = i.knowledgeEntryId === weak ? 0.45 : 0.08;
+    const rate = returnRate(i.knowledgeEntryId!);
     if (!chance(rate)) continue;
     const closed = i.repairTicket.closedAt!.getTime();
     const at = Math.max(

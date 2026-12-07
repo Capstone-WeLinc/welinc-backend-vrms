@@ -80,7 +80,14 @@ describe('pickRepeatVehicles', () => {
       [
         { plate: 'AAA 111', count: 1, last_at: at('10-01') },
         { plate: 'BBB 222', count: 2, last_at: at('09-01') },
-        { plate: 'CCC 333', count: 4, last_at: at('08-01') },
+        {
+          plate: 'CCC 333',
+          count: 4,
+          last_at: at('08-01'),
+          make: 'Isuzu',
+          model: 'Elf NKR',
+          last_garage: 'Sta. Rosa',
+        },
         { plate: 'DDD 444', count: 2, last_at: at('10-10') },
       ],
       REPEAT_THRESHOLD,
@@ -94,6 +101,16 @@ describe('pickRepeatVehicles', () => {
       plate: 'CCC 333',
       count: 4,
       lastAt: at('08-01'),
+      make: 'Isuzu',
+      model: 'Elf NKR',
+      lastGarage: 'Sta. Rosa',
+    });
+    // A row without the truck facts still comes through, with nulls
+    expect(picked[1]).toMatchObject({
+      plate: 'DDD 444',
+      make: null,
+      model: null,
+      lastGarage: null,
     });
   });
 

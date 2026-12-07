@@ -31,8 +31,23 @@ export type EntryStats = {
   typicalCost: number | null;
 };
 
-export type RepeatVehicleRow = { plate: string; count: number; last_at: Date };
-export type RepeatVehicle = { plate: string; count: number; lastAt: Date };
+export type RepeatVehicleRow = {
+  plate: string;
+  count: number;
+  last_at: Date;
+  make?: string | null;
+  model?: string | null;
+  last_garage?: string | null;
+};
+export type RepeatVehicle = {
+  plate: string;
+  count: number;
+  lastAt: Date;
+  make: string | null;
+  model: string | null;
+  /** Garage of the latest ticket for this truck. */
+  lastGarage: string | null;
+};
 
 const round = (value: number, places: number) => {
   const f = 10 ** places;
@@ -79,7 +94,14 @@ export function pickRepeatVehicles(
       (a, b) => b.count - a.count || b.last_at.getTime() - a.last_at.getTime(),
     )
     .slice(0, 5)
-    .map((r) => ({ plate: r.plate, count: r.count, lastAt: r.last_at }));
+    .map((r) => ({
+      plate: r.plate,
+      count: r.count,
+      lastAt: r.last_at,
+      make: r.make ?? null,
+      model: r.model ?? null,
+      lastGarage: r.last_garage ?? null,
+    }));
 }
 
 /** One query for every entry id, grouped by entry. Takes the service or a transaction client. */
@@ -153,14 +175,16 @@ export async function loadRepeatVehicles(
 ) {
   const since = new Date(now.getTime() - repeat.windowDays * 86_400_000);
   const rows = await prisma.$queryRaw<RepeatVehicleRow[]>(Prisma.sql`
-    SELECT v.plate_number AS plate, count(*)::int AS count, max(t.created_at) AS last_at
+    SELECT v.plate_number AS plate, v.make, v.model, count(*)::int AS count, max(t.created_at) AS last_at,
+      (array_agg(g.name ORDER BY t.created_at DESC))[1] AS last_garage
     FROM repair_issues ri
     JOIN repair_tickets t ON t.id = ri.repair_ticket_id
     JOIN vehicles v ON v.id = t.vehicle_id
+    LEFT JOIN garages g ON g.id = t.garage_id
     WHERE ri.knowledge_entry_id = ${entryId}::uuid
       AND t.repair_status <> 'CANCELLED'
       AND t.created_at >= ${since}
-    GROUP BY v.id, v.plate_number
+    GROUP BY v.id, v.plate_number, v.make, v.model
   `);
   return pickRepeatVehicles(rows, repeat.threshold);
 }

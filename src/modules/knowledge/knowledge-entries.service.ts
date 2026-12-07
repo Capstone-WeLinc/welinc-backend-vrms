@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { subject } from '@casl/ability';
 import { KnowledgeEntryStatus, Prisma } from '@prisma/client';
 import { matchesModel, truckKey } from './knowledge-applies';
@@ -18,7 +22,11 @@ import { openChangeGroups } from './knowledge-ticket-changes';
 import { loadUsualUnitCosts } from './knowledge-part-costs';
 import { loadUsage } from './knowledge-usage';
 import { loadDetailSignals } from './knowledge-detail';
-import type { Period } from './knowledge-headline';
+import {
+  customRangeError,
+  resolveRange,
+  type Period,
+} from './knowledge-headline';
 import { describeContent } from './knowledge-describe';
 import {
   EntryStats,
@@ -210,7 +218,7 @@ export class KnowledgeEntriesService {
         versions: {
           orderBy: { number: 'desc' },
           take: 1,
-          select: { publishedAt: true },
+          select: { publishedAt: true, publishedByName: true },
         },
       },
     });
@@ -272,6 +280,8 @@ export class KnowledgeEntriesService {
       appliesTo: content.appliesTo,
       version: entry.version,
       publishedAt: entry.versions[0]?.publishedAt ?? null,
+      // The guide page header: "v4, published Oct 14, 2026 by <name>"
+      publishedByName: entry.versions[0]?.publishedByName ?? null,
       reviewBy: entry.reviewBy,
       lastReviewedAt: entry.lastReviewedAt,
       ...(editor ? { draft: entry.draft } : {}),
@@ -291,7 +301,13 @@ export class KnowledgeEntriesService {
   }
 
   /** GET /vrms/knowledge/entries/:id/usage (AC-17). */
-  async usage(id: string, period: Period) {
+  async usage(
+    id: string,
+    period: Period,
+    custom?: { from?: string; to?: string },
+  ) {
+    const bad = customRangeError(custom?.from, custom?.to);
+    if (bad) throw new BadRequestException(bad);
     const exists = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
       select: { id: true },
@@ -303,6 +319,8 @@ export class KnowledgeEntriesService {
         id,
         period,
         this.settings.get('knowledge.rate_min_uses'),
+        resolveRange(period, custom),
+        this.settings.get('knowledge.repeat_window_days'),
       ),
       openChangeGroups(this.prisma, [id], 0),
     ]);
@@ -331,7 +349,8 @@ export class KnowledgeEntriesService {
         repairNumber: true,
         repairStatus: true,
         createdAt: true,
-        vehicle: { select: { plateNumber: true } },
+        vehicle: { select: { plateNumber: true, make: true, model: true } },
+        garage: { select: { name: true } },
       },
     });
     return tickets.map((t) => ({
@@ -339,6 +358,9 @@ export class KnowledgeEntriesService {
       repairNumber: t.repairNumber,
       status: t.repairStatus,
       plate: t.vehicle.plateNumber,
+      make: t.vehicle.make,
+      model: t.vehicle.model,
+      garage: t.garage.name,
       createdAt: t.createdAt,
     }));
   }

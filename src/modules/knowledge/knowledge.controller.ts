@@ -49,7 +49,7 @@ import {
   ReviewQueryDto,
 } from './dto/review.dto';
 import { KnowledgeReviewService } from './knowledge-review.service';
-import { PeriodQueryDto } from './dto/period-query.dto';
+import { PeriodQueryDto, UsageQueryDto } from './dto/period-query.dto';
 import { RecordOffersDto } from './dto/offers.dto';
 import { KnowledgeOffersService } from './knowledge-offers.service';
 import { KnowledgeSearchService } from './knowledge-search.service';
@@ -294,11 +294,8 @@ export class KnowledgeController {
 
   @RequirePermission('knowledge.edit')
   @Get('entries/:id/usage')
-  usage(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Query() query: PeriodQueryDto,
-  ) {
-    return this.entries.usage(id, query.period ?? '12m');
+  usage(@Param('id', ParseUUIDPipe) id: string, @Query() query: UsageQueryDto) {
+    return this.entries.usage(id, query.period ?? '12m', query);
   }
 
   @RequirePermission('knowledge.edit')
