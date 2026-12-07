@@ -1,8 +1,4 @@
-import {
-  DueAtSource,
-  PrismaClient,
-  RepairStatus,
-} from '@prisma/client';
+import { DueAtSource, PrismaClient, RepairStatus } from '@prisma/client';
 import { dueDateEvent } from '../../src/modules/vrms/audit-events';
 import { DAY, HOUR, manilaDateKey, manilaMonth } from './random';
 import { seedActor, VRMS_ADMIN } from './shared-ids';
