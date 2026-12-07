@@ -56,7 +56,12 @@ export async function pageRows(
     SELECT * FROM (${def.source(ctx)}) r
     ORDER BY ${s.column} ${s.dir} NULLS LAST, r."_id"
     LIMIT ${ctx.limit} OFFSET ${(ctx.page - 1) * ctx.limit}`;
-  return shape(rows);
+  // The preview alone names each row's ticket, so the screen can link it. Not a column, and
+  // export batches never carry it.
+  return shape(rows).map((row, i) => {
+    const ticket = rows[i]._ticket;
+    return typeof ticket === 'string' ? { ...row, ticketUuid: ticket } : row;
+  });
 }
 
 /** One export batch after `cursor`; `next` is null when the result is done. */

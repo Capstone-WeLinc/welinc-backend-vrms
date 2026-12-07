@@ -21,7 +21,7 @@ function source(ctx: ReportContext): Prisma.Sql {
     Prisma.sql`t.due_at < ${ctx.now}::timestamptz`,
     ...ticketWhere(ctx),
   ]);
-  return Prisma.sql`SELECT t.id::text AS "_id", v.plate_number AS "plate",
+  return Prisma.sql`SELECT t.id::text AS "_id", t.id::text AS "_ticket", v.plate_number AS "plate",
       t.repair_number AS "ticketId", g.name AS "garage", t.repair_status::text AS "status",
       t.priority::text AS "priority", ${PRIORITY_RANK} AS "_priority",
       ${MECHANICS} AS "mechanics", t.due_at AS "dueDate",

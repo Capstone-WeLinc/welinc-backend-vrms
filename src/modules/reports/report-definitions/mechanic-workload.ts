@@ -91,7 +91,12 @@ export const mechanicWorkload: ReportDefinition = {
     { id: 'closed', label: 'Closed in the period', type: 'int' },
     { id: 'openNow', label: 'Open now', type: 'int' },
     { id: 'mechanics', label: 'Mechanics', type: 'int' },
-    { id: 'onTimePercent', label: 'On time', type: 'percent' },
+    {
+      id: 'onTimePercent',
+      label: 'On time',
+      type: 'percent',
+      ratio: { count: 'onTime', of: 'dated' },
+    },
   ],
   frequencies: ['WEEKLY', 'MONTHLY'],
   extraKeys: ['mechanics.view'],
@@ -112,6 +117,8 @@ export const mechanicWorkload: ReportDefinition = {
       mechanics: row.mechanics,
       openNow: row.openNow,
       closed: row.closed,
+      onTime: row.onTime,
+      dated: (row.onTime ?? 0) + (row.late ?? 0),
       onTimePercent: onTimePercent(row.onTime ?? 0, row.late ?? 0),
     };
   },

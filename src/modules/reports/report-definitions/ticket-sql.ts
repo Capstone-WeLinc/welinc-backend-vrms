@@ -127,4 +127,5 @@ export const OUTSIDE_MONEY: { requires: PermissionKey[] } = {
   requires: ['ticket.costs.view', 'ticket.outsource.costs'],
 };
 
-export const MAKE_MODEL = Prisma.sql`concat_ws(' ', v.make, v.model)`;
+/** Some models already start with the make ("Isuzu Forward FRR"), so the make is added only when missing. */
+export const MAKE_MODEL = Prisma.sql`CASE WHEN starts_with(lower(v.model), lower(v.make)) THEN v.model ELSE concat_ws(' ', v.make, v.model) END`;

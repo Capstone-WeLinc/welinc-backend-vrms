@@ -38,6 +38,7 @@ type Hours = number | { toString(): string } | null | undefined;
 export type VerifyIssueInput = {
   id: string;
   resolutionNote: string | null;
+  followedKnownFix: boolean | null;
   steps: { position: number; text: string; checkedAt: Date | null }[];
   knowledgeEntryId?: string | null;
   hoursSpent?: Hours;
@@ -102,7 +103,10 @@ export function computeVerifyChecks(
     const flags: IssueFlag[] = [
       ...timeFlagsFor(hours, rules),
       ...(unticked.length > 0 ? (['STEPS_NOT_TICKED'] as const) : []),
-      ...(hasFixNote ? [] : (['NO_FIX_NOTE'] as const)),
+      // Following the guide says what fixed it, so the note is optional then
+      ...(hasFixNote || issue.followedKnownFix
+        ? []
+        : (['NO_FIX_NOTE'] as const)),
     ];
     return {
       issueId: issue.id,

@@ -38,7 +38,7 @@ function source(ctx: ReportContext): Prisma.Sql {
     );
   }
   const end = Prisma.sql`COALESCE(t.closed_at, ${ctx.now}::timestamptz)`;
-  return Prisma.sql`SELECT t.id::text AS "_id", t.repair_number AS "ticketId",
+  return Prisma.sql`SELECT t.id::text AS "_id", t.id::text AS "_ticket", t.repair_number AS "ticketId",
       v.plate_number AS "plate", ${MAKE_MODEL} AS "makeModel", g.name AS "garage",
       t.repair_status::text AS "status", t.priority::text AS "priority",
       ${PRIORITY_RANK} AS "_priority", ${MAIN_ISSUE} AS "mainIssue",

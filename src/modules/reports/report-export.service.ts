@@ -24,6 +24,7 @@ import {
   rerunQuery,
   type ReportQuery,
 } from './report-context';
+import { tileRatio, withRatio } from './due-result';
 import { countIssues, ISSUE_COLUMNS, issueBatch } from './report-issues';
 import {
   batchRows,
@@ -282,7 +283,10 @@ export class ReportExportService {
         exported: `Exported by ${by}, ${at}`,
         summary: ctx.summary.map((s) => ({
           label: s.label,
-          value: pdfCell(summary[s.id] ?? null, s.type),
+          value: withRatio(
+            pdfCell(summary[s.id] ?? null, s.type),
+            tileRatio(s, summary),
+          ),
         })),
         columns,
         rows,
