@@ -263,4 +263,6 @@ main()
   .finally(async () => {
     await prisma.$disconnect();
     await pool.end();
+    // Exit even if a module the directory sync started left a timer or connection open.
+    process.exit();
   });
