@@ -19,6 +19,7 @@ import {
 import { reportJobFailure } from '../../../monitoring/job-failure';
 import { rewriteErased } from './erasure-rewrite';
 import { applyPerson, sweepPeople } from './people-copy';
+import { endClocks } from '../time-log/clock-writes';
 
 /** Spec 0005, AC-12: how often the poll job runs. A constant, not a setting. */
 export const DIRECTORY_POLL_MS = 30_000;
@@ -198,6 +199,13 @@ export class DirectorySync {
         data: { isActive: false },
       });
       result.deactivated += count;
+      // Spec 0039, AC-8
+      await endClocks(
+        this.prisma,
+        { mechanicId: { in: ids } },
+        'DEACTIVATED',
+        new Date(),
+      );
       // Suite spec 0012, AC-24: out of the VRMS directory means no VRMS role any more
       for (const id of ids) {
         await this.prisma.$transaction((tx) =>

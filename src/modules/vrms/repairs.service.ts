@@ -1362,64 +1362,92 @@ export class RepairsService {
         }))
       : [];
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      await applyStatusMove(
-        tx,
-        ticket,
-        move,
-        user,
-        move.to === RepairStatus.CANCELLED ? reason : remarks,
-        now,
-        // Spec 0018, AC-7: the photo rules run last, under the row lock the move takes
-        {
-          data,
-          issues,
-          photoRules: this.photoSwitches(),
-          repeatRule: this.repeatRule(),
-          tidy:
-            this.settings.isModuleOn('ai') && this.settings.get('ai.note_tidy'),
-          // The retirement row sorts 1 ms after the move's own
-          ...(beyondRepair && {
-            beyondRepair,
-            activityAt: new Date(now.getTime() + 1),
-          }),
-        },
-      );
-      // Spec 0044 AC-33: the one tap reason, saved with the move
-      for (const issue of ticket.issues) {
-        const r = resolutions?.get(issue.id);
-        if (
-          r?.followedKnownFix === false &&
-          r.notFollowedReason &&
-          issue.knowledgeEntryId
-        ) {
-          await saveNotFollowed(tx, {
-            issueId: issue.id,
-            entryId: issue.knowledgeEntryId,
-            entryVersion: issue.knowledgeVersion ?? 1,
-            reason: r.notFollowedReason,
-            note: null,
-            author: {
-              createdById: user.sub,
-              createdByName: user.name ?? null,
-              createdByEmail: user.email,
+    const { updated, clockSwitched } = await this.prisma.$transaction(
+      async (tx) => {
+        const clocks = await applyStatusMove(
+          tx,
+          ticket,
+          move,
+          user,
+          move.to === RepairStatus.CANCELLED ? reason : remarks,
+          now,
+          // Spec 0018, AC-7: the photo rules run last, under the row lock the move takes
+          {
+            data,
+            issues,
+            photoRules: this.photoSwitches(),
+            repeatRule: this.repeatRule(),
+            tidy:
+              this.settings.isModuleOn('ai') &&
+              this.settings.get('ai.note_tidy'),
+            // Spec 0039: the caller's clock
+            clock: {
+              rules: {
+                shiftEndMinutes: this.settings.get('timelog.shift_end'),
+                overtimeHours: this.settings.get('timelog.overtime_max_hours'),
+              },
+              statusChangedAt: ticket.statusChangedAt,
+              at: dto.clockAt ? new Date(dto.clockAt) : undefined,
+              entryId: dto.clockEntryId,
+              source:
+                dto.clockSource ?? (dto.clockEntryId ? 'PHONE' : 'SYSTEM'),
             },
-          });
+            // The retirement row sorts 1 ms after the move's own
+            ...(beyondRepair && {
+              beyondRepair,
+              activityAt: new Date(now.getTime() + 1),
+            }),
+          },
+        );
+        // Spec 0044 AC-33: the one tap reason, saved with the move
+        for (const issue of ticket.issues) {
+          const r = resolutions?.get(issue.id);
+          if (
+            r?.followedKnownFix === false &&
+            r.notFollowedReason &&
+            issue.knowledgeEntryId
+          ) {
+            await saveNotFollowed(tx, {
+              issueId: issue.id,
+              entryId: issue.knowledgeEntryId,
+              entryVersion: issue.knowledgeVersion ?? 1,
+              reason: r.notFollowedReason,
+              note: null,
+              author: {
+                createdById: user.sub,
+                createdByName: user.name ?? null,
+                createdByEmail: user.email,
+              },
+            });
+          }
         }
-      }
-      // Spec 0031: the move's notification, queued by applyStatusMove
-      await this.notifications.notify(tx, personActor(user));
-      return tx.repairTicket.findUniqueOrThrow({
-        where: { id },
-        include: ticketInclude,
-      });
-    });
+        // Spec 0031: the move's notification, queued by applyStatusMove
+        await this.notifications.notify(tx, personActor(user));
+        const updated = await tx.repairTicket.findUniqueOrThrow({
+          where: { id },
+          include: ticketInclude,
+        });
+        // Spec 0039, AC-2: the clock Start work ended on another truck, for "Paused ABC 1234"
+        const other = clocks?.switched
+          ? await tx.repairTicket.findUnique({
+              where: { id: clocks.switched.ticketId },
+              select: { vehicle: { select: { plateNumber: true } } },
+            })
+          : null;
+        return {
+          updated,
+          clockSwitched: clocks?.switched
+            ? { ...clocks.switched, plate: other?.vehicle.plateNumber ?? null }
+            : null,
+        };
+      },
+    );
 
     this.logger.log(
       `Repair ticket ${ticket.repairNumber} status updated to ${move.to} by ${user.email} (${move.id})`,
     );
 
-    return this.present(updated, ability);
+    return { ...(await this.present(updated, ability)), clockSwitched };
   }
 
   // ── Admin status override (spec 0033) ───────────────────────────────────

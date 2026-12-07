@@ -124,6 +124,7 @@ function setup(
   // Separate mocks: the transaction's count is the rule check, prisma's is the response read
   const rows = photoRows(opts.photos?.before ?? 1, opts.photos?.after ?? 1);
   const tx = {
+    ticketAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),
@@ -833,6 +834,9 @@ describe('RepairsService.unlockTicket (AC-12)', () => {
       unlockReason: 'Fix cost',
     });
     expect(firstData(tx.auditLog.create).action).toBe('UNLOCK');
+    // Spec 0039: an unlock is no status move, so no clock is touched
+    expect(tx.timeEntry.findMany).not.toHaveBeenCalled();
+    expect(tx.timeEntry.create).not.toHaveBeenCalled();
   });
 });
 

@@ -6,6 +6,7 @@ import type { PrismaService } from '../../../shared/prisma.service';
 import { FakeNotifications } from '../../notifications/notifications.fake';
 import type { RepairsService } from '../repairs.service';
 import { TransferRequestsService } from './transfer-requests.service';
+import { fakeTimeEntries } from '../time-log/time-entries.fake';
 
 // covers: spec 0034 AC-1, AC-2, AC-3, AC-5, AC-6, AC-7, AC-9, AC-10, AC-11, AC-12 (the service's
 // guards and writes, with Prisma faked)
@@ -96,6 +97,7 @@ function setup(opts: Opts = {}) {
         }
       : opts.candidate;
   const tx = {
+    timeEntry: fakeTimeEntries(),
     $executeRaw: jest.fn(() => {
       calls.push('ticket lock');
       return Promise.resolve(1);
@@ -284,6 +286,25 @@ describe('TransferRequestsService decisions (spec 0034)', () => {
     const e = await refusal(service.approve('r1', {}, chief, ability(chief)));
     expect(e.getStatus()).toBe(400);
     expect(calls).not.toContain('request APPROVED');
+  });
+
+  it("spec 0039 AC-8: approving ends the requester's running clock on the ticket", async () => {
+    const { service, tx } = setup();
+    await tx.timeEntry.create({
+      data: {
+        repairTicketId: 't1',
+        mechanicId: 'm1',
+        startedAt: new Date(Date.now() - 3_600_000),
+      },
+    });
+    await service.approve(
+      'r1',
+      { replacementMechanicId: 'm2' },
+      chief,
+      ability(chief),
+    );
+    expect(tx.timeEntry.rows[0]).toMatchObject({ endReason: 'UNASSIGNED' });
+    expect(tx.timeEntry.rows[0].endedAt).not.toBeNull();
   });
 
   it('AC-5: with another mechanic staying, approving needs no replacement', async () => {

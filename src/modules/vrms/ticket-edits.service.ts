@@ -63,6 +63,7 @@ import { MAX_MANUAL_DAYS, previewDueAt } from './due-dates';
 import { isFinished } from './ticket-statuses';
 import type { ChangeDueDateDto, ResetDueDateDto } from './dto/due-date.dto';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
+import { endClocks } from './time-log/clock-writes';
 
 // Spec 0019: fix a ticket after create, one section at a time. Each save is one transaction whose
 // first write is the guarded stamp (AC-19), and answers with the ticket as GET /:id returns it.
@@ -381,6 +382,16 @@ export class TicketEditsService {
             mechanicId: { in: removed.map((m) => m.id) },
           },
         });
+        // Spec 0039, AC-8: their clock on this ticket stops; the logged time stays
+        await endClocks(
+          tx,
+          {
+            repairTicketId: id,
+            mechanicId: { in: removed.map((m) => m.id) },
+          },
+          'UNASSIGNED',
+          now,
+        );
       }
       if (added.length > 0) {
         await tx.ticketAssignment.createMany({

@@ -112,6 +112,7 @@ function ticketOf(owner: string, status: RepairStatus) {
 function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
   const row = ticketOf(owner, status);
   const tx = {
+    ticketAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),

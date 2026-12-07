@@ -10,6 +10,7 @@ import {
   type UsersPage,
 } from './auth-directory.client';
 import { DirectorySync } from './directory-sync.service';
+import { fakeTimeEntries } from '../time-log/time-entries.fake';
 
 // Spec 0005, AC-12 to AC-17: the poll job's tick and the recovery sync, against an in memory
 // directory_sync_state row, a fake welinc-auth directory and a fake roster.
@@ -58,6 +59,7 @@ function fakePrisma(state: State, mechanics: MechanicRow[] = []) {
     },
   );
   const prisma = {
+    timeEntry: fakeTimeEntries(),
     // claim(): values are [owner, seconds, id]
     $queryRaw: jest.fn((_s: TemplateStringsArray, owner: string) => {
       const free = state.leaseUntil === null || state.leaseUntil < new Date();

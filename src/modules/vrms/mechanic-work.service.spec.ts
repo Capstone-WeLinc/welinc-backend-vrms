@@ -5,6 +5,7 @@ import type { AuthUser } from '../../auth/account-check';
 import { MechanicRoster } from './mechanic-roster.service';
 import { leaveReason, MechanicWorkService } from './mechanic-work.service';
 import { permanentRoles } from './directory/auth-directory.client';
+import { fakeTimeEntries } from './time-log/time-entries.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
 jest.mock('../integrations/bms/bms-repair-updates', () => ({
@@ -51,6 +52,7 @@ function setup(
 ) {
   const audits: { repairTicketId: string; action: string; note: string }[] = [];
   const tx = {
+    timeEntry: fakeTimeEntries(),
     mechanic: {
       findUniqueOrThrow: jest.fn(() =>
         Promise.resolve({ id: 'm1', name: 'Leaver' }),

@@ -33,6 +33,7 @@ jest.mock('../integrations/vmms-repair-events', () => ({
 const queued = jest.mocked(queueVmmsRepairEvent);
 import { queueBmsRepairUpdate } from '../integrations/bms/bms-repair-updates';
 import { declineWaitingExpedites } from '../integrations/bms/expedite-answers';
+import { fakeTimeEntries } from './time-log/time-entries.fake';
 
 const ALL_ON: PhotoSwitches = {
   requireBeforeToStart: true,
@@ -69,6 +70,7 @@ function makeTx(
 ) {
   const calls: string[] = [];
   const tx = {
+    timeEntry: fakeTimeEntries(),
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),

@@ -44,6 +44,7 @@ import {
   transferPending,
 } from './transfer-rules';
 import { transferSubject } from './transfer-views';
+import { endClocks } from '../time-log/clock-writes';
 
 type Tx = Prisma.TransactionClient;
 
@@ -252,6 +253,16 @@ export class TransferRequestsService {
       await tx.ticketAssignment.deleteMany({
         where: { repairTicketId: ticket.id, mechanicId: request.mechanicId },
       });
+      // Spec 0039, AC-8
+      await endClocks(
+        tx,
+        {
+          repairTicketId: ticket.id,
+          mechanicId: { in: [request.mechanicId] },
+        },
+        'UNASSIGNED',
+        now,
+      );
       if (replacementId) {
         await tx.ticketAssignment.create({
           data: {

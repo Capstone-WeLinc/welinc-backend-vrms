@@ -11,6 +11,8 @@ export type AuditChange = {
   field: string;
   before: string | null;
   after: string | null;
+  /** Spec 0039, AC-6: on a status change, the phone's tap time the move counts from. */
+  effectiveAt?: string;
 };
 
 export const AUDIT_ACTIONS = [

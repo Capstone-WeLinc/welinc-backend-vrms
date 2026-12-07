@@ -9,6 +9,7 @@ import {
 } from './mechanic-roster.service';
 import { FakePermissions } from '../../auth/permissions/permissions.fake';
 import type { PermissionsService } from '../../auth/permissions/permissions.service';
+import { fakeTimeEntries } from './time-log/time-entries.fake';
 import type {
   AuthDirectoryClient,
   DirectoryUser,
@@ -140,6 +141,7 @@ function setup(
   people: unknown[] = [],
 ) {
   const prisma = {
+    timeEntry: fakeTimeEntries(),
     ...fakePrisma(rows),
     vrmsPerson: { findMany: jest.fn(() => Promise.resolve(people)) },
   };
