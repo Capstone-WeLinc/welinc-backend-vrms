@@ -46,7 +46,7 @@ export async function issueBatch(
   const rows = await tx.$queryRaw<(FileRow & { _id: string })[]>`
     SELECT i.id::text AS "_id", t.repair_number AS "ticketId", v.plate_number AS "plate",
       c.name AS "issueType", i.description AS "description",
-      i.resolution_note AS "rootCause", k.title AS "knownFix",
+      i.resolution_note AS "rootCause", k.name AS "knownFix",
       i.hours_spent::float8 AS "hoursEntered", ${MECHANICS} AS "fixedBy"
     ${issuesOf(def, ctx)} AND i.id::text > ${after}
     ORDER BY i.id::text
