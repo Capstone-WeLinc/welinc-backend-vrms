@@ -60,4 +60,6 @@ async function main() {
   }
 }
 
-void main();
+// Exit once the app is closed: a timer or connection some module leaves open must not keep a
+// one shot job running until its replica timeout (staging reseed, 2026-12-07).
+void main().finally(() => process.exit());
