@@ -47,6 +47,7 @@ import { RoleCode } from '../../auth/roles';
 import {
   type AppAbility,
   canViewCosts,
+  abilityUserId,
   COST_FIELDS,
 } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
@@ -155,6 +156,7 @@ import {
   STALE_TICKET,
 } from './ticket-knowledge';
 import { computeVerifyChecks } from './verify-checks';
+import { buildTimeLog, entryInclude } from './time-log/time-log-view';
 import { loadKnowledgeHints } from '../knowledge/knowledge-hints';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -2208,6 +2210,7 @@ export class RepairsService {
       vehicleOpenTicket,
       outsourceJobs,
       knowledgeHints,
+      timeEntries,
     ] = await Promise.all([
       loadStats(
         this.prisma,
@@ -2246,6 +2249,12 @@ export class RepairsService {
             this.settings.get('knowledge.group_min_size'),
           )
         : null,
+      // Spec 0039: everyone's entries, removed ones included (listed, never counted)
+      this.prisma.timeEntry.findMany({
+        where: { repairTicketId: ticket.id },
+        orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+        include: entryInclude,
+      }),
     ]);
     const openJob = outsourceJobs.find((j) =>
       OPEN_JOB_STATES.includes(j.state),
@@ -2317,6 +2326,26 @@ export class RepairsService {
           )
         : null,
       outsourceJobCount: outsourceJobs.length,
+      // Spec 0039, AC-31: the Time block; can.clock is the start check of AC-4
+      timeLog: buildTimeLog({
+        entries: timeEntries,
+        assigned: ticket.assignments.map((a) => ({
+          mechanicId: a.mechanicId,
+          name: a.mechanic.name,
+          authUserId: a.mechanic.authUserId,
+        })),
+        userId: abilityUserId(ability),
+        canClock:
+          ticket.repairStatus === RepairStatus.IN_PROGRESS &&
+          ability.can('work', subject('RepairTicket', ticket)),
+        canManage: ability.can('ticket.time.manage', 'Permission'),
+        rules: {
+          shiftStartMinutes: this.settings.get('timelog.shift_start'),
+          shiftEndMinutes: this.settings.get('timelog.shift_end'),
+          backdateMaxMinutes: this.settings.get('timelog.backdate_max_minutes'),
+        },
+        now: new Date(),
+      }),
       // Spec 0039, AC-25: the Things to look at list, the same for the web and the phone
       verifyChecks: computeVerifyChecks(issues, photoCounts.after),
     };

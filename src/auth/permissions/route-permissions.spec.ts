@@ -185,6 +185,9 @@ describe('Route decorators (AC-7)', () => {
       'POST /vrms/notifications/push-devices/unregister',
       'GET /vrms/notifications/stream',
       'GET /vrms/nav/counts',
+      // Spec 0039, AC-4 and AC-16: the caller's own clock
+      'POST /vrms/repairs/:id/time/pause',
+      'GET /vrms/time/me/today',
       'GET /vrms/repairs/:id/attachments',
       'DELETE /vrms/repairs/:id/attachments/:attachmentId',
       'PATCH /vrms/repairs/:id/attachments/:attachmentId',

@@ -131,6 +131,17 @@ export const ERASURE_COPY_COLUMNS: readonly {
     idColumn: 'decided_by_user_id',
     nameColumn: 'decided_by_name',
   },
+  // Spec 0039, AC-27: who corrected or removed a time entry
+  {
+    table: 'time_entries',
+    idColumn: 'corrected_by_user_id',
+    nameColumn: 'corrected_by_name',
+  },
+  {
+    table: 'time_entries',
+    idColumn: 'removed_by_user_id',
+    nameColumn: 'removed_by_name',
+  },
   {
     table: 'audit_logs',
     idColumn: 'actor_user_id',

@@ -51,6 +51,13 @@ export function canViewCosts(ability: AppAbility): boolean {
   return ability.can('ticket.costs.view', 'Permission');
 }
 
+const owners = new WeakMap<AppAbility, string>();
+
+/** Whose ability this is, for reads that show the caller their own figures (spec 0039, AC-16). */
+export function abilityUserId(ability: AppAbility): string | null {
+  return owners.get(ability) ?? null;
+}
+
 /**
  * Builds one caller's ability from their granted keys. Built per request and never shared,
  * because the ownership conditions carry the caller's own id (AC-9).
@@ -164,5 +171,7 @@ export function buildAbility(
     cannot('read', 'RepairTicket', [...COST_FIELDS]);
   }
 
-  return build();
+  const ability = build();
+  owners.set(ability, userId);
+  return ability;
 }

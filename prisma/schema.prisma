@@ -285,6 +285,8 @@ model Mechanic {
 
   garage               Garage?            @relation(fields: [garageId], references: [id], onDelete: SetNull)
   assignments          TicketAssignment[]
+  // Spec 0039: logged time
+  timeEntries          TimeEntry[]
   // Spec 0034: the requester's spot, the suggestion and the replacement
   transferRequests     TransferRequest[]  @relation("TransferRequester")
   transferSuggestions  TransferRequest[]  @relation("TransferSuggested")
@@ -418,6 +420,8 @@ model RepairTicket {
   views             TicketView[]
   aiJobs            AiJob[]
   aiSuggestions     AiIssueSuggestion[]
+  // Spec 0039
+  timeEntries TimeEntry[]
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])
@@ -487,6 +491,8 @@ model RepairIssue {
   knowledgeEntryId      String?          @map("knowledge_entry_id") @db.Uuid
   resolutionNote        String?          @map("resolution_note") @db.Text // 5..500, "What fixed it"
   hoursSpent            Decimal?         @map("hours_spent") @db.Decimal(5, 2)
+  // Spec 0039, AC-24: this issue's share of the logged time, worked out at send; never typed
+  loggedHours           Decimal?         @map("logged_hours") @db.Decimal(5, 2)
   followedKnownFix      Boolean?         @map("followed_known_fix")
   resolvedAt            DateTime?        @map("resolved_at") @db.Timestamptz(6)
   suggestionDismissedAt DateTime?        @map("suggestion_dismissed_at") @db.Timestamptz(6)
@@ -1717,4 +1723,56 @@ model AiFlag {
   @@unique([suggestionId, userId])
   @@index([status, createdAt])
   @@map("ai_flags")
+}
+
+// Spec 0039: one mechanic's stopwatch on one ticket; running while endedAt is null. At most one
+// running, not removed entry per person, held by the raw SQL partial unique index
+// "time_entries_one_running" in the mechanic_time_log migration (Prisma can't describe it).
+model TimeEntry {
+  id                String         @id @default(uuid()) @db.Uuid // a Start's id is made by the client
+  repairTicketId    String         @map("repair_ticket_id") @db.Uuid
+  mechanicId        String         @map("mechanic_id") @db.Uuid
+  startedAt         DateTime       @map("started_at") @db.Timestamptz(3)
+  endedAt           DateTime?      @map("ended_at") @db.Timestamptz(3)
+  capAt             DateTime       @map("cap_at") @db.Timestamptz(3) // set once at start (AC-17)
+  startSource       TimeSource     @map("start_source")
+  endSource         TimeSource?    @map("end_source")
+  endReason         TimeEndReason? @map("end_reason")
+  offline           Boolean        @default(false)
+  adjusted          Boolean        @default(false)
+  backdated         Boolean        @default(false)
+  correctedAt       DateTime?      @map("corrected_at") @db.Timestamptz(6)
+  correctedByUserId String?        @map("corrected_by_user_id") @db.Uuid
+  correctedByName   String?        @map("corrected_by_name") @db.VarChar(100)
+  removedAt         DateTime?      @map("removed_at") @db.Timestamptz(6)
+  removedByUserId   String?        @map("removed_by_user_id") @db.Uuid
+  removedByName     String?        @map("removed_by_name") @db.VarChar(100)
+  removeReason      String?        @map("remove_reason") @db.Text
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  repairTicket RepairTicket @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  mechanic     Mechanic     @relation(fields: [mechanicId], references: [id])
+
+  @@index([repairTicketId, startedAt])
+  @@index([mechanicId, startedAt])
+  @@map("time_entries")
+}
+
+enum TimeSource {
+  PHONE
+  WEB
+  SYSTEM
+  CHIEF
+}
+
+enum TimeEndReason {
+  PAUSE
+  SWITCH
+  STATUS
+  UNASSIGNED
+  DEACTIVATED
+  SHIFT_END
+  OVERTIME_CAP
+  CORRECTED
 }

@@ -53,6 +53,8 @@ export const PERMISSION_CATALOG = [
   { key: 'ticket.documents.add' },
   // Spec 0017, AC-15 and AC-17: everyone may still remove the files they added themselves
   { key: 'ticket.files.remove_any' },
+  // Spec 0039, AC-27: fix another person's time entries, never your own
+  { key: 'ticket.time.manage' },
   { key: 'ai.use', module: 'ai' },
   // Spec 0029, AC-11: VMMS referrals, BMS expedite requests and failed deliveries
   { key: 'integration.respond' },
@@ -63,6 +65,8 @@ export const PERMISSION_CATALOG = [
   { key: 'reports.view' },
   { key: 'reports.export' },
   { key: 'reports.manage' },
+  // Spec 0039, AC-32: logged hours and efficiency per mechanic
+  { key: 'reports.labour.view' },
   { key: 'config.read' },
   // Spec 0022, AC-1: the Team section on the Chief dashboard and the reads behind it
   { key: 'mechanics.view' },

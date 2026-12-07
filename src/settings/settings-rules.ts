@@ -133,6 +133,16 @@ export function planSave(
     }
   }
 
+  // Spec 0039, AC-17: the shift ends later the same day than it starts
+  if (
+    (requested.has('timelog.shift_start') ||
+      requested.has('timelog.shift_end')) &&
+    Number(next.get('timelog.shift_end')) <=
+      Number(next.get('timelog.shift_start'))
+  ) {
+    throw new BadRequestException('The shift must end after it starts.');
+  }
+
   const changes: PlannedChange[] = [];
   for (const entry of catalog) {
     const before = current.get(entry.key)!;

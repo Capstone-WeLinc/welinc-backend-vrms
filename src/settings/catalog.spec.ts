@@ -120,6 +120,13 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.unread_retention_days',
       // Spec 0041, AC-36
       'reports.subscription_hour',
+      // Spec 0039
+      'timelog.shift_start',
+      'timelog.shift_end',
+      'timelog.overtime_max_hours',
+      'timelog.backdate_max_minutes',
+      'timelog.usual_time_flag_percent',
+      'timelog.entered_gap_flag_percent',
     ]);
   });
 

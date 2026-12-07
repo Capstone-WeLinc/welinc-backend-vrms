@@ -18,9 +18,9 @@ export type ChangeKind = (typeof CHANGE_KINDS)[number];
 // Spec 0012, API surface: GET /vrms/settings/changes
 
 const KEY_PATTERN = /^[A-Za-z0-9_.]{1,60}$/;
-// 100 (was 50): the Thresholds section's history asks for every value key at once, and the 14 push
-// defaults of VRMS spec 0035 took that list past 50
-const MAX_KEYS = 100;
+// 150 (was 100, and 50 before): the Thresholds section's history asks for every value key at once,
+// and the six time log values of VRMS spec 0039 took that list past 100
+const MAX_KEYS = 150;
 
 /** The distinct keys of a `keys` string, in order (AC-31). Throws nothing; see keysProblem. */
 export function parseKeys(keys: string): string[] {

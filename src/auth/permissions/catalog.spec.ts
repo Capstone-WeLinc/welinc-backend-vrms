@@ -27,6 +27,7 @@ const KEYS = [
   'ticket.files.add',
   'ticket.documents.add',
   'ticket.files.remove_any',
+  'ticket.time.manage',
   'ai.use',
   'integration.respond',
   'audit.view',
@@ -34,6 +35,7 @@ const KEYS = [
   'reports.view',
   'reports.export',
   'reports.manage',
+  'reports.labour.view',
   'config.read',
   'mechanics.view',
   'vehicle.manage',
@@ -100,9 +102,11 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'ticket.files.add',
       'ticket.documents.add',
       'ticket.files.remove_any',
+      'ticket.time.manage',
       'ai.use',
       'reports.view',
       'reports.export',
+      'reports.labour.view',
       'config.read',
       'mechanics.view',
       'knowledge.view',
@@ -122,7 +126,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'knowledge.view',
       'knowledge.suggest',
     ]);
-    expect(defaultKeys(['ADMIN']).size).toBe(36);
+    expect(defaultKeys(['ADMIN']).size).toBe(38);
     expect(defaultKeys(['ADMIN']).has('ticket.work')).toBe(false);
   });
 

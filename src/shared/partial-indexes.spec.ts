@@ -30,6 +30,8 @@ const PARTIAL_INDEXES = [
     name: 'ai_issue_suggestions_one_current',
     in: '20261210100000_ai_repair_suggestions',
   },
+  // Spec 0039, AC-2
+  { name: 'time_entries_one_running', in: '20261211000000_mechanic_time_log' },
 ];
 
 /** Raw SQL expression indexes: no WHERE, but Prisma can't describe them either. */

@@ -46,6 +46,18 @@ export type ValueEntry = BaseEntry & {
   module?: ModuleName;
 };
 
+/** A time of day (spec 0039): whole minutes after midnight, shown as a time input. */
+export type TimeOfDayEntry = BaseEntry & {
+  kind: 'value';
+  type: 'time';
+  default: number;
+  min: number;
+  max: number;
+  /** Minutes between allowed values. */
+  step: number;
+  module?: ModuleName;
+};
+
 /** A yes or no value that is not a module switch (spec 0015). */
 export type ToggleEntry = BaseEntry & {
   kind: 'value';
@@ -54,7 +66,8 @@ export type ToggleEntry = BaseEntry & {
   module?: ModuleName;
 };
 
-export type SettingEntry = ModuleEntry | ValueEntry | ToggleEntry;
+export type SettingEntry =
+  ModuleEntry | ValueEntry | ToggleEntry | TimeOfDayEntry;
 
 /** `ticket.assigned` → `ticket_assigned`: setting keys keep one dot per level. */
 type Underscored<T extends string> = T extends `${infer A}.${infer B}`
@@ -842,6 +855,83 @@ export const SETTINGS_CATALOG = [
     max: 23,
     unit: 'hour',
   },
+  // VRMS spec 0039: the mechanic time log. Times are minutes after midnight, Philippine time
+  {
+    key: 'timelog.shift_start',
+    kind: 'value',
+    group: 'Time log',
+    label: 'Shift starts',
+    description:
+      'The earliest time the phone offers to start a forgotten clock from, every day.',
+    type: 'time',
+    default: 420,
+    min: 0,
+    max: 1435,
+    step: 5,
+  },
+  {
+    key: 'timelog.shift_end',
+    kind: 'value',
+    group: 'Time log',
+    label: 'Shift ends',
+    description: 'A clock still running at this time stops itself.',
+    type: 'time',
+    default: 1020,
+    min: 0,
+    max: 1435,
+    step: 5,
+  },
+  {
+    key: 'timelog.overtime_max_hours',
+    kind: 'value',
+    group: 'Time log',
+    label: 'Longest overtime clock',
+    description:
+      'A clock started after the shift ends stops itself after this long.',
+    type: 'int',
+    default: 3,
+    min: 1,
+    max: 12,
+    unit: 'hours',
+  },
+  {
+    key: 'timelog.backdate_max_minutes',
+    kind: 'value',
+    group: 'Time log',
+    label: 'Furthest a start can be backdated',
+    description: 'How far back a mechanic can start a forgotten clock from.',
+    type: 'int',
+    default: 120,
+    min: 15,
+    max: 240,
+    unit: 'minutes',
+  },
+  {
+    key: 'timelog.usual_time_flag_percent',
+    kind: 'value',
+    group: 'Time log',
+    label: 'Flag hours far from the usual time',
+    description:
+      "At verify, typed hours this far above or below the known fix's usual time are flagged.",
+    type: 'int',
+    default: 50,
+    min: 10,
+    max: 200,
+    unit: 'percent',
+  },
+  {
+    key: 'timelog.entered_gap_flag_percent',
+    kind: 'value',
+    group: 'Time log',
+    label: 'Flag hours far from the logged time',
+    description:
+      'At verify, typed hours this far from the logged time are flagged and left out of the usual time.',
+    type: 'int',
+    default: 25,
+    min: 5,
+    max: 100,
+    unit: 'percent',
+  },
 ] as const satisfies readonly SettingEntry[];
 
 export type SettingKey = (typeof SETTINGS_CATALOG)[number]['key'];
@@ -880,6 +970,9 @@ export function valueProblem(
   if (!Number.isInteger(value)) return 'must be a whole number';
   if (value < entry.min || value > entry.max) {
     return `must be between ${entry.min} and ${entry.max}`;
+  }
+  if (entry.type === 'time' && value % entry.step !== 0) {
+    return `must be in steps of ${entry.step} minutes`;
   }
   return null;
 }

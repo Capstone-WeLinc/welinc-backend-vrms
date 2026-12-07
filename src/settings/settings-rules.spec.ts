@@ -271,3 +271,19 @@ describe('module dependencies on a test catalog', () => {
     );
   });
 });
+
+describe('time of day settings (spec 0039)', () => {
+  const save = (key: string, value: number) =>
+    planSave([{ key, value }], undefined, new Map());
+
+  it('takes whole minutes after midnight in steps of 5', () => {
+    expect(save('timelog.shift_end', 1050).changes).toHaveLength(1);
+    expect(() => save('timelog.shift_end', 1021)).toThrow('steps of 5');
+    expect(() => save('timelog.shift_end', 1440)).toThrow('between');
+  });
+
+  it('refuses a shift that ends before or when it starts', () => {
+    expect(() => save('timelog.shift_end', 420)).toThrow('end after');
+    expect(() => save('timelog.shift_start', 1020)).toThrow('end after');
+  });
+});
