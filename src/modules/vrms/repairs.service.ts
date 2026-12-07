@@ -2272,7 +2272,8 @@ export class RepairsService {
           p.knowledgeEntryPartId ? [p.knowledgeEntryPartId] : [],
         ),
       ),
-      costs: seesPartCosts(ability),
+      // Spec 0039, AC-31: part prices are money, so they also need ticket.costs.view
+      costs: seesPartCosts(ability) && canViewCosts(ability),
       minUses: this.settings.get('knowledge.rate_min_uses'),
       minSamples: this.settings.get('knowledge.min_samples'),
     });
@@ -2428,7 +2429,9 @@ export class RepairsService {
       retirement: ticket.retirementRequest
         ? {
             ...ticket.retirementRequest,
+            // Money: null without ticket.costs.view (spec 0039, AC-31)
             estimatedRepairCost:
+              !costs.has('totalCost') ||
               ticket.retirementRequest.estimatedRepairCost === null
                 ? null
                 : Number(ticket.retirementRequest.estimatedRepairCost),
