@@ -72,6 +72,21 @@ export class ReportsController {
     return this.reports.catalog(ability);
   }
 
+  @ApiOperation({
+    summary: 'List who has verified repairs',
+    description:
+      'The choices of the Verified by filter, from the tickets you may read.',
+  })
+  @ApiOkResponse({ description: '`id` and `name`, sorted by name' })
+  @RequirePermission('reports.view')
+  @Get('verifiers')
+  verifiers(
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.reports.verifiers(ability, req.user.sub);
+  }
+
   @RequirePermission('reports.view')
   @Get('favorites')
   favorites(

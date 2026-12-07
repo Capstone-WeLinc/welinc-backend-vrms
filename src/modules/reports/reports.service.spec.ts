@@ -46,7 +46,9 @@ function setup(rows: unknown[] = [], total = 0) {
   );
   const service = new ReportsService(
     { $transaction: transaction } as unknown as PrismaService,
-    { get: () => 24 } as unknown as SettingsService,
+    {
+      get: (key: string) => (key === 'reports.subscription_hour' ? 7 : 24),
+    } as unknown as SettingsService,
   );
   return { service, transaction, calls };
 }
@@ -125,5 +127,76 @@ describe('ReportsService', () => {
     );
     expect(out.rows).toEqual([]);
     expect(calls.some((c) => c.includes('LIMIT'))).toBe(false);
+  });
+});
+
+describe('ReportsService, what the Reports page adds', () => {
+  it('names each row ticket in the preview without making it a column', async () => {
+    const { service } = setup(
+      [{ _id: 'x', _ticket: 'ticket-uuid', plate: 'ABC 123' }],
+      1,
+    );
+    const preview = await service.preview(
+      'overdue-tickets',
+      { cols: 'plate' },
+      ability('reports.view'),
+      ME,
+    );
+    expect(preview.columns.map((c) => c.id)).toEqual(['plate']);
+    expect(preview.rows).toEqual([
+      { plate: 'ABC 123', ticketUuid: 'ticket-uuid' },
+    ]);
+  });
+
+  it('says when a schedule made now would first send, at the set hour', () => {
+    const { service } = setup();
+    const overdue = service.catalog(
+      ability('reports.view'),
+      new Date('2026-12-08T04:00:00Z'),
+    )[1];
+    // 07:00 in Manila on the 9th
+    expect(overdue.nextRuns).toEqual({ DAILY: '2026-12-08T23:00:00.000Z' });
+  });
+
+  it('sends the counts behind the on time percent, without the undated repairs', async () => {
+    const { service } = setup([
+      { closed: 42, onTime: 36, late: 4, avgTurnaround: 3, totalCost: 0 },
+    ]);
+    const preview = await service.preview(
+      'completed-repairs',
+      {},
+      ability('reports.view'),
+      ME,
+    );
+    expect(preview.summary[0]).toMatchObject({
+      id: 'onTimePercent',
+      value: 90,
+      ratio: { count: 36, of: 40 },
+    });
+  });
+
+  it('lists verifiers by name, inside the caller row scope', async () => {
+    const queryRaw = jest.fn(
+      (strings: TemplateStringsArray, ...values: unknown[]) => {
+        void strings;
+        void values;
+        return Promise.resolve([
+          { id: 'b', name: 'Rosa' },
+          { id: 'a', name: 'Ben' },
+        ]);
+      },
+    );
+    const service = new ReportsService(
+      { $queryRaw: queryRaw } as unknown as PrismaService,
+      {} as SettingsService,
+    );
+    await expect(
+      service.verifiers(ability('reports.view'), ME),
+    ).resolves.toEqual([
+      { id: 'a', name: 'Ben' },
+      { id: 'b', name: 'Rosa' },
+    ]);
+    // Without a ticket read key the scope is FALSE
+    expect((queryRaw.mock.calls[0][1] as Prisma.Sql).sql).toBe('FALSE');
   });
 });

@@ -53,7 +53,12 @@ export type SummaryDef = {
   requires?: PermissionKey[];
   /** A caption link sets this filter (spec 0041, Headline per report) */
   drill?: { filter: string; value: string };
+  /** For a percent: the `summarize` keys holding the two counts behind it */
+  ratio?: { count: string; of: string };
 };
+
+/** The counts behind a percent tile: "36 of 40". */
+export type Ratio = { count: number; of: number };
 
 export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 
