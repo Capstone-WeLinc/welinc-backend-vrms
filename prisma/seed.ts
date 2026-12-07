@@ -22,6 +22,7 @@ import { seedReports } from './seeds/reports.seed';
 import { embedIssues } from './seeds/ai.seed';
 import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
 import { seedTimeLog } from './seeds/time-log.seed';
+import { seedDueResults } from './seeds/due-results.seed';
 import {
   seedKnownFixes,
   seedKnownFixesReference,
@@ -227,6 +228,12 @@ async function main() {
     `Seeding outside shop jobs (${fromVmms ? "VMMS's shops" : "the seed's own shops"})...`,
   );
   await seedOutsourcing(prisma, now, shops);
+  // Realistic on time and overdue figures, once every date is written and before they're read
+  await seedDueResults(
+    prisma,
+    now,
+    new Set(showcase.filter((s) => s.state === 'LATE').map((s) => s.ticketId)),
+  );
   // Spec 0041, AC-43: saved reports, subscriptions and the export trail, after the story's tickets
   await seedReports(prisma, now);
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills

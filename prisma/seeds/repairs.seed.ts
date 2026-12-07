@@ -174,6 +174,10 @@ type Example = 'hold' | 'sentBack' | 'cancel' | 'raise' | 'dueMove' | 'removal';
 const RECENT_DAYS = 40;
 const ANY_TIME: readonly Example[] = ['hold', 'cancel'];
 
+/** Why the showcase's late jobs are late: they are still waiting for a part. */
+const LATE_REASON =
+  'Set to the supplier’s delivery promise for the part; it has not arrived yet.';
+
 /** Spec 0030: the catalog defaults, so seeded dates follow the same rules as real ones. */
 const DUE_SETTINGS: DueSettings = {
   priorityHours: {
@@ -1587,16 +1591,12 @@ export async function seedRepairs(
             : dayStart + int(2, 4) * DAY + 17 * HOUR;
       const at = Math.min(plan.assignAt! + 20 * 60_000, now);
       const moved = new Date(Math.round(target / 60_000) * 60_000);
-      audit(
-        ticketId,
-        at,
-        ADMIN,
-        dueDateEvent(
-          dueAt,
-          moved,
-          pick(+moved < +dueAt ? DUE_EARLIER_REASONS : DUE_LATER_REASONS),
-        ),
+      const drawn = pick(
+        +moved < +dueAt ? DUE_EARLIER_REASONS : DUE_LATER_REASONS,
       );
+      // The late job says what holds it up
+      const reason = slot.state === 'LATE' ? LATE_REASON : drawn;
+      audit(ticketId, at, ADMIN, dueDateEvent(dueAt, moved, reason));
       dueAt = moved;
       dueAtSource = 'MANUAL';
       edited = { at, email: ADMIN };

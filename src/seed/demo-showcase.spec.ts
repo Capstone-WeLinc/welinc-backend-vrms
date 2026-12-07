@@ -10,6 +10,11 @@ import {
   DEMO_MECHANICS,
   showcaseSlots,
 } from '../../prisma/seeds/showcase';
+import {
+  DueTicket,
+  hasDueChange,
+  planDueDates,
+} from '../../prisma/seeds/due-results.seed';
 import { planTimeLog, StoryTicket } from '../../prisma/seeds/time-log.seed';
 
 // Spec 0032, the demo showcase: the repair story on a 36 truck fleet, run against a stand in
@@ -190,6 +195,58 @@ describe('demo showcase', () => {
       `time log seed: ${entries.length} entries, typed issues ${all.length}, with logged ${typed.length}, backed ${backed.length}\n`,
     );
     expect(backed.length / typed.length).toBeGreaterThan(0.7);
+  });
+
+  it('closes about 4 of 5 on time each month and leaves only the held up jobs overdue', () => {
+    const tickets = written.repairTicket.map((t) => ({
+      ...t,
+      dueMoved: hasDueChange({
+        auditLogs: written.auditLog.filter(
+          (a) => a.repairTicketId === t.id,
+        ) as { changes: unknown }[],
+      }),
+    })) as unknown as DueTicket[];
+    const late = story.showcase.filter((s) => s.state === 'LATE');
+    const { moves } = planDueDates(tickets, {
+      now: NOW,
+      lateIds: new Set(late.map((s) => s.ticketId)),
+    });
+    const due = (t: DueTicket) => +(moves.get(t.id) ?? t.dueAt!);
+
+    const months = new Map<string, boolean[]>();
+    for (const t of tickets) {
+      if (t.repairStatus !== 'CLOSED' || !t.dueAt) continue;
+      const month = new Date(+t.closedAt! + 8 * 3_600_000)
+        .toISOString()
+        .slice(0, 7);
+      months.set(month, [...(months.get(month) ?? []), +t.closedAt! <= due(t)]);
+    }
+    const shares = [...months.entries()].sort().map(([month, list]) => ({
+      month,
+      n: list.length,
+      share: list.filter(Boolean).length / list.length,
+    }));
+    // The month just begun has too few closes for a ceiling, but never reads badly
+    for (const { n, share } of shares) {
+      expect(share).toBeGreaterThanOrEqual(0.7);
+      if (n >= 8) expect(share).toBeLessThanOrEqual(0.9);
+    }
+    // Not the same figure every month
+    expect(
+      new Set(shares.map((s) => Math.round(s.share * 100))).size,
+    ).toBeGreaterThan(3);
+
+    const overdue = tickets.filter(
+      (t) =>
+        t.repairStatus !== 'CLOSED' &&
+        t.repairStatus !== 'CANCELLED' &&
+        t.dueAt &&
+        due(t) < NOW,
+    );
+    // The shop story adds the fourth (outsourcing seed)
+    expect(overdue.map((t) => t.id).sort()).toEqual(
+      late.map((s) => s.ticketId).sort(),
+    );
   });
 
   it('keeps some trucks free in every garage, also on a small fleet', () => {

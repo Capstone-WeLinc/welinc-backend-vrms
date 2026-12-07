@@ -69,18 +69,21 @@ export function buildTimeLog(input: TimeLogInput) {
     {
       mechanicId: string;
       name: string;
+      /** The web knows the viewer's auth user id, not their mechanic id. */
+      isMe: boolean;
       seconds: number;
       running: boolean;
       runningSince: string | null;
       lastEndedAt: string | null;
     }
   >();
-  const person = (mechanicId: string, name: string) => {
+  const person = (mechanicId: string, name: string, authUserId: string) => {
     let row = people.get(mechanicId);
     if (!row) {
       row = {
         mechanicId,
         name,
+        isMe: authUserId === userId,
         seconds: 0,
         running: false,
         runningSince: null,
@@ -90,14 +93,14 @@ export function buildTimeLog(input: TimeLogInput) {
     }
     return row;
   };
-  for (const a of input.assigned) person(a.mechanicId, a.name);
+  for (const a of input.assigned) person(a.mechanicId, a.name, a.authUserId);
 
   let allSeconds = 0;
   let mineSeconds = 0;
   let myRunningEntryId: string | null = null;
   const entries = input.entries.map((e) => presentEntry(e, now));
   input.entries.forEach((e, i) => {
-    const row = person(e.mechanicId, e.mechanic.name);
+    const row = person(e.mechanicId, e.mechanic.name, e.mechanic.authUserId);
     // A removed entry stays listed, out of every total
     if (e.removedAt) return;
     const { seconds, endedAt, startedAt } = entries[i];
