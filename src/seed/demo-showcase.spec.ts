@@ -10,6 +10,7 @@ import {
   DEMO_MECHANICS,
   showcaseSlots,
 } from '../../prisma/seeds/showcase';
+import { planTimeLog, StoryTicket } from '../../prisma/seeds/time-log.seed';
 
 // Spec 0032, the demo showcase: the repair story on a 36 truck fleet, run against a stand in
 // database that only keeps what is written.
@@ -126,6 +127,69 @@ describe('demo showcase', () => {
       referrals: [],
     });
     written = db.written;
+  });
+
+  it('logs time behind the story that keeps the clock rules (spec 0039, AC-33)', () => {
+    const of = (table: string, ticketId: unknown) =>
+      (written[table] ?? []).filter((r) => r.repairTicketId === ticketId);
+    const tickets = written.repairTicket.map((t) => ({
+      ...t,
+      assignments: of('ticketAssignment', t.id).map((a) => ({
+        ...a,
+        mechanic: {
+          name: 'Mechanic',
+          authUserId: mechanics.find((m) => m.id === a.mechanicId)?.authUserId,
+        },
+      })),
+      issues: of('repairIssue', t.id),
+      auditLogs: of('auditLog', t.id),
+    })) as unknown as StoryTicket[];
+    const { entries, logged } = planTimeLog(tickets, {
+      now: NOW,
+      clock: NOW,
+      demoUserIds: new Set(
+        mechanics
+          .filter((m) => DEMO_MECHANICS.includes(m.email))
+          .map((m) => m.authUserId),
+      ),
+    });
+
+    const live = entries.filter((e) => !e.removedAt);
+    for (const e of live) {
+      if (e.endedAt) {
+        expect(+e.endedAt).toBeGreaterThan(+e.startedAt);
+        expect(+e.endedAt).toBeLessThanOrEqual(+e.capAt);
+      }
+    }
+    const byPerson = new Map<string, typeof live>();
+    for (const e of live) {
+      byPerson.set(e.mechanicId, [...(byPerson.get(e.mechanicId) ?? []), e]);
+    }
+    for (const list of byPerson.values()) {
+      list.sort((a, b) => +a.startedAt - +b.startedAt);
+      // Never overlapping, so at most the last one runs
+      list.slice(1).forEach((e, i) => {
+        expect(list[i].endedAt).not.toBeNull();
+        expect(+e.startedAt).toBeGreaterThanOrEqual(+list[i].endedAt!);
+      });
+    }
+    expect(live.filter((e) => !e.endedAt).length).toBeGreaterThan(2);
+    expect(entries.filter((e) => e.removedAt)).toHaveLength(1);
+
+    // Most typed hours stay backed by the log, so usual times keep their samples
+    const typed = written.repairIssue.filter(
+      (i) => i.hoursSpent != null && logged.has(i.id as string),
+    );
+    const backed = typed.filter((i) => {
+      const log = logged.get(i.id as string)!;
+      return Math.abs(Number(i.hoursSpent) - log) <= 0.25 * log;
+    });
+    expect(typed.length).toBeGreaterThan(50);
+    const all = written.repairIssue.filter((i) => i.hoursSpent != null);
+    process.stdout.write(
+      `time log seed: ${entries.length} entries, typed issues ${all.length}, with logged ${typed.length}, backed ${backed.length}\n`,
+    );
+    expect(backed.length / typed.length).toBeGreaterThan(0.7);
   });
 
   it('keeps some trucks free in every garage, also on a small fleet', () => {
