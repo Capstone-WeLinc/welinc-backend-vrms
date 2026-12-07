@@ -3,6 +3,7 @@ import {
   auditData,
   SYSTEM_ACTOR,
   timeAutoStoppedEvent,
+  timeEvent,
 } from '../../src/modules/vrms/audit-events';
 import { quarterHours } from '../../src/modules/vrms/time-log/split-hours';
 import {
@@ -11,7 +12,7 @@ import {
   progressPeriods,
 } from '../../src/modules/vrms/time-log/time-rules';
 import { between, chance, DAY, HOUR, uuid } from './random';
-import { CHIEF } from './shared-ids';
+import { CHIEF, seedActor } from './shared-ids';
 import { DEMO_MECHANICS } from './showcase';
 
 // Spec 0039, AC-33: a year of logged time behind the repair story. Each worked ticket gets entries
@@ -319,7 +320,42 @@ export async function seedTimeLog(
       ...auditData(SYSTEM_ACTOR, timeAutoStoppedEvent(s.name, s.at), s.at),
     })),
   });
-  for (const s of plan.autoStopped) {
+  // The chief's trail behind every corrected and removed entry
+  const names = new Map(
+    tickets.flatMap((t) =>
+      t.assignments.map((a) => [a.mechanicId, a.mechanic.name] as const),
+    ),
+  );
+  const chief = seedActor(CHIEF.email);
+  const fixes = plan.entries.flatMap((e) => {
+    const at = (e.removedAt ?? e.correctedAt) as Date | null | undefined;
+    if (!at) return [];
+    const event = timeEvent(
+      e.removedAt ? 'TIME_REMOVED' : 'TIME_CORRECTED',
+      names.get(e.mechanicId) ?? 'Mechanic',
+      { startedAt: e.startedAt, endedAt: e.endedAt },
+      e.removedAt ? null : { startedAt: e.startedAt, endedAt: e.endedAt },
+      e.removedAt
+        ? 'Clocked twice by mistake.'
+        : 'Forgot to pause for the break; set to when the work stopped.',
+    );
+    return [
+      {
+        repairTicketId: e.repairTicketId,
+        ...chief,
+        action: event.action,
+        changes: event.changes,
+        note: event.note,
+        createdAt: at,
+      },
+    ];
+  });
+  await prisma.auditLog.createMany({ data: fixes });
+  const touched = [
+    ...fixes.map((f) => ({ ticketId: f.repairTicketId, at: f.createdAt })),
+    ...plan.autoStopped,
+  ];
+  for (const s of touched) {
     await prisma.repairTicket.updateMany({
       where: { id: s.ticketId, lastActivityAt: { lt: s.at } },
       data: { lastActivityAt: s.at },

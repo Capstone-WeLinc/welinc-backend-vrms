@@ -114,13 +114,13 @@ export function fakeTimeEntries(
       const row = blank(args.data);
       rows.push(row);
       check();
-      return Promise.resolve({ ...row });
+      return Promise.resolve(view(row));
     }),
     update: jest.fn((args: { where: Where; data: Partial<Row> }) => {
       const row = find(args.where)[0];
       Object.assign(row, args.data);
       check();
-      return Promise.resolve({ ...row });
+      return Promise.resolve(view(row));
     }),
     updateMany: jest.fn((args: { where: Where; data: Partial<Row> }) => {
       const hit = find(args.where);

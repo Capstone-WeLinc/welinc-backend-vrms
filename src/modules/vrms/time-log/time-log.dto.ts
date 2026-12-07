@@ -3,7 +3,9 @@ import {
   IsIn,
   IsISO8601,
   IsOptional,
+  IsString,
   IsUUID,
+  MaxLength,
 } from 'class-validator';
 
 const SOURCES = ['PHONE', 'WEB'] as const;
@@ -43,4 +45,32 @@ export class PauseTimeDto {
 
   @IsIn(SOURCES)
   source: ClientSource;
+}
+
+/** Spec 0039, AC-27: every fix says why (5 to 500 characters, checked after trimming) */
+export class EntryReasonDto {
+  @IsString()
+  @MaxLength(500)
+  reason: string;
+}
+
+export class AddEntryDto extends EntryReasonDto {
+  @IsUUID()
+  mechanicId: string;
+
+  @IsISO8601()
+  startedAt: string;
+
+  @IsISO8601()
+  endedAt: string;
+}
+
+export class CorrectEntryDto extends EntryReasonDto {
+  @IsOptional()
+  @IsISO8601()
+  startedAt?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  endedAt?: string;
 }

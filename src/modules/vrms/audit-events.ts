@@ -42,6 +42,11 @@ export const AUDIT_ACTIONS = [
   'STEP_MOVED',
   // Spec 0039, AC-17: the shift end or overtime limit ended a clock
   'TIME_AUTO_STOPPED',
+  // AC-27: a chief or admin fixed someone's time
+  'TIME_STOPPED',
+  'TIME_CORRECTED',
+  'TIME_ADDED',
+  'TIME_REMOVED',
   // Spec 0029
   'REFERRAL_OPENED_TICKET',
   'REFERRAL_ADDED',
@@ -155,6 +160,10 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   ATTACHMENT_MOVED: 'FILES',
   // Spec 0039, AC-27: time entry rows sit with the step ticks
   TIME_AUTO_STOPPED: 'CHECKLIST',
+  TIME_STOPPED: 'CHECKLIST',
+  TIME_CORRECTED: 'CHECKLIST',
+  TIME_ADDED: 'CHECKLIST',
+  TIME_REMOVED: 'CHECKLIST',
   STEP_CHECKED: 'CHECKLIST',
   STEP_UNCHECKED: 'CHECKLIST',
   STEP_ADDED: 'CHECKLIST',
@@ -1333,5 +1342,34 @@ export function timeAutoStoppedEvent(
       { field: 'endedAt', before: null, after: endedAt.toISOString() },
     ],
     note: null,
+  };
+}
+
+type TimeSpan = { startedAt: Date; endedAt: Date | null };
+
+/**
+ * Spec 0039, AC-27: whose time was fixed, the span before and after, and why. `before` null is an
+ * added entry, `after` null a removed one.
+ */
+export function timeEvent(
+  action: 'TIME_STOPPED' | 'TIME_CORRECTED' | 'TIME_ADDED' | 'TIME_REMOVED',
+  mechanicName: string,
+  before: TimeSpan | null,
+  after: TimeSpan | null,
+  reason: string,
+): AuditEventData {
+  const span = (field: 'startedAt' | 'endedAt'): AuditChange => ({
+    field,
+    before: before?.[field]?.toISOString() ?? null,
+    after: after?.[field]?.toISOString() ?? null,
+  });
+  return {
+    action,
+    changes: [
+      { field: 'mechanic', before: null, after: mechanicName },
+      span('startedAt'),
+      span('endedAt'),
+    ],
+    note: reason.trim(),
   };
 }
