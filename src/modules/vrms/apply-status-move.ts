@@ -31,6 +31,7 @@ import {
   type MoveClock,
   type MoveClockResult,
 } from './time-log/move-clocks';
+import { writeLoggedHours } from './time-log/split-hours';
 import {
   queueVmmsRepairEvent,
   type VmmsRepairEventType,
@@ -282,6 +283,10 @@ export async function applyStatusMove(
     await tx.repairIssue.update({ where: { id: issue.id }, data: issue.data });
   }
   await resetOnResend(tx, resent);
+  // Spec 0039, AC-24: each issue's share of the logged time, the clocks just ended included
+  if (move.to === RepairStatus.FOR_VERIFICATION) {
+    await writeLoggedHours(tx, ticket.id, now);
+  }
   // Spec 0042, AC-21, AC-23 and AC-24: the note tidy follows the note
   if (move.to === RepairStatus.FOR_VERIFICATION) {
     await markTidyOnSend(tx, ticket.id, options.tidy ?? false);

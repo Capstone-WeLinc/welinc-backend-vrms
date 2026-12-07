@@ -173,6 +173,7 @@ export class KnowledgeEntriesService {
       this.prisma,
       entries.map((e) => e.id),
       this.minSamples(),
+      this.settings.get('timelog.entered_gap_flag_percent'),
     );
     return entries
       .map((e) => ({ entry: e, stats: stats.get(e.id)! }))
@@ -253,7 +254,12 @@ export class KnowledgeEntriesService {
     };
 
     const [stats, repeatVehicles, recentTickets, signals] = await Promise.all([
-      loadStats(this.prisma, [id], this.minSamples()),
+      loadStats(
+        this.prisma,
+        [id],
+        this.minSamples(),
+        this.settings.get('timelog.entered_gap_flag_percent'),
+      ),
       loadRepeatVehicles(this.prisma, id, {
         threshold: this.settings.get('knowledge.repeat_threshold'),
         windowDays: this.settings.get('knowledge.repeat_window_days'),

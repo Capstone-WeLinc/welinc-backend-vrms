@@ -47,6 +47,8 @@ export function presentEntry(e: EntryRow, now: Date) {
 
 export type TimeLogInput = {
   entries: EntryRow[];
+  /** AC-21: what the send form's hours start from. */
+  suggestedHours: { issueId: string; hours: number }[];
   /** The people on the ticket now, listed even with no time. */
   assigned: { mechanicId: string; name: string; authUserId: string }[];
   userId: string | null;
@@ -118,6 +120,7 @@ export function buildTimeLog(input: TimeLogInput) {
     totals: { allSeconds, perPerson: [...people.values()] },
     mineSeconds,
     myRunningEntryId: myRunningEntryId as string | null,
+    suggestedHours: input.suggestedHours,
     can: { clock: input.canClock, manage: input.canManage },
     rules: input.rules,
   };

@@ -299,6 +299,7 @@ export async function loadDueInputs(
     tx,
     entryIds,
     settings.get('knowledge.min_samples'),
+    settings.get('timelog.entered_gap_flag_percent'),
   );
   return { ticket, issues, config, stats };
 }

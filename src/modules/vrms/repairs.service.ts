@@ -157,6 +157,7 @@ import {
 } from './ticket-knowledge';
 import { computeVerifyChecks } from './verify-checks';
 import { buildTimeLog, entryInclude } from './time-log/time-log-view';
+import { suggestedHours } from './time-log/split-hours';
 import { loadKnowledgeHints } from '../knowledge/knowledge-hints';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -2244,6 +2245,7 @@ export class RepairsService {
         this.prisma,
         entryIds,
         this.settings.get('knowledge.min_samples'),
+        this.settings.get('timelog.entered_gap_flag_percent'),
       ),
       this.lastRejection(ticket),
       livePhotoCounts(this.prisma, ticket.id),
@@ -2356,6 +2358,11 @@ export class RepairsService {
       outsourceJobCount: outsourceJobs.length,
       // Spec 0039, AC-31: the Time block; can.clock is the start check of AC-4
       timeLog: buildTimeLog({
+        suggestedHours: suggestedHours(
+          timeEntries,
+          issues.map((i) => ({ id: i.id, steps: i.steps ?? [] })),
+          new Date(),
+        ),
         entries: timeEntries,
         assigned: ticket.assignments.map((a) => ({
           mechanicId: a.mechanicId,
@@ -2375,7 +2382,11 @@ export class RepairsService {
         now: new Date(),
       }),
       // Spec 0039, AC-25: the Things to look at list, the same for the web and the phone
-      verifyChecks: computeVerifyChecks(issues, photoCounts.after),
+      verifyChecks: computeVerifyChecks(issues, photoCounts.after, {
+        usualHours: hours,
+        usualPercent: this.settings.get('timelog.usual_time_flag_percent'),
+        gapPercent: this.settings.get('timelog.entered_gap_flag_percent'),
+      }),
     };
   }
 
