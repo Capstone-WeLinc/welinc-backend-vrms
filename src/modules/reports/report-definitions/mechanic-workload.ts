@@ -14,6 +14,9 @@ const LABOUR: { requires: PermissionKey[] } = {
   requires: ['reports.labour.view'],
 };
 
+/** Fewer rated tickets than this show no efficiency: one quick job would read as 195%. */
+const MIN_RATED_TICKETS = 3;
+
 /** Each rostered mechanic's tickets under the scope and filters, one row per assignment. */
 function assignments(ctx: ReportContext): Prisma.Sql {
   // The mechanic filter picks rows (below), not which tickets count
@@ -92,10 +95,10 @@ function source(ctx: ReportContext): Prisma.Sql {
       ROUND(x."_onTime"::numeric * 100 / NULLIF(x."_onTime" + x."_late", 0), 1)::float8 AS "onTimePercent",
       ROUND((COALESCE(w.seconds, 0) / 3600)::numeric, 2)::float8 AS "loggedHours",
       COALESCE(w.tickets, 0)::int AS "ticketsWorked",
-      ROUND((w.usual_hours * 100 / NULLIF(w.hours, 0))::numeric, 1)::float8 AS "efficiency",
-      CASE WHEN w.rated IS NULL THEN 'Not enough past jobs'
-        WHEN w.rated = 1 THEN 'Based on 1 ticket'
-        ELSE 'Based on ' || w.rated || ' tickets' END AS "efficiencyBasis"
+      CASE WHEN w.rated >= ${MIN_RATED_TICKETS}
+        THEN ROUND((w.usual_hours * 100 / NULLIF(w.hours, 0))::numeric, 1)::float8 END AS "efficiency",
+      CASE WHEN w.rated >= ${MIN_RATED_TICKETS} THEN 'Based on ' || w.rated || ' tickets'
+        ELSE 'Not enough past jobs' END AS "efficiencyBasis"
     FROM (
       SELECT m.id::text AS "_id", m.name AS "mechanic", g.name AS "homeGarage",
         COUNT(a.id) FILTER (WHERE a.repair_status = ANY(${OPEN_STATUSES}::"RepairStatus"[]))::int AS "openNow",
