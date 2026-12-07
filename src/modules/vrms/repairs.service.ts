@@ -154,6 +154,7 @@ import {
   resolutionData,
   STALE_TICKET,
 } from './ticket-knowledge';
+import { computeVerifyChecks } from './verify-checks';
 import { loadKnowledgeHints } from '../knowledge/knowledge-hints';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -2315,6 +2316,8 @@ export class RepairsService {
           )
         : null,
       outsourceJobCount: outsourceJobs.length,
+      // Spec 0039, AC-25: the Things to look at list, the same for the web and the phone
+      verifyChecks: computeVerifyChecks(issues, photoCounts.after),
     };
   }
 
