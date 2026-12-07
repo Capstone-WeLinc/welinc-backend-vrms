@@ -99,8 +99,8 @@ export const repairCosts: ReportDefinition = {
     change: { column: 'change', cast: 'float8' },
   },
   summary: [
-    { id: 'tickets', label: 'Tickets closed', type: 'int' },
     { id: 'totalSpend', label: 'Total spend', type: 'peso', ...MONEY },
+    { id: 'tickets', label: 'Tickets closed', type: 'int' },
     { id: 'average', label: 'Average per ticket', type: 'peso', ...MONEY },
     {
       id: 'shopShare',

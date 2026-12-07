@@ -48,11 +48,14 @@ export class ReportsService {
           .filter((c) => c.sortable)
           .map((c) => c.id),
         defaultSort: d.defaultSort,
-        summary: allowedSummary(d, ability).map(({ id, label, type }) => ({
-          id,
-          label,
-          type,
-        })),
+        summary: allowedSummary(d, ability).map(
+          ({ id, label, type, drill }) => ({
+            id,
+            label,
+            type,
+            ...(drill && { drill }),
+          }),
+        ),
         frequencies: d.frequencies,
       }),
     );
@@ -124,6 +127,7 @@ export class ReportsService {
         id: s.id,
         label: s.label,
         type: s.type,
+        ...(s.drill && { drill: s.drill }),
         value: summary[s.id] ?? null,
       })),
       totalsRow:

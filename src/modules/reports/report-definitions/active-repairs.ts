@@ -79,7 +79,12 @@ export const activeRepairs: ReportDefinition = {
   },
   summary: [
     { id: 'inShop', label: 'Trucks in the shop', type: 'int' },
-    { id: 'overdue', label: 'Overdue', type: 'int' },
+    {
+      id: 'overdue',
+      label: 'Overdue',
+      type: 'int',
+      drill: { filter: 'dueResult', value: 'OVERDUE' },
+    },
     { id: 'dueSoon', label: 'Due soon', type: 'int' },
     { id: 'outsourced', label: 'Outsourced now', type: 'int' },
   ],

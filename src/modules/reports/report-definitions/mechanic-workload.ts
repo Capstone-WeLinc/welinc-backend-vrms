@@ -88,9 +88,9 @@ export const mechanicWorkload: ReportDefinition = {
     onTimePercent: { column: 'onTimePercent', cast: 'float8' },
   },
   summary: [
-    { id: 'mechanics', label: 'Mechanics', type: 'int' },
-    { id: 'openNow', label: 'Open now', type: 'int' },
     { id: 'closed', label: 'Closed in the period', type: 'int' },
+    { id: 'openNow', label: 'Open now', type: 'int' },
+    { id: 'mechanics', label: 'Mechanics', type: 'int' },
     { id: 'onTimePercent', label: 'On time', type: 'percent' },
   ],
   frequencies: ['WEEKLY', 'MONTHLY'],

@@ -86,8 +86,14 @@ export const completedRepairs: ReportDefinition = {
     totalCost: { column: 'totalCost', cast: 'float8' },
   },
   summary: [
+    { id: 'onTimePercent', label: 'Closed on time', type: 'percent' },
     { id: 'closed', label: 'Repairs closed', type: 'int' },
-    { id: 'onTimePercent', label: 'On time', type: 'percent' },
+    {
+      id: 'late',
+      label: 'Late',
+      type: 'int',
+      drill: { filter: 'dueResult', value: 'LATE' },
+    },
     { id: 'avgTurnaround', label: 'Average turnaround days', type: 'decimal' },
     { id: 'totalCost', label: 'Total cost', type: 'peso', ...MONEY },
   ],
@@ -106,6 +112,7 @@ export const completedRepairs: ReportDefinition = {
       FROM (${source(ctx)}) r`;
     return {
       closed: row.closed,
+      late: row.late,
       onTimePercent: onTimePercent(row.onTime ?? 0, row.late ?? 0),
       avgTurnaround: row.avgTurnaround,
       totalCost: row.totalCost,

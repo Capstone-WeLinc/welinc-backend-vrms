@@ -51,6 +51,8 @@ export type SummaryDef = {
   label: string;
   type: ColumnType;
   requires?: PermissionKey[];
+  /** A caption link sets this filter (spec 0041, Headline per report) */
+  drill?: { filter: string; value: string };
 };
 
 export type Frequency = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';

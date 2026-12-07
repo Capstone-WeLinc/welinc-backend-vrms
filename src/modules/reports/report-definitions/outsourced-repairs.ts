@@ -93,8 +93,13 @@ export const outsourcedRepairs: ReportDefinition = {
   },
   summary: [
     { id: 'jobs', label: 'Job orders', type: 'int' },
+    {
+      id: 'late',
+      label: 'Late returns',
+      type: 'int',
+      drill: { filter: 'dueResult', value: 'LATE' },
+    },
     { id: 'avgDays', label: 'Average days at the shop', type: 'decimal' },
-    { id: 'late', label: 'Late returns', type: 'int' },
     {
       id: 'finalTotal',
       label: 'Final cost total',
