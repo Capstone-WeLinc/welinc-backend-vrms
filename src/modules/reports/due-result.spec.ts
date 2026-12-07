@@ -1,4 +1,10 @@
-import { dueResult, onTimePercent, type DueInput } from './due-result';
+import {
+  dueResult,
+  onTimePercent,
+  tileRatio,
+  withRatio,
+  type DueInput,
+} from './due-result';
 
 const H = 3_600_000;
 const now = new Date('2026-12-05T06:00:00Z');
@@ -92,5 +98,23 @@ describe('onTimePercent', () => {
   });
   it('is blank when nothing was judged', () => {
     expect(onTimePercent(0, 0)).toBeNull();
+  });
+});
+
+describe('tileRatio', () => {
+  const tile = { ratio: { count: 'onTime', of: 'dated' } };
+
+  it('gives the two counts, and none without dated repairs or a ratio', () => {
+    expect(tileRatio(tile, { onTime: 36, dated: 40 })).toEqual({
+      count: 36,
+      of: 40,
+    });
+    expect(tileRatio(tile, { onTime: 0, dated: 0 })).toBeNull();
+    expect(tileRatio({}, { onTime: 1, dated: 1 })).toBeNull();
+  });
+
+  it('writes them after the value', () => {
+    expect(withRatio('90%', { count: 36, of: 40 })).toBe('90% (36 of 40)');
+    expect(withRatio('none', null)).toBe('none');
   });
 });

@@ -8,6 +8,7 @@ import { PrismaService } from '../../shared/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { auditData, reportSentEvent, SYSTEM_ACTOR } from '../vrms/audit-events';
 import { buildContext, canRunReport } from './report-context';
+import { tileRatio, withRatio } from './due-result';
 import { countRows } from './report-query';
 import { findReport } from './report-registry';
 import type { ReportDefinition } from './report-types';
@@ -233,6 +234,12 @@ export class ReportSubscriptionsJob {
     const tiles = ctx.summary.map((s) => ({
       label: s.label,
       value: tileValue(summary[s.id] ?? null, s.type),
+      ratio: tileRatio(s, summary),
+    }));
+    // What the message and the email list; the headline keeps the percent alone
+    const listed = tiles.map((t) => ({
+      label: t.label,
+      value: withRatio(t.value, t.ratio),
     }));
 
     const from = ctx.period && manilaDate(ctx.period.from.toISOString());
@@ -252,7 +259,7 @@ export class ReportSubscriptionsJob {
     const message = [
       rows === 0
         ? headline
-        : tiles.map((t) => `${t.label}: ${t.value}`).join(', '),
+        : listed.map((t) => `${t.label}: ${t.value}`).join(', '),
       COVERS[row.frequency] ?? `As of ${covered}`,
     ].join('. ');
 
@@ -273,7 +280,7 @@ export class ReportSubscriptionsJob {
           from,
           to: ctx.period ? manilaDate(ctx.period.to.toISOString()) : null,
           filters: await filtersInWords(this.prisma, def, ctx),
-          tiles: JSON.stringify(tiles),
+          tiles: JSON.stringify(listed),
         },
       },
     ]);

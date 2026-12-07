@@ -12,8 +12,11 @@ import {
   allowedSummary,
   buildContext,
   canRunReport,
+  scopeSql,
   type ReportQuery,
 } from './report-context';
+import { tileRatio } from './due-result';
+import { nextSlot } from './subscription-schedule';
 import { findReport, REPORT_DEFINITIONS } from './report-registry';
 import { countRows, pageRows } from './report-query';
 import type { ReportDefinition } from './report-types';
@@ -28,7 +31,8 @@ export class ReportsService {
   ) {}
 
   /** AC-31: only the reports the caller can run, with the columns they may see. */
-  catalog(ability: AppAbility) {
+  catalog(ability: AppAbility, now = new Date()) {
+    const hour = this.settings.get('reports.subscription_hour');
     return REPORT_DEFINITIONS.filter((d) => canRunReport(d, ability)).map(
       (d) => ({
         key: d.key,
@@ -57,8 +61,27 @@ export class ReportsService {
           }),
         ),
         frequencies: d.frequencies,
+        // When a schedule made now would first send, per frequency (AC-36)
+        nextRuns: Object.fromEntries(
+          d.frequencies.map((f) => [f, nextSlot(f, hour, now).toISOString()]),
+        ),
       }),
     );
+  }
+
+  /**
+   * The choices of the "Verified by" filter: whoever closed a ticket the caller may read, under
+   * the name their latest close carries.
+   */
+  async verifiers(ability: AppAbility, userId: string) {
+    const rows = await this.prisma.$queryRaw<{ id: string; name: string }[]>`
+      SELECT DISTINCT ON (t.verified_by_user_id)
+        t.verified_by_user_id::text AS "id", t.verified_by_name AS "name"
+      FROM repair_tickets t
+      WHERE t.verified_by_user_id IS NOT NULL AND t.verified_by_name IS NOT NULL
+        AND ${scopeSql(ability, userId)}
+      ORDER BY t.verified_by_user_id, t.verified_at DESC NULLS LAST`;
+    return rows.sort((a, b) => a.name.localeCompare(b.name));
   }
 
   /** 404 for an unknown key. */
@@ -117,19 +140,24 @@ export class ReportsService {
       hiddenForRole: ctx.hiddenForRole,
       ignored: ctx.ignored,
       sort: ctx.sort,
-      rows: rows.map((r) =>
-        Object.fromEntries(ids.map((id) => [id, r[id] ?? null])),
-      ),
+      rows: rows.map((r) => ({
+        ...Object.fromEntries(ids.map((id) => [id, r[id] ?? null])),
+        ...(r.ticketUuid ? { ticketUuid: r.ticketUuid } : {}),
+      })),
       total,
       page: ctx.page,
       limit: ctx.limit,
-      summary: ctx.summary.map((s) => ({
-        id: s.id,
-        label: s.label,
-        type: s.type,
-        ...(s.drill && { drill: s.drill }),
-        value: summary[s.id] ?? null,
-      })),
+      summary: ctx.summary.map((s) => {
+        const ratio = tileRatio(s, summary);
+        return {
+          id: s.id,
+          label: s.label,
+          type: s.type,
+          ...(s.drill && { drill: s.drill }),
+          ...(ratio && { ratio }),
+          value: summary[s.id] ?? null,
+        };
+      }),
       totalsRow:
         totalsRow &&
         Object.fromEntries(ids.map((id) => [id, totalsRow[id] ?? null])),

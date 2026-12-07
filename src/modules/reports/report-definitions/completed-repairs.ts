@@ -28,7 +28,7 @@ function source(ctx: ReportContext): Prisma.Sql {
       Prisma.sql`${dueResultSql(ctx)} = ANY(${ctx.filters.dueResult}::text[])`,
     );
   }
-  return Prisma.sql`SELECT t.id::text AS "_id", t.repair_number AS "ticketId",
+  return Prisma.sql`SELECT t.id::text AS "_id", t.id::text AS "_ticket", t.repair_number AS "ticketId",
       v.plate_number AS "plate", g.name AS "garage", ${ISSUE_TYPES} AS "issues",
       ${MECHANICS} AS "mechanics", t.created_at AS "opened", t.closed_at AS "closed",
       ${daysBetween(Prisma.sql`t.created_at`, Prisma.sql`t.closed_at`)} AS "turnaroundDays",
@@ -86,7 +86,12 @@ export const completedRepairs: ReportDefinition = {
     totalCost: { column: 'totalCost', cast: 'float8' },
   },
   summary: [
-    { id: 'onTimePercent', label: 'Closed on time', type: 'percent' },
+    {
+      id: 'onTimePercent',
+      label: 'Closed on time',
+      type: 'percent',
+      ratio: { count: 'onTime', of: 'dated' },
+    },
     { id: 'closed', label: 'Repairs closed', type: 'int' },
     {
       id: 'late',
@@ -113,6 +118,9 @@ export const completedRepairs: ReportDefinition = {
     return {
       closed: row.closed,
       late: row.late,
+      onTime: row.onTime,
+      // Repairs with no due date are neither on time nor late
+      dated: (row.onTime ?? 0) + (row.late ?? 0),
       onTimePercent: onTimePercent(row.onTime ?? 0, row.late ?? 0),
       avgTurnaround: row.avgTurnaround,
       totalCost: row.totalCost,

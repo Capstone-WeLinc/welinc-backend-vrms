@@ -35,7 +35,7 @@ function source(ctx: ReportContext): Prisma.Sql {
     parts.push(Prisma.sql`${RESULT} = ANY(${dueResult}::text[])`);
   }
   const end = Prisma.sql`COALESCE(j.returned_at, j.ended_at, ${ctx.now}::timestamptz)`;
-  return Prisma.sql`SELECT j.id::text AS "_id",
+  return Prisma.sql`SELECT j.id::text AS "_id", t.id::text AS "_ticket",
       t.repair_number || '-S' || j.sequence AS "jobOrder", t.repair_number AS "ticketId",
       v.plate_number AS "plate", j.shop_name AS "shop", j.reason_name AS "reason",
       j.sent_at AS "sent", j.expected_at AS "expected", j.returned_at AS "returned",

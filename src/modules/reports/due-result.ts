@@ -52,3 +52,23 @@ export function onTimePercent(onTime: number, late: number): number | null {
   if (total === 0) return null;
   return Math.round((onTime / total) * 1000) / 10;
 }
+
+/** The counts behind a percent tile; none when there is no percent to explain. */
+export function tileRatio(
+  tile: { ratio?: { count: string; of: string } },
+  summary: Record<string, number | null>,
+): { count: number; of: number } | null {
+  if (!tile.ratio) return null;
+  const of = summary[tile.ratio.of] ?? 0;
+  return of > 0 ? { count: summary[tile.ratio.count] ?? 0, of } : null;
+}
+
+/** The same counts after a written value, so files and messages match the caption. */
+export function withRatio(
+  value: string,
+  ratio: { count: number; of: number } | null,
+): string {
+  if (!ratio) return value;
+  const n = (x: number) => x.toLocaleString('en-US');
+  return `${value} (${n(ratio.count)} of ${n(ratio.of)})`;
+}
