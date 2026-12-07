@@ -532,7 +532,8 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     pushDefault: false,
     target: 'REPORT',
     text: (d) => ({
-      title: `${s(d, 'reportName')}: ${s(d, 'headline')}`,
+      // Spec 0041: "<Report>: <headline> (<period>)", the subscription email's subject line
+      title: `${s(d, 'reportName')}: ${s(d, 'headline')}${s(d, 'periodLabel') ? ` (${s(d, 'periodLabel')})` : ''}`,
       message: s(d, 'summary'),
     }),
   },

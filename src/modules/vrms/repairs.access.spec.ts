@@ -7,6 +7,7 @@ import {
 } from '../../auth/permissions/permissions.fake';
 import { buildAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
+import { loadTicketKnowledge } from '../knowledge/knowledge-ticket-view';
 import { RepairsService } from './repairs.service';
 import { FakeSettings } from '../../settings/settings.fake';
 import { FakeEmbeddings } from '../ai/embedding.fake';
@@ -23,6 +24,15 @@ jest.mock('../integrations/bms/expedite-answers', () => ({
   ...jest.requireActual<object>('../integrations/bms/expedite-answers'),
   declineWaitingExpedites: jest.fn(() => Promise.resolve(0)),
 }));
+jest.mock('../knowledge/knowledge-ticket-view', () => {
+  const actual = jest.requireActual<
+    typeof import('../knowledge/knowledge-ticket-view')
+  >('../knowledge/knowledge-ticket-view');
+  return {
+    ...actual,
+    loadTicketKnowledge: jest.fn(actual.loadTicketKnowledge),
+  };
+});
 jest.mock('./expedite-views', () => ({
   ...jest.requireActual<object>('./expedite-views'),
   waitingExpedites: jest.fn(() => Promise.resolve([])),
@@ -300,6 +310,55 @@ describe('ticket can flags (AC-12a)', () => {
       defaultAbility(mechanic),
     );
     expect(data[0].can.work).toBe(true);
+  });
+});
+
+describe('money without ticket.costs.view (spec 0039, AC-31)', () => {
+  const retirement = {
+    status: 'PENDING',
+    reason: 'Frame cracked',
+    estimatedRepairCost: 420000,
+    decisionReason: null,
+    decidedAt: null,
+  };
+  const withRetirement = (owner: string) => {
+    const made = setup(owner);
+    const row = {
+      ...ticketOf(owner, RepairStatus.ASSIGNED),
+      retirementRequest: retirement,
+    };
+    made.prisma.repairTicket.findUnique.mockResolvedValue(row);
+    return made;
+  };
+
+  it('nulls the retirement estimate for a mechanic and keeps it for a chief', async () => {
+    const asMechanic = await withRetirement('mechanic').service.findOne(
+      TICKET,
+      defaultAbility(mechanic),
+    );
+    const asChief = await withRetirement('mechanic').service.findOne(
+      TICKET,
+      defaultAbility(chief),
+    );
+    expect(asMechanic.retirement?.estimatedRepairCost).toBeNull();
+    expect(asMechanic.retirement?.reason).toBe('Frame cracked');
+    expect(asChief.retirement?.estimatedRepairCost).toBe(420000);
+  });
+
+  it('asks for known fix part prices only with ticket.costs.view', async () => {
+    const load = jest.mocked(loadTicketKnowledge);
+    const keys = defaultKeys(['ADMIN']);
+    await setup('mechanic').service.findOne(
+      TICKET,
+      buildAbility(admin.sub, keys),
+    );
+    expect(load.mock.calls.at(-1)?.[1].costs).toBe(true);
+    keys.delete('ticket.costs.view');
+    await setup('mechanic').service.findOne(
+      TICKET,
+      buildAbility(admin.sub, keys),
+    );
+    expect(load.mock.calls.at(-1)?.[1].costs).toBe(false);
   });
 });
 

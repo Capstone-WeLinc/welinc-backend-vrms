@@ -64,6 +64,59 @@ export function coveredPeriod(
   }
 }
 
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/**
+ * Spec 0041, subscription email subject: the period in words, Manila time. A day reads
+ * "Fri 5 Dec", a week "29 Nov to 5 Dec", a month "Nov 2026", a year "2026". A snapshot report has
+ * no period, so it reads as the day it was sent.
+ */
+export function periodLabel(
+  frequency: Frequency,
+  period: { from: Date; to: Date } | null,
+  now: Date,
+): string {
+  const day = (d: Date) => {
+    const [y, m, dd] = manilaParts(d);
+    return {
+      y,
+      m,
+      dd,
+      wd: WEEKDAYS[new Date(Date.UTC(y, m, dd)).getUTCDay()],
+    };
+  };
+  if (!period) {
+    const d = day(now);
+    return `${d.wd} ${d.dd} ${MONTHS[d.m]}`;
+  }
+  const from = day(period.from);
+  const last = day(new Date(period.to.getTime() - 24 * 60 * 60 * 1000));
+  switch (frequency) {
+    case 'DAILY':
+      return `${from.wd} ${from.dd} ${MONTHS[from.m]}`;
+    case 'WEEKLY':
+      return `${from.dd} ${MONTHS[from.m]} to ${last.dd} ${MONTHS[last.m]}`;
+    case 'MONTHLY':
+      return `${MONTHS[from.m]} ${from.y}`;
+    case 'YEARLY':
+      return `${from.y}`;
+  }
+}
+
 export const COVERS: Record<Frequency, string | null> = {
   DAILY: null,
   WEEKLY: 'Covers the previous week',

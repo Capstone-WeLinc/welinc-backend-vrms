@@ -105,3 +105,55 @@ describe('the eight definitions (spec 0041)', () => {
     expect(costs.ignored.filters).toEqual(['dateBy']);
   });
 });
+
+describe('summary tiles (spec 0041, Headline per report)', () => {
+  const tiles = (key: string) =>
+    buildContext(findReport(key)!, {}, everything, ME, now, 24).summary;
+  const ids = (key: string) => tiles(key).map((t) => t.id);
+
+  it('orders each report so the first tile is the headline', () => {
+    const first = Object.fromEntries(
+      REPORT_DEFINITIONS.map((d) => [d.key, ids(d.key)[0]]),
+    );
+    expect(first).toEqual({
+      'active-repairs': 'inShop',
+      'overdue-tickets': 'overdue',
+      'repair-tickets': 'tickets',
+      'completed-repairs': 'onTimePercent',
+      'repairs-per-vehicle': 'trucks',
+      'repair-costs': 'totalSpend',
+      'mechanic-workload': 'closed',
+      'outsourced-repairs': 'jobs',
+    });
+  });
+
+  it('gives Completed repairs a late tile after closed', () => {
+    expect(ids('completed-repairs')).toEqual([
+      'onTimePercent',
+      'closed',
+      'late',
+      'avgTurnaround',
+      'totalCost',
+    ]);
+    expect(tiles('completed-repairs')[0].label).toBe('Closed on time');
+  });
+
+  it('sets the drills named in the table', () => {
+    const drills = Object.fromEntries(
+      REPORT_DEFINITIONS.flatMap((d) =>
+        tiles(d.key)
+          .filter((t) => t.drill)
+          .map((t) => [`${d.key}/${t.id}`, t.drill]),
+      ),
+    );
+    expect(drills).toEqual({
+      'active-repairs/overdue': { filter: 'dueResult', value: 'OVERDUE' },
+      'overdue-tickets/criticalOrHigh': {
+        filter: 'priority',
+        value: 'CRITICAL,HIGH',
+      },
+      'completed-repairs/late': { filter: 'dueResult', value: 'LATE' },
+      'outsourced-repairs/late': { filter: 'dueResult', value: 'LATE' },
+    });
+  });
+});

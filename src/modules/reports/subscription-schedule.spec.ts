@@ -1,4 +1,4 @@
-import { coveredPeriod, nextSlot } from './subscription-schedule';
+import { coveredPeriod, nextSlot, periodLabel } from './subscription-schedule';
 
 // covers: spec 0041 AC-36 and AC-39. Times are UTC; 07:00 Manila is 23:00 the day before.
 
@@ -43,5 +43,45 @@ describe('subscription schedule', () => {
     expect(
       span(coveredPeriod('MONTHLY', 7, d('2026-11-30T22:00:00Z'))),
     ).toEqual(['2026-09-30T16:00:00.000Z', '2026-10-31T16:00:00.000Z']);
+  });
+});
+
+describe('periodLabel (spec 0041, email subject)', () => {
+  it('reads the covered period in words, Manila time', () => {
+    const now = d('2026-12-05T00:00:00Z');
+    expect(
+      periodLabel(
+        'MONTHLY',
+        coveredPeriod('MONTHLY', 7, d('2026-12-01T01:00:00Z')),
+        now,
+      ),
+    ).toBe('Nov 2026');
+    expect(
+      periodLabel(
+        'WEEKLY',
+        coveredPeriod('WEEKLY', 7, d('2026-12-05T01:00:00Z')),
+        now,
+      ),
+    ).toBe('23 Nov to 29 Nov');
+    expect(
+      periodLabel(
+        'DAILY',
+        coveredPeriod('DAILY', 7, d('2026-12-05T01:00:00Z')),
+        now,
+      ),
+    ).toBe('Sat 5 Dec');
+    expect(
+      periodLabel(
+        'YEARLY',
+        coveredPeriod('YEARLY', 7, d('2027-01-01T01:00:00Z')),
+        now,
+      ),
+    ).toBe('2026');
+  });
+
+  it('uses the send day for a snapshot report', () => {
+    expect(periodLabel('DAILY', null, d('2026-12-04T23:30:00Z'))).toBe(
+      'Sat 5 Dec',
+    );
   });
 });

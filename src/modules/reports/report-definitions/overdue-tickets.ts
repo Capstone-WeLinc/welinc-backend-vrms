@@ -69,9 +69,14 @@ export const overdueTickets: ReportDefinition = {
   },
   summary: [
     { id: 'overdue', label: 'Overdue tickets', type: 'int' },
-    { id: 'avgDaysOverdue', label: 'Average days overdue', type: 'decimal' },
     { id: 'oldestDays', label: 'Oldest (days)', type: 'decimal' },
-    { id: 'criticalOrHigh', label: 'Critical or High', type: 'int' },
+    {
+      id: 'criticalOrHigh',
+      label: 'Critical or High',
+      type: 'int',
+      drill: { filter: 'priority', value: 'CRITICAL,HIGH' },
+    },
+    { id: 'avgDaysOverdue', label: 'Average days overdue', type: 'decimal' },
   ],
   frequencies: ['DAILY'],
   extraKeys: [],

@@ -14,7 +14,12 @@ import type { ReportDefinition } from './report-types';
 import { filtersInWords } from './report-words';
 import type { SavedFilters } from './saved-reports.service';
 import { pausedNotice } from './subscription-notices';
-import { COVERS, coveredPeriod, nextSlot } from './subscription-schedule';
+import {
+  COVERS,
+  coveredPeriod,
+  nextSlot,
+  periodLabel,
+} from './subscription-schedule';
 import { withoutPeriod } from './subscriptions.service';
 import { manilaDate } from './writers/format';
 
@@ -263,6 +268,7 @@ export class ReportSubscriptionsJob {
           headline,
           summary: message,
           covered,
+          periodLabel: periodLabel(row.frequency, ctx.period, now),
           // The period for the link; a snapshot report has none
           from,
           to: ctx.period ? manilaDate(ctx.period.to.toISOString()) : null,

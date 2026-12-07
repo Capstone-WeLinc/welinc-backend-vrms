@@ -154,6 +154,7 @@ import {
   resolutionData,
   STALE_TICKET,
 } from './ticket-knowledge';
+import { computeVerifyChecks } from './verify-checks';
 import { loadKnowledgeHints } from '../knowledge/knowledge-hints';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -2271,7 +2272,8 @@ export class RepairsService {
           p.knowledgeEntryPartId ? [p.knowledgeEntryPartId] : [],
         ),
       ),
-      costs: seesPartCosts(ability),
+      // Spec 0039, AC-31: part prices are money, so they also need ticket.costs.view
+      costs: seesPartCosts(ability) && canViewCosts(ability),
       minUses: this.settings.get('knowledge.rate_min_uses'),
       minSamples: this.settings.get('knowledge.min_samples'),
     });
@@ -2315,6 +2317,8 @@ export class RepairsService {
           )
         : null,
       outsourceJobCount: outsourceJobs.length,
+      // Spec 0039, AC-25: the Things to look at list, the same for the web and the phone
+      verifyChecks: computeVerifyChecks(issues, photoCounts.after),
     };
   }
 
@@ -2425,7 +2429,9 @@ export class RepairsService {
       retirement: ticket.retirementRequest
         ? {
             ...ticket.retirementRequest,
+            // Money: null without ticket.costs.view (spec 0039, AC-31)
             estimatedRepairCost:
+              !costs.has('totalCost') ||
               ticket.retirementRequest.estimatedRepairCost === null
                 ? null
                 : Number(ticket.retirementRequest.estimatedRepairCost),
