@@ -64,7 +64,12 @@ export async function loadRowFacts(
   });
   const ids = entries.map((e) => e.id);
   const [stats, uses, review, fleet] = await Promise.all([
-    loadStats(prisma, ids, settings.get('knowledge.min_samples')),
+    loadStats(
+      prisma,
+      ids,
+      settings.get('knowledge.min_samples'),
+      settings.get('timelog.entered_gap_flag_percent'),
+    ),
     // AC-20: the headline and Most used both read the last 12 months
     loadUses(prisma, ids, daysAgo(365)),
     editor

@@ -27,6 +27,12 @@ import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
 import { isTransferable } from './transfers/transfer-rules';
 import type { TicketMove } from './ticket-transitions';
 import {
+  moveClocks,
+  type MoveClock,
+  type MoveClockResult,
+} from './time-log/move-clocks';
+import { writeLoggedHours } from './time-log/split-hours';
+import {
   queueVmmsRepairEvent,
   type VmmsRepairEventType,
 } from '../integrations/vmms-repair-events';
@@ -105,6 +111,11 @@ export type MoveOptions = {
    * means off: a changed note still clears its old tidy and check, but no tidy is queued.
    */
   tidy?: boolean;
+  /**
+   * Spec 0039, AC-6 and AC-7: the caller's own clock, passed only by the status endpoint. Left
+   * out, a move still ends running clocks but starts none.
+   */
+  clock?: MoveClock;
 };
 
 /** Spec 0033, AC-3: the open statuses whose issues lose their resolvedAt on the way in. */
@@ -131,7 +142,7 @@ export async function applyStatusMove(
   note: string | null | undefined,
   now: Date,
   options: MoveOptions = {},
-): Promise<void> {
+): Promise<MoveClockResult> {
   // Never write a move the table does not hold from this status
   if (!move.from.includes(ticket.repairStatus)) {
     throw new Error(
@@ -255,6 +266,16 @@ export async function applyStatusMove(
     );
   }
 
+  // Spec 0039, AC-6 and AC-7: the clocks follow the move, under the row lock just taken
+  const clocks = await moveClocks(
+    tx,
+    ticket,
+    move,
+    isSystemActor(actor) ? null : actor.sub,
+    now,
+    options.clock,
+  );
+
   // 2. Issue writes: the caller's, then the backward rule (AC-9)
   // Child 0002: Send for verification again clears Not fixed marks, and Good ones whose work changed
   const resent = move.id === 'M4' ? await markedWork(tx, ticket.id) : [];
@@ -262,6 +283,10 @@ export async function applyStatusMove(
     await tx.repairIssue.update({ where: { id: issue.id }, data: issue.data });
   }
   await resetOnResend(tx, resent);
+  // Spec 0039, AC-24: each issue's share of the logged time, the clocks just ended included
+  if (move.to === RepairStatus.FOR_VERIFICATION) {
+    await writeLoggedHours(tx, ticket.id, now);
+  }
   // Spec 0042, AC-21, AC-23 and AC-24: the note tidy follows the note
   if (move.to === RepairStatus.FOR_VERIFICATION) {
     await markTidyOnSend(tx, ticket.id, options.tidy ?? false);
@@ -296,15 +321,17 @@ export async function applyStatusMove(
   }
 
   // 3. The audit row
+  const event =
+    options.audit ??
+    (override
+      ? statusOverrideEvent(ticket.repairStatus, move.to, override.reason)
+      : statusEvent(ticket.repairStatus, move.to, note));
   await tx.auditLog.create({
     data: {
       repairTicketId: ticket.id,
       ...auditData(
         actor,
-        options.audit ??
-          (override
-            ? statusOverrideEvent(ticket.repairStatus, move.to, override.reason)
-            : statusEvent(ticket.repairStatus, move.to, note)),
+        withEffectiveAt(event, clocks.effectiveAt),
         options.auditAt ?? now,
       ),
     },
@@ -368,6 +395,20 @@ export async function applyStatusMove(
     ? overrideNotifications(ticket.repairStatus, move.to, ticket.id, override)
     : [moveNotification(move, ticket.id, note)].filter((e) => e !== null);
   for (const event of events) queueNotification(tx, event);
+  return clocks;
+}
+
+/** Spec 0039, AC-6 and AC-7: the tap time a move counts from, on its status change. */
+function withEffectiveAt(event: AuditEventData, at: Date | null) {
+  if (!at) return event;
+  return {
+    ...event,
+    changes: event.changes.map((change) =>
+      change.field === 'repairStatus'
+        ? { ...change, effectiveAt: at.toISOString() }
+        : change,
+    ),
+  };
 }
 
 /**

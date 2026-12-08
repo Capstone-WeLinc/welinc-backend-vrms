@@ -60,6 +60,22 @@ describe('the eight definitions (spec 0041)', () => {
     ).toBe(false);
   });
 
+  // covers: spec 0039 AC-32
+  it('shows the labour columns only with reports.labour.view', () => {
+    const labour = [
+      'loggedHours',
+      'ticketsWorked',
+      'efficiency',
+      'efficiencyBasis',
+    ];
+    expect(columnsOf('mechanic-workload')).toEqual(
+      expect.not.arrayContaining(labour),
+    );
+    expect(
+      columnsOf('mechanic-workload', ability(...base, 'reports.labour.view')),
+    ).toEqual(expect.arrayContaining(labour));
+  });
+
   it('drops money without ticket.costs.view (AC-33)', () => {
     const none = ability(...base);
     expect(columnsOf('repair-tickets', none)).not.toEqual(

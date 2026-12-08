@@ -21,6 +21,8 @@ import { seedTicketViews } from './seeds/views.seed';
 import { seedReports } from './seeds/reports.seed';
 import { embedIssues } from './seeds/ai.seed';
 import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
+import { seedTimeLog } from './seeds/time-log.seed';
+import { seedDueResults } from './seeds/due-results.seed';
 import {
   seedKnownFixes,
   seedKnownFixesReference,
@@ -83,6 +85,8 @@ async function cleanDatabase(prisma: PrismaClient) {
   await prisma.attachment.deleteMany({});
   // Spec 0038: shop jobs go with their ticket; explicit, so the order reads plainly
   await prisma.outsourcedJob.deleteMany({});
+  // Spec 0039
+  await prisma.timeEntry.deleteMany({});
   await prisma.ticketAssignment.deleteMany({});
   await prisma.repairPart.deleteMany({});
   await prisma.repairIssue.deleteMany({});
@@ -224,6 +228,12 @@ async function main() {
     `Seeding outside shop jobs (${fromVmms ? "VMMS's shops" : "the seed's own shops"})...`,
   );
   await seedOutsourcing(prisma, now, shops);
+  // Realistic on time and overdue figures, once every date is written and before they're read
+  await seedDueResults(
+    prisma,
+    now,
+    new Set(showcase.filter((s) => s.state === 'LATE').map((s) => s.ticketId)),
+  );
   // Spec 0041, AC-43: saved reports, subscriptions and the export trail, after the story's tickets
   await seedReports(prisma, now);
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills
@@ -233,6 +243,8 @@ async function main() {
   await seedKnownFixes(prisma, now);
   // Spec 0042: after the known fixes, whose offers it upserts onto
   await seedAiSuggestions(prisma, now);
+  // Spec 0039, AC-33: last of all draws. Running clocks count from the real clock, not the story's
+  await seedTimeLog(prisma, now, Date.now());
   embedIssues();
 
   console.log('Database seeded successfully!');

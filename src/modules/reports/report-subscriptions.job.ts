@@ -224,6 +224,10 @@ export class ReportSubscriptionsJob {
       row.userId,
       now,
       this.settings.get('tickets.due_soon_hours'),
+      {
+        minSamples: this.settings.get('knowledge.min_samples'),
+        gapPercent: this.settings.get('timelog.entered_gap_flag_percent'),
+      },
     );
     const rows = await countRows(tx, def, ctx);
     if (rows === 0 && row.skipWhenEmpty) {

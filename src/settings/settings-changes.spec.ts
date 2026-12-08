@@ -122,7 +122,7 @@ describe('ListChangesQueryDto keys (AC-31)', () => {
   });
 
   it('counts distinct keys, so duplicates do not use up the cap', () => {
-    expect(problems(`${many(100)},k0`)).toEqual([]);
+    expect(problems(`${many(150)},k0`)).toEqual([]);
     expect(parseKeys('a,a,b')).toEqual(['a', 'b']);
   });
 
@@ -131,7 +131,7 @@ describe('ListChangesQueryDto keys (AC-31)', () => {
     ['empty piece', 'a,,b'],
     ['trailing comma', 'a,'],
     ['given twice', ['a', 'b']],
-    ['101 distinct keys', many(101)],
+    ['151 distinct keys', many(151)],
     ['61 characters', 'a'.repeat(61)],
     ['a hyphen', 'module-ai'],
     ['space', 'a, b'],
@@ -139,10 +139,10 @@ describe('ListChangesQueryDto keys (AC-31)', () => {
     expect(problems(keys)).toHaveLength(1);
   });
 
-  it('keeps each section at 100 keys or fewer (Modules, Thresholds)', () => {
+  it('keeps each section at 150 keys or fewer (Modules, Thresholds)', () => {
     const count = (kind: string) =>
       SETTINGS_CATALOG.filter((e) => e.kind === kind).length;
-    expect(count('module')).toBeLessThanOrEqual(100);
-    expect(count('value')).toBeLessThanOrEqual(100);
+    expect(count('module')).toBeLessThanOrEqual(150);
+    expect(count('value')).toBeLessThanOrEqual(150);
   });
 });

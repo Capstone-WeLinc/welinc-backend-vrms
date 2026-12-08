@@ -15,6 +15,7 @@ import { FakeEmbeddings } from '../ai/embedding.fake';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import { photoRows } from './photo-rules.fake';
 import { fakeNotifications } from '../notifications/notifications.fake';
+import { fakeTimeEntries } from './time-log/time-entries.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
 jest.mock('../integrations/bms/bms-repair-updates', () => ({
@@ -123,6 +124,7 @@ function setup(
   // Separate mocks: the transaction's count is the rule check, prisma's is the response read
   const rows = photoRows(opts.photos?.before ?? 1, opts.photos?.after ?? 1);
   const tx = {
+    ticketAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),
@@ -132,6 +134,7 @@ function setup(
     knowledgeEntry: { findMany: jest.fn().mockResolvedValue([]) },
     // Spec 0042, AC-23: the close fills the fix note checks in one write
     $executeRaw: jest.fn().mockResolvedValue(0),
+    timeEntry: fakeTimeEntries(),
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
     // Spec 0038: the detail's outside shop job
     outsourcedJob: {
@@ -170,6 +173,7 @@ function setup(
       // Spec 0033, AC-12: the detail's vehicleOpenTicket on a finished ticket
       findFirst: jest.fn().mockResolvedValue(null),
     },
+    timeEntry: fakeTimeEntries(),
     attachment: { groupBy: jest.fn().mockResolvedValue(rows) },
     // Spec 0038: the detail's outside shop job
     outsourcedJob: {
@@ -830,6 +834,9 @@ describe('RepairsService.unlockTicket (AC-12)', () => {
       unlockReason: 'Fix cost',
     });
     expect(firstData(tx.auditLog.create).action).toBe('UNLOCK');
+    // Spec 0039: an unlock is no status move, so no clock is touched
+    expect(tx.timeEntry.findMany).not.toHaveBeenCalled();
+    expect(tx.timeEntry.create).not.toHaveBeenCalled();
   });
 });
 

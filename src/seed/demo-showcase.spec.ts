@@ -10,6 +10,12 @@ import {
   DEMO_MECHANICS,
   showcaseSlots,
 } from '../../prisma/seeds/showcase';
+import {
+  DueTicket,
+  hasDueChange,
+  planDueDates,
+} from '../../prisma/seeds/due-results.seed';
+import { planTimeLog, StoryTicket } from '../../prisma/seeds/time-log.seed';
 
 // Spec 0032, the demo showcase: the repair story on a 36 truck fleet, run against a stand in
 // database that only keeps what is written.
@@ -126,6 +132,121 @@ describe('demo showcase', () => {
       referrals: [],
     });
     written = db.written;
+  });
+
+  it('logs time behind the story that keeps the clock rules (spec 0039, AC-33)', () => {
+    const of = (table: string, ticketId: unknown) =>
+      (written[table] ?? []).filter((r) => r.repairTicketId === ticketId);
+    const tickets = written.repairTicket.map((t) => ({
+      ...t,
+      assignments: of('ticketAssignment', t.id).map((a) => ({
+        ...a,
+        mechanic: {
+          name: 'Mechanic',
+          authUserId: mechanics.find((m) => m.id === a.mechanicId)?.authUserId,
+        },
+      })),
+      issues: of('repairIssue', t.id),
+      auditLogs: of('auditLog', t.id),
+    })) as unknown as StoryTicket[];
+    const { entries, logged } = planTimeLog(tickets, {
+      now: NOW,
+      clock: NOW,
+      demoUserIds: new Set(
+        mechanics
+          .filter((m) => DEMO_MECHANICS.includes(m.email))
+          .map((m) => m.authUserId),
+      ),
+    });
+
+    const live = entries.filter((e) => !e.removedAt);
+    for (const e of live) {
+      if (e.endedAt) {
+        expect(+e.endedAt).toBeGreaterThan(+e.startedAt);
+        expect(+e.endedAt).toBeLessThanOrEqual(+e.capAt);
+      }
+    }
+    const byPerson = new Map<string, typeof live>();
+    for (const e of live) {
+      byPerson.set(e.mechanicId, [...(byPerson.get(e.mechanicId) ?? []), e]);
+    }
+    for (const list of byPerson.values()) {
+      list.sort((a, b) => +a.startedAt - +b.startedAt);
+      // Never overlapping, so at most the last one runs
+      list.slice(1).forEach((e, i) => {
+        expect(list[i].endedAt).not.toBeNull();
+        expect(+e.startedAt).toBeGreaterThanOrEqual(+list[i].endedAt!);
+      });
+    }
+    expect(live.filter((e) => !e.endedAt).length).toBeGreaterThan(2);
+    expect(entries.filter((e) => e.removedAt)).toHaveLength(1);
+
+    // Most typed hours stay backed by the log, so usual times keep their samples
+    const typed = written.repairIssue.filter(
+      (i) => i.hoursSpent != null && logged.has(i.id as string),
+    );
+    const backed = typed.filter((i) => {
+      const log = logged.get(i.id as string)!;
+      return Math.abs(Number(i.hoursSpent) - log) <= 0.25 * log;
+    });
+    expect(typed.length).toBeGreaterThan(50);
+    const all = written.repairIssue.filter((i) => i.hoursSpent != null);
+    process.stdout.write(
+      `time log seed: ${entries.length} entries, typed issues ${all.length}, with logged ${typed.length}, backed ${backed.length}\n`,
+    );
+    expect(backed.length / typed.length).toBeGreaterThan(0.7);
+  });
+
+  it('closes about 4 of 5 on time each month and leaves only the held up jobs overdue', () => {
+    const tickets = written.repairTicket.map((t) => ({
+      ...t,
+      dueMoved: hasDueChange({
+        auditLogs: written.auditLog.filter(
+          (a) => a.repairTicketId === t.id,
+        ) as { changes: unknown }[],
+      }),
+    })) as unknown as DueTicket[];
+    const late = story.showcase.filter((s) => s.state === 'LATE');
+    const { moves } = planDueDates(tickets, {
+      now: NOW,
+      lateIds: new Set(late.map((s) => s.ticketId)),
+    });
+    const due = (t: DueTicket) => +(moves.get(t.id) ?? t.dueAt!);
+
+    const months = new Map<string, boolean[]>();
+    for (const t of tickets) {
+      if (t.repairStatus !== 'CLOSED' || !t.dueAt) continue;
+      const month = new Date(+t.closedAt! + 8 * 3_600_000)
+        .toISOString()
+        .slice(0, 7);
+      months.set(month, [...(months.get(month) ?? []), +t.closedAt! <= due(t)]);
+    }
+    const shares = [...months.entries()].sort().map(([month, list]) => ({
+      month,
+      n: list.length,
+      share: list.filter(Boolean).length / list.length,
+    }));
+    // The month just begun has too few closes for a ceiling, but never reads badly
+    for (const { n, share } of shares) {
+      expect(share).toBeGreaterThanOrEqual(0.7);
+      if (n >= 8) expect(share).toBeLessThanOrEqual(0.9);
+    }
+    // Not the same figure every month
+    expect(
+      new Set(shares.map((s) => Math.round(s.share * 100))).size,
+    ).toBeGreaterThan(3);
+
+    const overdue = tickets.filter(
+      (t) =>
+        t.repairStatus !== 'CLOSED' &&
+        t.repairStatus !== 'CANCELLED' &&
+        t.dueAt &&
+        due(t) < NOW,
+    );
+    // The shop story adds the fourth (outsourcing seed)
+    expect(overdue.map((t) => t.id).sort()).toEqual(
+      late.map((s) => s.ticketId).sort(),
+    );
   });
 
   it('keeps some trucks free in every garage, also on a small fleet', () => {

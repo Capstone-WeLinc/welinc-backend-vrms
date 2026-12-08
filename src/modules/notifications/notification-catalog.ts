@@ -37,6 +37,8 @@ export const NOTIFICATION_TYPES = [
   'report.subscription_paused',
   // Spec 0044, AC-32: the person who flagged a guide unsafe hears how it ended
   'knowledge.flag_outcome',
+  // Spec 0039, AC-17: a running clock stopped itself
+  'timelog.auto_stopped',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -570,11 +572,27 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
         : `Your unsafe flag on '${s(d, 'guideName')}' was cleared: ${s(d, 'reason')}`,
     }),
   },
+  'timelog.auto_stopped': {
+    label: 'Your clock stopped itself',
+    group: 'Your work',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'person', key: 'ticket.work' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: true,
+    target: 'REPAIR_TICKET',
+    text: (d) => ({
+      title: 'Your clock stopped',
+      message: `Your clock on ${s(d, 'plate')} stopped at ${s(d, 'stoppedAt')}`,
+    }),
+  },
 };
 
 // VRMS spec 0035, AC-37: made up values, for the settings preview
 const EXAMPLE_ACTOR = 'Alex Cruz';
 const EXAMPLE_DATA: NotificationData = {
+  stoppedAt: '17:00',
   repairNumber: 'REP-20261201-A1B2',
   guideName: 'Brake pads worn',
   plate: 'ABC 1234',

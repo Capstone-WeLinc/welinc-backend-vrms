@@ -16,6 +16,7 @@ import { editNote } from './ticket-edits';
 import { TicketEditsService } from './ticket-edits.service';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import { fakeNotifications } from '../notifications/notifications.fake';
+import { fakeTimeEntries } from './time-log/time-entries.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
 jest.mock('../integrations/bms/bms-repair-updates', () => ({
@@ -82,6 +83,7 @@ function setup(
   bounds: { before?: Bound; after?: Bound } = {},
 ) {
   const tx = {
+    timeEntry: fakeTimeEntries(),
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),

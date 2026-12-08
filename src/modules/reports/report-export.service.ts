@@ -112,6 +112,10 @@ export class ReportExportService {
       user.sub,
       now,
       this.settings.get('tickets.due_soon_hours'),
+      {
+        minSamples: this.settings.get('knowledge.min_samples'),
+        gapPercent: this.settings.get('timelog.entered_gap_flag_percent'),
+      },
     );
     // AC-23 and AC-25: an export of a saved report is named and logged as it
     const saved = query.savedId

@@ -17,6 +17,7 @@ import {
   type DirectoryUser,
 } from './directory/auth-directory.client';
 import { authUnavailable } from '../../auth/verify/errors';
+import { endClocks } from './time-log/clock-writes';
 
 /** The client `apply` writes through: the service's own, or a transaction's. */
 type Db = Prisma.TransactionClient;
@@ -246,10 +247,11 @@ export class MechanicRoster implements OnModuleInit {
     if (found) {
       await this.apply(found);
     } else {
-      await this.prisma.mechanic.updateMany({
+      const { count } = await this.prisma.mechanic.updateMany({
         where: { authUserId, isActive: true },
         data: { isActive: false },
       });
+      if (count > 0) await stopDeactivated(this.prisma, authUserId);
     }
 
     const row = await this.prisma.mechanic.findUnique({
@@ -298,6 +300,7 @@ export class MechanicRoster implements OnModuleInit {
         where: { authUserId: user.id },
         data: { isActive: false },
       });
+      await stopDeactivated(db, user.id);
       if (wasAssignable) await publish(db, [permissionsMessage([user.id])]);
       return 'deactivated';
     }
@@ -377,5 +380,21 @@ export class MechanicRoster implements OnModuleInit {
       await this.prisma.mechanic.update({ where: { authUserId }, data: want });
       return 'updated';
     }
+  }
+}
+
+/** Spec 0039, AC-8: a person off the roster has their running clock ended. */
+async function stopDeactivated(db: Db, authUserId: string) {
+  const row = await db.mechanic.findUnique({
+    where: { authUserId },
+    select: { id: true },
+  });
+  if (row) {
+    await endClocks(
+      db,
+      { mechanicId: { in: [row.id] } },
+      'DEACTIVATED',
+      new Date(),
+    );
   }
 }

@@ -38,6 +38,10 @@ import { OutsideShopsController } from './outsourcing/outside-shops.controller';
 import { OutsideShopsDirectoryService } from './outsourcing/outside-shops-directory.service';
 import { ReferralDecisionsController } from './referral-decisions.controller';
 import { ReferralDecisionsService } from './referral-decisions.service';
+import { TimeLogController } from './time-log/time-log.controller';
+import { TimeLogService } from './time-log/time-log.service';
+import { TimeLogStopJob } from './time-log/time-log-stop.job';
+import { TimeCorrectionsService } from './time-log/time-corrections.service';
 
 @Module({
   // IntegrationsModule: the VMMS fleet client for ticket create's fresh read (spec 0029, AC-5)
@@ -60,6 +64,7 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     TransferRequestsController,
     OutsourcingController,
     OutsideShopsController,
+    TimeLogController,
   ],
   providers: [
     IssueReviewsService,
@@ -86,6 +91,9 @@ import { ReferralDecisionsService } from './referral-decisions.service';
     TicketViewsService,
     TicketRowFactsService,
     TicketViewsRetentionJob,
+    TimeLogService,
+    TimeLogStopJob,
+    TimeCorrectionsService,
   ],
 })
 export class VrmsModule {}

@@ -99,6 +99,8 @@ export function formatIssue(
       : null,
     resolutionNote: issue.resolutionNote,
     hoursSpent: num(issue.hoursSpent),
+    // Spec 0039, AC-24: this issue's share of the logged time at the last send
+    loggedHours: num(issue.loggedHours),
     followedKnownFix: issue.followedKnownFix,
     resolvedAt: issue.resolvedAt,
     // Spec 0035 child 0002: the verifier's check, kept in every status for the record

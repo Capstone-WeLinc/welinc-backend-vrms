@@ -47,6 +47,7 @@ import { RoleCode } from '../../auth/roles';
 import {
   type AppAbility,
   canViewCosts,
+  abilityUserId,
   COST_FIELDS,
 } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
@@ -155,6 +156,9 @@ import {
   STALE_TICKET,
 } from './ticket-knowledge';
 import { computeVerifyChecks } from './verify-checks';
+import { buildTimeLog, entryInclude } from './time-log/time-log-view';
+import { suggestedHours } from './time-log/split-hours';
+import { CLOCK_SKEW_MS } from './time-log/time-rules';
 import { loadKnowledgeHints } from '../knowledge/knowledge-hints';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -327,6 +331,21 @@ const ownerInclude = {
 type OwnedTicket = Prisma.RepairTicketGetPayload<{
   include: { assignments: typeof ownerInclude };
 }>;
+
+/**
+ * Spec 0039, AC-20: the phone's tap time, never in the future past the skew and never before work
+ * started on the ticket.
+ */
+function tickedAt(
+  at: string | undefined,
+  workStartedAt: Date | null,
+  now: Date,
+): Date {
+  if (!at) return now;
+  const tapped = new Date(at);
+  if (tapped.getTime() > now.getTime() + CLOCK_SKEW_MS) return now;
+  return workStartedAt && tapped < workStartedAt ? workStartedAt : tapped;
+}
 
 // ── Service ───────────────────────────────────────────────────────────────────
 
@@ -1360,64 +1379,92 @@ export class RepairsService {
         }))
       : [];
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      await applyStatusMove(
-        tx,
-        ticket,
-        move,
-        user,
-        move.to === RepairStatus.CANCELLED ? reason : remarks,
-        now,
-        // Spec 0018, AC-7: the photo rules run last, under the row lock the move takes
-        {
-          data,
-          issues,
-          photoRules: this.photoSwitches(),
-          repeatRule: this.repeatRule(),
-          tidy:
-            this.settings.isModuleOn('ai') && this.settings.get('ai.note_tidy'),
-          // The retirement row sorts 1 ms after the move's own
-          ...(beyondRepair && {
-            beyondRepair,
-            activityAt: new Date(now.getTime() + 1),
-          }),
-        },
-      );
-      // Spec 0044 AC-33: the one tap reason, saved with the move
-      for (const issue of ticket.issues) {
-        const r = resolutions?.get(issue.id);
-        if (
-          r?.followedKnownFix === false &&
-          r.notFollowedReason &&
-          issue.knowledgeEntryId
-        ) {
-          await saveNotFollowed(tx, {
-            issueId: issue.id,
-            entryId: issue.knowledgeEntryId,
-            entryVersion: issue.knowledgeVersion ?? 1,
-            reason: r.notFollowedReason,
-            note: null,
-            author: {
-              createdById: user.sub,
-              createdByName: user.name ?? null,
-              createdByEmail: user.email,
+    const { updated, clockSwitched } = await this.prisma.$transaction(
+      async (tx) => {
+        const clocks = await applyStatusMove(
+          tx,
+          ticket,
+          move,
+          user,
+          move.to === RepairStatus.CANCELLED ? reason : remarks,
+          now,
+          // Spec 0018, AC-7: the photo rules run last, under the row lock the move takes
+          {
+            data,
+            issues,
+            photoRules: this.photoSwitches(),
+            repeatRule: this.repeatRule(),
+            tidy:
+              this.settings.isModuleOn('ai') &&
+              this.settings.get('ai.note_tidy'),
+            // Spec 0039: the caller's clock
+            clock: {
+              rules: {
+                shiftEndMinutes: this.settings.get('timelog.shift_end'),
+                overtimeHours: this.settings.get('timelog.overtime_max_hours'),
+              },
+              statusChangedAt: ticket.statusChangedAt,
+              at: dto.clockAt ? new Date(dto.clockAt) : undefined,
+              entryId: dto.clockEntryId,
+              source:
+                dto.clockSource ?? (dto.clockEntryId ? 'PHONE' : 'SYSTEM'),
             },
-          });
+            // The retirement row sorts 1 ms after the move's own
+            ...(beyondRepair && {
+              beyondRepair,
+              activityAt: new Date(now.getTime() + 1),
+            }),
+          },
+        );
+        // Spec 0044 AC-33: the one tap reason, saved with the move
+        for (const issue of ticket.issues) {
+          const r = resolutions?.get(issue.id);
+          if (
+            r?.followedKnownFix === false &&
+            r.notFollowedReason &&
+            issue.knowledgeEntryId
+          ) {
+            await saveNotFollowed(tx, {
+              issueId: issue.id,
+              entryId: issue.knowledgeEntryId,
+              entryVersion: issue.knowledgeVersion ?? 1,
+              reason: r.notFollowedReason,
+              note: null,
+              author: {
+                createdById: user.sub,
+                createdByName: user.name ?? null,
+                createdByEmail: user.email,
+              },
+            });
+          }
         }
-      }
-      // Spec 0031: the move's notification, queued by applyStatusMove
-      await this.notifications.notify(tx, personActor(user));
-      return tx.repairTicket.findUniqueOrThrow({
-        where: { id },
-        include: ticketInclude,
-      });
-    });
+        // Spec 0031: the move's notification, queued by applyStatusMove
+        await this.notifications.notify(tx, personActor(user));
+        const updated = await tx.repairTicket.findUniqueOrThrow({
+          where: { id },
+          include: ticketInclude,
+        });
+        // Spec 0039, AC-2: the clock Start work ended on another truck, for "Paused ABC 1234"
+        const other = clocks?.switched
+          ? await tx.repairTicket.findUnique({
+              where: { id: clocks.switched.ticketId },
+              select: { vehicle: { select: { plateNumber: true } } },
+            })
+          : null;
+        return {
+          updated,
+          clockSwitched: clocks?.switched
+            ? { ...clocks.switched, plate: other?.vehicle.plateNumber ?? null }
+            : null,
+        };
+      },
+    );
 
     this.logger.log(
       `Repair ticket ${ticket.repairNumber} status updated to ${move.to} by ${user.email} (${move.id})`,
     );
 
-    return this.present(updated, ability);
+    return { ...(await this.present(updated, ability)), clockSwitched };
   }
 
   // ── Admin status override (spec 0033) ───────────────────────────────────
@@ -1851,7 +1898,10 @@ export class RepairsService {
           checkedAt: dto.checked ? null : { not: null },
         },
         data: dto.checked
-          ? { checkedAt: now, checkedByEmail: user.email }
+          ? {
+              checkedAt: tickedAt(dto.at, ticket.workStartedAt, now),
+              checkedByEmail: user.email,
+            }
           : { checkedAt: null, checkedByEmail: null },
       });
       if (count > 0) {
@@ -2208,11 +2258,13 @@ export class RepairsService {
       vehicleOpenTicket,
       outsourceJobs,
       knowledgeHints,
+      timeEntries,
     ] = await Promise.all([
       loadStats(
         this.prisma,
         entryIds,
         this.settings.get('knowledge.min_samples'),
+        this.settings.get('timelog.entered_gap_flag_percent'),
       ),
       this.lastRejection(ticket),
       livePhotoCounts(this.prisma, ticket.id),
@@ -2246,6 +2298,12 @@ export class RepairsService {
             this.settings.get('knowledge.group_min_size'),
           )
         : null,
+      // Spec 0039: everyone's entries, removed ones included (listed, never counted)
+      this.prisma.timeEntry.findMany({
+        where: { repairTicketId: ticket.id },
+        orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+        include: entryInclude,
+      }),
     ]);
     const openJob = outsourceJobs.find((j) =>
       OPEN_JOB_STATES.includes(j.state),
@@ -2317,8 +2375,37 @@ export class RepairsService {
           )
         : null,
       outsourceJobCount: outsourceJobs.length,
+      // Spec 0039, AC-31: the Time block; can.clock is the start check of AC-4
+      timeLog: buildTimeLog({
+        suggestedHours: suggestedHours(
+          timeEntries,
+          issues.map((i) => ({ id: i.id, steps: i.steps ?? [] })),
+          new Date(),
+        ),
+        entries: timeEntries,
+        assigned: ticket.assignments.map((a) => ({
+          mechanicId: a.mechanicId,
+          name: a.mechanic.name,
+          authUserId: a.mechanic.authUserId,
+        })),
+        userId: abilityUserId(ability),
+        canClock:
+          ticket.repairStatus === RepairStatus.IN_PROGRESS &&
+          ability.can('work', subject('RepairTicket', ticket)),
+        canManage: ability.can('ticket.time.manage', 'Permission'),
+        rules: {
+          shiftStartMinutes: this.settings.get('timelog.shift_start'),
+          shiftEndMinutes: this.settings.get('timelog.shift_end'),
+          backdateMaxMinutes: this.settings.get('timelog.backdate_max_minutes'),
+        },
+        now: new Date(),
+      }),
       // Spec 0039, AC-25: the Things to look at list, the same for the web and the phone
-      verifyChecks: computeVerifyChecks(issues, photoCounts.after),
+      verifyChecks: computeVerifyChecks(issues, photoCounts.after, {
+        usualHours: hours,
+        usualPercent: this.settings.get('timelog.usual_time_flag_percent'),
+        gapPercent: this.settings.get('timelog.entered_gap_flag_percent'),
+      }),
     };
   }
 

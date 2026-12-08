@@ -208,6 +208,7 @@ export function buildContext(
   userId: string,
   now: Date,
   dueSoonHours: number,
+  usualTime: ReportContext['usualTime'] = { minSamples: 3, gapPercent: 25 },
 ): ReportContext {
   const ignored = { columns: [] as string[], filters: [] as string[] };
 
@@ -336,6 +337,7 @@ export function buildContext(
       'ticket.outsource.costs',
     ]),
     dueSoonHours,
+    usualTime,
     scope: scopeSql(ability, userId),
   };
 }

@@ -16,6 +16,7 @@ import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import { photoRows } from './photo-rules.fake';
 import { withDueDateMocks } from './due-dates.helper-spec';
 import { fakeNotifications } from '../notifications/notifications.fake';
+import { fakeTimeEntries } from './time-log/time-entries.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
 jest.mock('../integrations/bms/bms-repair-updates', () => ({
@@ -133,6 +134,7 @@ function setupLink(
   } = {},
 ) {
   const tx = {
+    ticketAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),
@@ -210,6 +212,7 @@ function setupLink(
     $queryRaw: jest.fn().mockResolvedValue([]),
     // lastRejection on an In progress response (spec 0014, AC-14)
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
+    timeEntry: fakeTimeEntries(),
     attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
     // Spec 0038: the detail's outside shop job
     outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },
@@ -480,6 +483,7 @@ describe('RepairsService.create with a common issue', () => {
         .mockResolvedValue([{ id: 'v1', status: 'AVAILABLE' }]),
       // lastRejection, as the fixture ticket is In progress (spec 0014, AC-14)
       auditLog: { findMany: jest.fn().mockResolvedValue([]) },
+      timeEntry: fakeTimeEntries(),
       attachment: { groupBy: jest.fn().mockResolvedValue(photoRows()) },
       // Spec 0038: the detail's outside shop job
       outsourcedJob: { findMany: jest.fn().mockResolvedValue([]) },

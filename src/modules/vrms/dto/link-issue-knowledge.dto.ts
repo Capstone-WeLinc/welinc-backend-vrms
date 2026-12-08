@@ -28,6 +28,11 @@ export class LinkIssueKnowledgeDto {
 
 // Spec 0007, AC-28: tick or untick one copied step.
 export class CheckIssueStepDto {
+  /** Spec 0039, AC-20: the phone's tap time, so a tick made offline keeps its place */
+  @IsOptional()
+  @IsISO8601()
+  at?: string;
+
   @IsBoolean()
   checked: boolean;
 }

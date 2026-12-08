@@ -29,6 +29,7 @@ import { applyStatusMove } from './apply-status-move';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
 import { findMove } from './ticket-transitions';
 import { openStatusRank, workloadOf, type Workload } from './mechanic-workload';
+import { endClocks } from './time-log/clock-writes';
 
 /** M2: the last mechanic removed sends an Assigned ticket back to Open (spec 0014). */
 const UNASSIGN_RELEASE = findMove(RepairStatus.ASSIGNED, RepairStatus.OPEN)!;
@@ -422,6 +423,13 @@ export async function releaseInTx(
       where: { repairTicketId: t.id, mechanicId: person.id },
     });
     if (count === 0) continue;
+    // Spec 0039, AC-8
+    await endClocks(
+      tx,
+      { repairTicketId: t.id, mechanicId: { in: [person.id] } },
+      'UNASSIGNED',
+      now,
+    );
     // Spec 0034, AC-8: the released person's waiting transfer request ends too, before an M2
     // move would close it as a status change
     await closeWaitingTransfer(

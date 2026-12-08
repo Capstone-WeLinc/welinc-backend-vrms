@@ -288,6 +288,41 @@ const COVERAGE: Entry[] = [
     writes: ['JOB_ORDER_CREATED'],
     provedBy: 'vrms/outsourcing/outsourcing.service.spec.ts',
   },
+  {
+    // Spec 0039, AC-17: by System
+    method: 'run',
+    file: 'vrms/time-log/time-log-stop.job.ts',
+    writes: ['TIME_AUTO_STOPPED'],
+    provedBy: 'vrms/time-log/time-log-stop.job.spec.ts',
+  },
+  {
+    // Spec 0039, AC-27
+    method: 'add',
+    file: 'vrms/time-log/time-corrections.service.ts',
+    writes: ['TIME_ADDED'],
+    provedBy: 'vrms/time-log/time-corrections.service.spec.ts',
+  },
+  {
+    // Spec 0039, AC-27
+    method: 'correct',
+    file: 'vrms/time-log/time-corrections.service.ts',
+    writes: ['TIME_CORRECTED'],
+    provedBy: 'vrms/time-log/time-corrections.service.spec.ts',
+  },
+  {
+    // Spec 0039, AC-27
+    method: 'stop',
+    file: 'vrms/time-log/time-corrections.service.ts',
+    writes: ['TIME_STOPPED'],
+    provedBy: 'vrms/time-log/time-corrections.service.spec.ts',
+  },
+  {
+    // Spec 0039, AC-27
+    method: 'remove',
+    file: 'vrms/time-log/time-corrections.service.ts',
+    writes: ['TIME_REMOVED'],
+    provedBy: 'vrms/time-log/time-corrections.service.spec.ts',
+  },
 ];
 
 /** Types nothing writes today: reserved for features 33 and 30, and spec 0003's backfill. */

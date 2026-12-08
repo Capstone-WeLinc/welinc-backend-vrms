@@ -90,6 +90,7 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.report_ready',
       'notifications.email.report_subscription_paused',
       'notifications.email.knowledge_flag_outcome',
+      'notifications.email.timelog_auto_stopped',
       'notifications.push.ticket_assigned',
       'notifications.push.ticket_unassigned',
       'notifications.push.transfer_requested',
@@ -115,11 +116,19 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.push.report_ready',
       'notifications.push.report_subscription_paused',
       'notifications.push.knowledge_flag_outcome',
+      'notifications.push.timelog_auto_stopped',
       'notifications.email_delay_minutes',
       'notifications.read_retention_days',
       'notifications.unread_retention_days',
       // Spec 0041, AC-36
       'reports.subscription_hour',
+      // Spec 0039
+      'timelog.shift_start',
+      'timelog.shift_end',
+      'timelog.overtime_max_hours',
+      'timelog.backdate_max_minutes',
+      'timelog.usual_time_flag_percent',
+      'timelog.entered_gap_flag_percent',
     ]);
   });
 
@@ -163,6 +172,7 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.push.ticket_status_overridden',
       'notifications.push.ticket_due_soon',
       'notifications.push.ticket_overdue',
+      'notifications.push.timelog_auto_stopped',
     ]);
   });
 

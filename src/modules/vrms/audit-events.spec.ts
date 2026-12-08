@@ -605,6 +605,11 @@ describe('audit filters (spec 0021, AC-9, AC-12)', () => {
           'STEP_REMOVED',
           'STEP_EDITED',
           'STEP_MOVED',
+          'TIME_AUTO_STOPPED',
+          'TIME_STOPPED',
+          'TIME_CORRECTED',
+          'TIME_ADDED',
+          'TIME_REMOVED',
         ],
       },
     });

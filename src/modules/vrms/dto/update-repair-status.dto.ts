@@ -52,6 +52,20 @@ export class IssueResolutionDto {
 }
 
 export class UpdateRepairStatusDto {
+  // Spec 0039, AC-6, AC-7 and AC-10: the caller's own clock on Start work, Resume and the moves
+  // out of In progress. All optional: without them the move counts from now
+  @IsOptional()
+  @IsUUID()
+  clockEntryId?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  clockAt?: string;
+
+  @IsOptional()
+  @IsIn(['PHONE', 'WEB'])
+  clockSource?: 'PHONE' | 'WEB';
+
   @IsEnum(RepairStatus)
   status: RepairStatus;
 

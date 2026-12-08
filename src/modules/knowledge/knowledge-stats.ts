@@ -105,17 +105,42 @@ export function pickRepeatVehicles(
 }
 
 /** One query for every entry id, grouped by entry. Takes the service or a transaction client. */
+/**
+ * Spec 0039, AC-26: hours from before the time log count; typed hours the log doesn't back up
+ * don't. Over `ri` = repair_issues.
+ */
+const hoursBacked = (gapPercent: number) => Prisma.sql`(ri.logged_hours IS NULL
+  OR (ri.logged_hours > 0
+      AND abs(ri.hours_spent - ri.logged_hours) <= ${gapPercent}::numeric / 100 * ri.logged_hours))`;
+
+/**
+ * The usual time of every entry that has one, as `loadStats` works out `typicalHours`, for SQL
+ * that joins on it (the mechanic workload report). Columns: entry_id, hours.
+ */
+export const usualHoursSql = (minSamples: number, gapPercent: number) =>
+  Prisma.sql`SELECT ri.knowledge_entry_id AS entry_id,
+      ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY ri.hours_spent))::numeric, 2) AS hours
+    FROM repair_issues ri
+    JOIN repair_tickets t ON t.id = ri.repair_ticket_id
+    WHERE ri.knowledge_entry_id IS NOT NULL AND t.repair_status = 'CLOSED'
+      AND ri.hours_spent IS NOT NULL AND ${hoursBacked(gapPercent)}
+    GROUP BY ri.knowledge_entry_id
+    HAVING count(*) >= ${minSamples}`;
+
 export async function loadStats(
   prisma:
     | Pick<PrismaService, '$queryRaw'>
     | Pick<Prisma.TransactionClient, '$queryRaw'>,
   entryIds: string[],
   minSamples: number,
+  /** `timelog.entered_gap_flag_percent`: typed hours further than this from the log don't count. */
+  gapPercent: number,
 ): Promise<Map<string, EntryStats>> {
   if (entryIds.length === 0) return new Map();
   const rows = await prisma.$queryRaw<StatsRow[]>(Prisma.sql`
     WITH linked AS (
       SELECT ri.knowledge_entry_id AS entry_id, ri.hours_spent, t.id AS ticket_id, t.repair_status,
+             ${hoursBacked(gapPercent)} AS hours_backed,
              t.created_at, t.closed_at, t.total_cost,
              -- Spec 0038, AC-6c: a ticket an outside shop finished skews in house days and cost
              EXISTS (SELECT 1 FROM outsourced_jobs j
@@ -129,8 +154,8 @@ export async function loadStats(
              count(*)::int AS seen_count,
              max(created_at) AS last_seen_at,
              (percentile_cont(0.5) WITHIN GROUP (ORDER BY hours_spent)
-               FILTER (WHERE repair_status = 'CLOSED' AND hours_spent IS NOT NULL))::float8 AS hours_median,
-             (count(*) FILTER (WHERE repair_status = 'CLOSED' AND hours_spent IS NOT NULL))::int AS hours_samples
+               FILTER (WHERE repair_status = 'CLOSED' AND hours_spent IS NOT NULL AND hours_backed))::float8 AS hours_median,
+             (count(*) FILTER (WHERE repair_status = 'CLOSED' AND hours_spent IS NOT NULL AND hours_backed))::int AS hours_samples
       FROM linked
       GROUP BY entry_id
     ),
