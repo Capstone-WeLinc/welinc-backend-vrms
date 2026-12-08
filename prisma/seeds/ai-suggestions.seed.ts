@@ -478,7 +478,7 @@ async function seedMeaningRepeats(
 
 /**
  * Closed in the window: 55% Used, 15% Edited, 25% Original kept, 5% couldn't tidy. For
- * verification: Ready, with one still Waiting. Older closed notes read as the backfill left them.
+ * verification: Ready (a seeded Waiting has no job behind it, so it would never end). Older closed notes read as the backfill left them.
  */
 async function seedTidies(
   prisma: PrismaClient,
@@ -486,7 +486,6 @@ async function seedTidies(
   now: number,
   calls: Call[],
 ) {
-  let waiting = false;
   let count = 0;
   const ticketCalls = new Set<string>();
   for (const issue of issues) {
@@ -518,13 +517,11 @@ async function seedTidies(
     const typed = rough(note);
     let data: Prisma.RepairIssueUpdateInput;
     if (!closed) {
-      const state = waiting ? 'READY' : 'WAITING';
-      waiting = true;
       data = {
         resolutionNote: typed,
         fixNoteTidyHash: noteHash(typed),
-        fixNoteTidyState: state,
-        fixNoteTidy: state === 'READY' ? note : null,
+        fixNoteTidyState: 'READY',
+        fixNoteTidy: note,
       };
     } else if (roll < 0.7) {
       data = {

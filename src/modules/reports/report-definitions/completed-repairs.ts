@@ -11,6 +11,7 @@ import {
   ISSUE_TYPES,
   MECHANICS,
   MONEY,
+  SHOP_NAME,
   TICKET_FROM,
   ticketWhere,
 } from './ticket-sql';
@@ -30,7 +31,7 @@ function source(ctx: ReportContext): Prisma.Sql {
   }
   return Prisma.sql`SELECT t.id::text AS "_id", t.id::text AS "_ticket", t.repair_number AS "ticketId",
       v.plate_number AS "plate", g.name AS "garage", ${ISSUE_TYPES} AS "issues",
-      ${MECHANICS} AS "mechanics", t.created_at AS "opened", t.closed_at AS "closed",
+      COALESCE(${MECHANICS}, ${SHOP_NAME}) AS "mechanics", t.created_at AS "opened", t.closed_at AS "closed",
       ${daysBetween(Prisma.sql`t.created_at`, Prisma.sql`t.closed_at`)} AS "turnaroundDays",
       t.due_at AS "dueDate", ${dueLabel(dueResultSql(ctx))} AS "dueResult",
       t.verified_by_name AS "verifiedBy", t.verified_at AS "verifiedAt",
@@ -61,7 +62,8 @@ export const completedRepairs: ReportDefinition = {
     column('plate', 'Plate', 'plate'),
     column('garage', 'Garage', 'text'),
     column('issues', 'Issues', 'text', { sortable: false }),
-    column('mechanics', 'Mechanics', 'text', { sortable: false }),
+    // A repair done at an outside shop has no mechanics, so it names the shop
+    column('mechanics', 'Mechanics or shop', 'text', { sortable: false }),
     column('opened', 'Opened', 'datetime'),
     column('closed', 'Closed', 'datetime'),
     column('turnaroundDays', 'Turnaround days', 'decimal'),
