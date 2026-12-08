@@ -58,6 +58,7 @@ describe('computeVerifyChecks (spec 0039, AC-25)', () => {
     const r = computeVerifyChecks(
       [{ id: 'a', resolutionNote: null, followedKnownFix: true, steps: [] }],
       1,
+      rules,
     );
     expect(r.issues[0]).toMatchObject({ flags: [], hasFixNote: false });
     expect(r.count).toBe(0);
@@ -100,6 +101,7 @@ describe('time flags (spec 0039, AC-25)', () => {
         {
           id: 'a',
           resolutionNote: 'ok',
+          followedKnownFix: false,
           steps: [],
           knowledgeEntryId,
           hoursSpent,
@@ -137,6 +139,7 @@ describe('time flags (spec 0039, AC-25)', () => {
         {
           id: 'a',
           resolutionNote: 'ok',
+          followedKnownFix: false,
           steps: [],
           knowledgeEntryId: 'fix',
           hoursSpent: 4,
