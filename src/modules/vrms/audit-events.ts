@@ -740,11 +740,13 @@ export function fixNoteCheckedEvent(
 export function garageEvent(
   from: string | null,
   to: string | null,
+  /** Spec 0046, AC-18: a move to another garage carries its reason. */
+  note: string | null = null,
 ): AuditEventData {
   return {
     action: 'GARAGE_CHANGE',
     changes: [{ field: 'garage', before: from, after: to }],
-    note: null,
+    note,
   };
 }
 

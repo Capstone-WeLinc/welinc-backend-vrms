@@ -28,6 +28,8 @@ import {
   IssueReviewResultView,
 } from './repairs.response';
 import { TicketEditsService } from './ticket-edits.service';
+import { TicketMoveService } from './ticket-move.service';
+import { MoveGarageDto } from './dto/move-garage.dto';
 import { ChecklistEditsService } from './checklist-edits.service';
 import { FixNoteService } from './fix-note.service';
 import { IssueReviewsService } from './issue-reviews.service';
@@ -81,6 +83,7 @@ export class RepairsController {
   constructor(
     private readonly repairsService: RepairsService,
     private readonly editsService: TicketEditsService,
+    private readonly moveService: TicketMoveService,
     private readonly checklistEdits: ChecklistEditsService,
     private readonly upcomingTrips: UpcomingTripsService,
     private readonly views: TicketViewsService,
@@ -379,6 +382,18 @@ export class RepairsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.editsService.setMechanics(id, dto, req.user, ability);
+  }
+
+  // Spec 0046, AC-17: pass the ticket to another garage, with a reason
+  @RequirePermission('ticket.assign')
+  @Post(':id/move-garage')
+  moveGarage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MoveGarageDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.moveService.move(id, dto, req.user, ability);
   }
 
   // Spec 0016, AC-17, kept as a thin alias of the PUT that adds to the current list (spec 0019)

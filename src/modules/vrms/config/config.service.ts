@@ -32,7 +32,14 @@ export class ConfigService {
     // Spec 0029, AC-5: only active trucks linked to VMMS can be picked
     const vehicles = await this.prisma.vehicle.findMany({
       where: { isActive: true, deletedAt: null, vmmsVehicleId: { not: null } },
-      select: { id: true, plateNumber: true, model: true, status: true },
+      select: {
+        id: true,
+        plateNumber: true,
+        model: true,
+        status: true,
+        // Spec 0046, AC-19: New ticket fills in the truck's home garage
+        garage: { select: { id: true, name: true } },
+      },
       orderBy: { plateNumber: 'asc' },
     });
     return vehicles;

@@ -380,7 +380,7 @@ export const ticketInclude = {
     },
   },
   driver: { select: { name: true, licenseNumber: true, isVerified: true } },
-  garage: { select: { name: true } },
+  garage: { select: { id: true, name: true } },
   // Spec 0029, AC-12: the referral a ticket was opened from, for the "From VMMS WO-…" chip
   referrals: {
     where: { status: 'OPENED_TICKET' },
@@ -410,7 +410,14 @@ export const ticketInclude = {
       mechanicId: true,
       // authUserId so the ability's ownership condition can match a loaded ticket
       mechanic: {
-        select: { id: true, name: true, authUserId: true, isActive: true },
+        select: {
+          id: true,
+          name: true,
+          authUserId: true,
+          isActive: true,
+          // Spec 0046, AC-15: "from Pulilan" on a borrowed mechanic
+          garage: { select: { id: true, name: true } },
+        },
       },
     },
   },
@@ -1130,14 +1137,22 @@ export class RepairsService {
           vehicleId: true,
           vehicle: { select: { plateNumber: true, model: true } },
           driver: { select: { name: true } },
-          garage: { select: { name: true } },
+          garage: { select: { id: true, name: true } },
           issues: {
             orderBy: issueInclude.orderBy,
             select: { description: true },
           },
           assignments: {
             orderBy: { assignedAt: 'asc' },
-            select: { mechanic: { select: { id: true, name: true } } },
+            select: {
+              mechanic: {
+                select: {
+                  id: true,
+                  name: true,
+                  garage: { select: { id: true, name: true } },
+                },
+              },
+            },
           },
         },
         orderBy: [
@@ -1202,9 +1217,14 @@ export class RepairsService {
         // Spec 0029, AC-12: null on a ticket opened from a VMMS referral
         driverName: t.driver?.name ?? null,
         garageLocation: t.garage.name,
+        garage: { id: t.garage.id, name: t.garage.name },
         // Spec 0035 child 0002: the phone's "Checked by you" rows, same shape as the ticket list
         issueDescription: t.issues.map((i) => i.description).join(', '),
-        mechanics: t.assignments.map((a) => a.mechanic),
+        mechanics: t.assignments.map((a) => ({
+          id: a.mechanic.id,
+          name: a.mechanic.name,
+          homeGarage: a.mechanic.garage ?? null,
+        })),
         createdAt: t.createdAt.toISOString(),
         updatedAt: t.updatedAt.toISOString(),
         closedAt: t.closedAt?.toISOString() ?? null,
@@ -2581,6 +2601,8 @@ export class RepairsService {
       // Spec 0019, AC-4: so the details edit can tell a swap from the same driver
       driverId: ticket.driverId,
       garageLocation: ticket.garage.name,
+      // Spec 0046, AC-15: the id lets the assign picker put the ticket's garage first
+      garage: { id: ticket.garage.id, name: ticket.garage.name },
       odometerReading: ticket.odometer,
       // Spec 0029 (child 0005), AC-28, AC-29 and AC-31
       closingOdometer: ticket.closingOdometer,
@@ -2627,6 +2649,7 @@ export class RepairsService {
       mechanics: ticket.assignments.map((a) => ({
         id: a.mechanic.id,
         name: a.mechanic.name,
+        homeGarage: a.mechanic.garage ?? null,
       })),
       // Spec 0019, AC-13: the dashboard's "No mechanic" item reads it from list rows
       mechanicCount: ticket.assignments.length,
