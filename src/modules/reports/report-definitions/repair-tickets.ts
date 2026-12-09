@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { OPEN_STATUSES } from '../../vrms/ticket-statuses';
 import type { ReportContext, ReportDefinition } from '../report-types';
+import { isRepeatTicketSql } from './issue-outcome-sql';
 import {
   allOf,
   column,
@@ -53,7 +54,7 @@ function source(ctx: ReportContext): Prisma.Sql {
       d.name AS "driver", t.corporation AS "corporation",
       CASE t.account_type WHEN 'ONLINE' THEN 'Online' WHEN 'CORPORATE' THEN 'Corporate' END AS "accountType",
       t.odometer AS "odometer", t.reported_by_name AS "reportedBy",
-      CASE WHEN t.is_repeat_repair THEN 'Yes' ELSE 'No' END AS "repeatRepair",
+      CASE WHEN ${isRepeatTicketSql(ctx.filters.categoryId)} THEN 'Yes' ELSE 'No' END AS "repeatRepair",
       ${DUE_SOURCE} AS "dueSource", t.last_activity_at AS "lastActivity",
       t.cancellation_reason AS "cancellationReason"
     ${TICKET_FROM}
@@ -116,7 +117,7 @@ export const repairTickets: ReportDefinition = {
     column('accountType', 'Account type', 'text', OPTIONAL),
     column('odometer', 'Odometer', 'int', OPTIONAL),
     column('reportedBy', 'Reported by', 'text', OPTIONAL),
-    column('repeatRepair', 'Repeat repair', 'text', OPTIONAL),
+    column('repeatRepair', 'Comeback', 'text', OPTIONAL),
     column('dueSource', 'Due source', 'text', OPTIONAL),
     column('lastActivity', 'Last activity', 'datetime', OPTIONAL),
     column('cancellationReason', 'Cancellation reason', 'text', {

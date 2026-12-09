@@ -10,7 +10,9 @@ export const TICKET_FROM = Prisma.sql`FROM repair_tickets t
   JOIN garages g ON g.id = t.garage_id`;
 
 /** The ticket filters present in `ctx`, plus the caller's row scope (AC-32). */
-export function ticketWhere(ctx: ReportContext): Prisma.Sql[] {
+export function ticketWhere(
+  ctx: Pick<ReportContext, 'scope' | 'filters'>,
+): Prisma.Sql[] {
   const f = ctx.filters;
   const parts: Prisma.Sql[] = [ctx.scope];
   if (f.garageId) {
@@ -86,7 +88,9 @@ export const DUE_SOURCE = Prisma.sql`CASE t.due_at_source WHEN 'MANUAL' THEN 'Se
  * The SQL form of due-result.ts over `t` (its labels): used where a report filters, sorts or
  * summarizes on the result, so paging and counts agree with the shown value.
  */
-export function dueResultSql(ctx: ReportContext): Prisma.Sql {
+export function dueResultSql(
+  ctx: Pick<ReportContext, 'dueSoonHours' | 'now'>,
+): Prisma.Sql {
   // dueSoonAt: the window is the smaller of the setting and half the ticket's whole time
   const soonAt = Prisma.sql`t.due_at - LEAST(make_interval(hours => ${ctx.dueSoonHours}::int),
     GREATEST((t.due_at - t.created_at) / 2, interval '0'))`;

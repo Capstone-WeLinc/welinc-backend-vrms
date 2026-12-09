@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import type { ReportContext, ReportDefinition } from '../report-types';
 import { onTimePercent } from '../due-result';
+import { hasMissedIssueSql, isRepeatTicketSql } from './issue-outcome-sql';
 import {
   allOf,
   column,
@@ -29,6 +30,22 @@ function source(ctx: ReportContext): Prisma.Sql {
       Prisma.sql`${dueResultSql(ctx)} = ANY(${ctx.filters.dueResult}::text[])`,
     );
   }
+  if (ctx.filters.repeatRepair?.length === 1) {
+    const repeat = isRepeatTicketSql(ctx.filters.categoryId);
+    parts.push(
+      ctx.filters.repeatRepair[0] === 'yes'
+        ? repeat
+        : Prisma.sql`NOT ${repeat}`,
+    );
+  }
+  if (ctx.filters.fixedFirstTime?.length === 1) {
+    const missed = hasMissedIssueSql(ctx.filters.categoryId);
+    parts.push(
+      ctx.filters.fixedFirstTime[0] === 'no'
+        ? missed
+        : Prisma.sql`NOT ${missed}`,
+    );
+  }
   return Prisma.sql`SELECT t.id::text AS "_id", t.id::text AS "_ticket", t.repair_number AS "ticketId",
       v.plate_number AS "plate", g.name AS "garage", ${ISSUE_TYPES} AS "issues",
       COALESCE(${MECHANICS}, ${SHOP_NAME}) AS "mechanics", t.created_at AS "opened", t.closed_at AS "closed",
@@ -55,6 +72,8 @@ export const completedRepairs: ReportDefinition = {
     'sourcing',
     'verifiedBy',
     'dueResult',
+    'repeatRepair',
+    'fixedFirstTime',
   ],
   dueResults: ['ON_TIME', 'LATE'],
   columns: [

@@ -42,6 +42,7 @@ describe('SETTINGS_CATALOG', () => {
       'ai.usage_log_days',
       'ai.background_suggestions',
       'ai.note_tidy',
+      'analytics.min_repairs',
       'tickets.require_costs_to_close',
       'tickets.odometer_jump_warn_km',
       'tickets.require_before_photo_to_start',
