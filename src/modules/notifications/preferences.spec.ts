@@ -258,7 +258,8 @@ describe('PreferencesService', () => {
     // Spec 0038: the Chief sends and closes shop jobs (approved, returned); the Admin also approves
     // (approval needed) and, as a sender, hears of an outsourced ticket's deadline (due soon)
     // Spec 0041: reports.view holders also see the two report notices
-    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(21);
+    // Spec 0046: integration.respond adds the four notices from other systems
+    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(25);
     // Spec 0029 (child 0005): integration.respond adds the retirement request and VMMS's decision
     expect(await count(UserRole.ADMIN)).toBe(15);
     expect(await count('C_NOTHING')).toBe(0);
@@ -283,16 +284,18 @@ describe('PreferencesService', () => {
   });
 
   it('keeps a stored choice for a type the caller no longer sees', async () => {
+    // Admin only (ticket.outsource.approve), so the Chief doesn't see it
+    const hidden = 'outsource.approval_needed';
     const { service, rows } = build([
-      { type: 'referral.received', inApp: false, email: null },
+      { type: hidden, inApp: false, email: null },
     ]);
-    await service.update(user, [{ type: 'referral.received', email: true }]);
-    expect(rows.get('referral.received')).toMatchObject({
+    await service.update(user, [{ type: hidden, email: true }]);
+    expect(rows.get(hidden)).toMatchObject({
       inApp: false,
       email: true,
     });
     const view = await service.view(user);
-    expect(view.types.some((t) => t.type === 'referral.received')).toBe(false);
+    expect(view.types.some((t) => t.type === hidden)).toBe(false);
   });
 
   it('shows the Chief every work type with the overdue verifier choice (AC-18)', async () => {

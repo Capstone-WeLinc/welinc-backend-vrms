@@ -106,6 +106,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'ticket.files.remove_any',
       'ticket.time.manage',
       'ai.use',
+      'integration.respond',
       'analytics.view',
       'reports.view',
       'reports.export',

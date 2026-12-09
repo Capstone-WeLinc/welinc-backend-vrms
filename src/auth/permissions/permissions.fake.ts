@@ -33,7 +33,7 @@ const DEFAULTS: Record<PermissionKey, [boolean, boolean, boolean]> = {
   'ticket.files.remove_any': [true, true, false],
   'ticket.time.manage': [true, true, false],
   'ai.use': [true, true, true],
-  'integration.respond': [true, false, false],
+  'integration.respond': [true, true, false],
   'audit.view': [true, false, false],
   'analytics.view': [true, true, false],
   'reports.view': [true, true, false],
