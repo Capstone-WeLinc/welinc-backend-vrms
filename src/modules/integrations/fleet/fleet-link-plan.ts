@@ -54,13 +54,21 @@ function plan<L extends { id: string }, R extends { id: string }>(
   const byKey = new Map(remotes.map((r) => [matchKey(remoteKey(r)), r]));
   const claims = new Map<string, L[]>();
   const unmatched: L[] = [];
+  const heldIds = new Set(
+    locals
+      .map(linkedTo)
+      .filter((id): id is string => id !== null && byId.has(id)),
+  );
   for (const local of locals) {
     const linked = linkedTo(local);
-    // Already linked: keep that link (a rerun). A link to a record VMMS no longer lists is left
-    // to the reconcile, which deactivates it.
-    const remote = linked
-      ? byId.get(linked)
-      : byKey.get(matchKey(localKey(local)));
+    const byName = byKey.get(matchKey(localKey(local)));
+    // Already linked: keep that link (a rerun). A link to a record VMMS no longer lists moves to
+    // the record with the same name when no other row holds it (VMMS reseeded it with a new id);
+    // with no such record it is left to the reconcile, which deactivates it.
+    const remote = !linked
+      ? byName
+      : (byId.get(linked) ??
+        (byName && !heldIds.has(byName.id) ? byName : undefined));
     if (linked && !remote) continue;
     if (!remote) {
       unmatched.push(local);

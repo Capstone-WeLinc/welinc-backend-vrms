@@ -130,4 +130,39 @@ describe('planFleetLink', () => {
     expect(plan.vehicles.unmatched).toEqual([]);
     expect(plan.vehicles.matches).toEqual([]);
   });
+
+  it('moves a link whose VMMS record is gone to the record with the same name (VMMS reseeded it)', () => {
+    const plan = planFleetLink(
+      {
+        garages: [g('lg1', 'Marikina', { vmmsGarageId: 'OLD' })],
+        vehicles: [v('lv1', 'ABC 1234', { vmmsVehicleId: 'GONE' })],
+      },
+      {
+        garages: [{ id: 'NEW', name: 'Marikina' }],
+        vehicles: [fv('V2', 'ABC 1234')],
+      },
+    );
+    expect(plan.garages.matches.map((m) => [m.local.id, m.remote.id])).toEqual([
+      ['lg1', 'NEW'],
+    ]);
+    expect(plan.garages.missing).toEqual([]);
+    expect(plan.vehicles.matches.map((m) => [m.local.id, m.remote.id])).toEqual(
+      [['lv1', 'V2']],
+    );
+  });
+
+  it('never moves a stale link onto a record another row still holds', () => {
+    const plan = planFleetLink(
+      {
+        garages: [
+          g('lg1', 'Marikina', { vmmsGarageId: 'G1' }),
+          g('lg2', 'marikina', { vmmsGarageId: 'OLD' }),
+        ],
+        vehicles: [],
+      },
+      { garages: [{ id: 'G1', name: 'Marikina' }], vehicles: [] },
+    );
+    expect(plan.garages.matches.map((m) => m.local.id)).toEqual(['lg1']);
+    expect(hasDoubleClaims(plan)).toBe(false);
+  });
 });
