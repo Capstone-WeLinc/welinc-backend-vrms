@@ -264,3 +264,64 @@ describe('VehiclesService.history (spec 0036)', () => {
     expect(ticket.canOpen).toBe(false);
   });
 });
+
+// covers: spec 0046, AC-23: a limited Chief's truck history
+describe('VehiclesService.history for a limited Chief (spec 0046, AC-23)', () => {
+  const MARIKINA = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const PULILAN = 'aaaaaaaa-0000-4000-8000-000000000002';
+  const limitedChief = buildAbility(
+    'c',
+    new Set(['ticket.view_all', 'ticket.costs.view']),
+    [MARIKINA],
+  );
+
+  /** The truck's home garage, and whether a readable ticket on it exists. */
+  function limitedSetup(home: string, readable: boolean) {
+    const ctx = setup();
+    ctx.prisma.vehicle.findUnique.mockResolvedValue({
+      id: VEHICLE,
+      garageId: home,
+    });
+    ctx.prisma.repairTicket.findFirst.mockResolvedValue(
+      readable ? { id: id(1) } : null,
+    );
+    return ctx;
+  }
+
+  it('opens a truck whose home garage is theirs', async () => {
+    const { service } = limitedSetup(MARIKINA, false);
+    await expect(
+      service.history(VEHICLE, {}, limitedChief, 'c'),
+    ).resolves.toBeDefined();
+  });
+
+  it('opens another garage truck with a ticket they may read', async () => {
+    const { service } = limitedSetup(PULILAN, true);
+    await expect(
+      service.history(VEHICLE, {}, limitedChief, 'c'),
+    ).resolves.toBeDefined();
+  });
+
+  it('answers 404 for another garage truck with nothing they may read', async () => {
+    const { service } = limitedSetup(PULILAN, false);
+    await expect(
+      service.history(VEHICLE, {}, limitedChief, 'c'),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('shows rows they can not read without names, costs or a link', async () => {
+    const { service } = limitedSetup(MARIKINA, false);
+    const res = await service.history(VEHICLE, {}, limitedChief, 'c');
+    const [readable, other] = res.data.map(
+      (d) => (d as { ticket: Record<string, unknown> }).ticket,
+    );
+    expect(readable).toMatchObject({
+      mechanicNames: ['Juan dela Cruz'],
+      canOpen: true,
+    });
+    expect(readable).toHaveProperty('totalCost');
+    expect(other).not.toHaveProperty('mechanicNames');
+    expect(other).not.toHaveProperty('totalCost');
+    expect(other.canOpen).toBe(false);
+  });
+});

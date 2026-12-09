@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { Prisma, type ReportSubscription } from '@prisma/client';
+import { GarageAccess } from '../../auth/permissions/garage-access.service';
 import { PermissionsService } from '../../auth/permissions/permissions.service';
 import { reportJobFailure } from '../../monitoring/job-failure';
 import { SettingsService } from '../../settings/settings.service';
@@ -86,6 +87,7 @@ export class ReportSubscriptionsJob {
     private readonly settings: SettingsService,
     private readonly permissions: PermissionsService,
     private readonly notifications: NotificationsService,
+    private readonly garages: GarageAccess,
   ) {}
 
   @Interval(SUBSCRIPTIONS_MS)
@@ -175,10 +177,16 @@ export class ReportSubscriptionsJob {
       where: { authUserId: row.userId },
     });
     const active = !!person && person.isActive && !person.deleted;
-    const ability = this.permissions.abilityFor({
+    // Spec 0046, AC-21: the garages the subscriber has at send time
+    const subscriber = {
       sub: row.userId,
       roles: (person?.roles ?? []).map((role) => ({ role, system: 'VRMS' })),
-    });
+    };
+    const garageIds = await this.garages.forPerson(
+      row.userId,
+      this.permissions.keysOfUser(subscriber),
+    );
+    const ability = this.permissions.abilityFor(subscriber, garageIds);
     const hidden = !!saved && !saved.shared && saved.ownerUserId !== row.userId;
     if (!active || hidden || !canRunReport(def, ability)) {
       if (row.pausedAt) {

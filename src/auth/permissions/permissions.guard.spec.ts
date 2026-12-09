@@ -15,6 +15,7 @@ import {
 } from './permission.decorators';
 import { FakePermissions } from './permissions.fake';
 import { DENIED, PermissionsGuard } from './permissions.guard';
+import type { GarageAccess } from './garage-access.service';
 import type { PermissionsService } from './permissions.service';
 import { FakeSettings } from '../../settings/settings.fake';
 
@@ -68,6 +69,7 @@ function run(
     new Reflector(),
     new FakePermissions() as unknown as PermissionsService,
     settings,
+    { forPerson: () => Promise.resolve(null) } as unknown as GarageAccess,
   );
   return { result: guard.canActivate(context), request };
 }

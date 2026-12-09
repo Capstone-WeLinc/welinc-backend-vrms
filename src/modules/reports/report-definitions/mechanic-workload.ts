@@ -32,6 +32,14 @@ function roster(ctx: ReportContext): Prisma.Sql {
   if (ctx.filters.mechanicId) {
     parts.push(Prisma.sql`m.id = ANY(${ctx.filters.mechanicId}::uuid[])`);
   }
+  // Spec 0046, Coverage: a limited caller's rows are people at home in their garages, or with an
+  // assignment in their scope
+  if (ctx.garages) {
+    parts.push(Prisma.sql`(m.garage_id = ANY(${[...ctx.garages]}::uuid[])
+      OR EXISTS (SELECT 1 FROM ticket_assignments sa
+        JOIN repair_tickets t ON t.id = sa.repair_ticket_id
+        WHERE sa.mechanic_id = m.id AND ${ctx.scope}))`);
+  }
   return allOf(parts);
 }
 

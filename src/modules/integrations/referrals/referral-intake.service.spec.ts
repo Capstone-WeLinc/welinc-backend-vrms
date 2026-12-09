@@ -51,6 +51,8 @@ function setup(
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
     referral: { create: jest.fn().mockResolvedValue({}) },
+    // Spec 0046, AC-20: the truck's home garage goes on the notice
+    vehicle: { findUnique: jest.fn().mockResolvedValue({ garageId: 'g1' }) },
   };
   const prisma = {
     referral: { findUnique: jest.fn().mockResolvedValue(opts.stored ?? null) },
@@ -86,7 +88,13 @@ describe('ReferralIntakeService.receive', () => {
     expect(notifications.calls).toEqual([
       {
         actor: { userId: null, name: 'VMMS' },
-        events: [{ type: 'referral.received', referralId: body.referralId }],
+        events: [
+          {
+            type: 'referral.received',
+            referralId: body.referralId,
+            garageId: 'g1',
+          },
+        ],
       },
     ]);
   });

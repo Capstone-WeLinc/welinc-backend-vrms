@@ -18,6 +18,7 @@ import {
   PERMISSION_KEY,
   PUBLIC_KEY,
 } from './permission.decorators';
+import { GarageAccess } from './garage-access.service';
 import { PermissionsService } from './permissions.service';
 
 export const DENIED = 'You do not have permission to do that.';
@@ -39,6 +40,7 @@ export class PermissionsGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly permissions: PermissionsService,
     private readonly settings: SettingsService,
+    private readonly garages: GarageAccess,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -71,7 +73,11 @@ export class PermissionsGuard implements CanActivate {
     await this.permissions.ensureFresh();
     // Suite spec 0018 child 0002, AC-32: a role made seconds ago gets its keys on this request
     await this.permissions.ensureKnown(request.user.roles.map((r) => r.role));
-    const ability = this.permissions.abilityFor(request.user);
+    // Spec 0046, AC-1 and AC-2: the caller's garages are read fresh on every request. A failed
+    // read throws here, so the request fails rather than opening every garage
+    const keysHeld = this.permissions.keysOfUser(request.user);
+    const garageIds = await this.garages.forPerson(request.user.sub, keysHeld);
+    const ability = this.permissions.abilityFor(request.user, garageIds);
     request.ability = ability;
 
     if (!keys) return true;

@@ -126,3 +126,39 @@ describe('report rights (AC-31, AC-33)', () => {
     expect(none.showCosts).toBe(false);
   });
 });
+
+// Spec 0046, AC-21: a limited holder's report scope holds their garages' tickets and their own.
+describe('scopeSql with garages (spec 0046)', () => {
+  const GARAGE = 'aaaaaaaa-0000-4000-8000-000000000001';
+  it('adds the garage list to the assigned tickets for a limited holder', () => {
+    const limited = buildAbility(
+      ME,
+      new Set<PermissionKey>(['ticket.view_all']),
+      [GARAGE],
+    );
+    const sql = scopeSql(limited, ME);
+    expect(sql.sql).toContain('t.garage_id IN');
+    expect(sql.sql).toContain('ticket_assignments');
+    expect(sql.values).toContain(GARAGE);
+  });
+
+  it('keeps only assigned tickets for a limited holder with no garage (AC-6)', () => {
+    const none = buildAbility(
+      ME,
+      new Set<PermissionKey>(['ticket.view_all']),
+      [],
+    );
+    const sql = scopeSql(none, ME);
+    expect(sql.sql).toContain('FALSE OR');
+    expect(sql.sql).toContain('ticket_assignments');
+  });
+
+  it('keeps TRUE for a caller with every garage', () => {
+    const admin = buildAbility(
+      ME,
+      new Set<PermissionKey>(['ticket.view_all']),
+      null,
+    );
+    expect(scopeSql(admin, ME).sql).toBe('TRUE');
+  });
+});

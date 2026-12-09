@@ -2,7 +2,7 @@ import { subject } from '@casl/ability';
 import { accessibleBy } from '@casl/prisma';
 import { permittedFieldsOf } from '@casl/ability/extra';
 import type { RepairTicket } from '@prisma/client';
-import { buildAbility, COST_FIELDS } from './ability.factory';
+import { buildAbility, COST_FIELDS, garagesOf } from './ability.factory';
 import type { PermissionKey } from './catalog';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -146,4 +146,104 @@ describe('reports keys', () => {
       expect(buildAbility(ME, keys()).can(key, 'Permission')).toBe(false);
     },
   );
+});
+
+// Spec 0046: the garage rule. A limited holder has ticket.view_all without garages.all.
+describe('buildAbility with garages (spec 0046)', () => {
+  const MARIKINA = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const PULILAN = 'aaaaaaaa-0000-4000-8000-000000000002';
+
+  /** A ticket in `garageId`, optionally assigned to `mechanicId`. */
+  const ticketAt = (garageId: string | undefined, mechanicId?: string) =>
+    subject('RepairTicket', {
+      id: 't1',
+      garageId,
+      assignments: mechanicId ? [{ mechanic: { authUserId: mechanicId } }] : [],
+    } as unknown as RepairTicket);
+
+  const chief = [
+    ...keys(
+      'ticket.view_all',
+      'ticket.administer',
+      'ticket.assign',
+      'ticket.verify',
+    ),
+  ];
+
+  it('keeps every garage for a caller whose garages are null (AC-26, garages.all)', () => {
+    const ability = buildAbility(ME, new Set(chief), null);
+    expect(ability.can('assign', ticketAt(PULILAN))).toBe(true);
+    expect(ability.can('read', ticketAt(PULILAN))).toBe(true);
+  });
+
+  it('limits wider rights and reads to the given garages (AC-1, AC-3)', () => {
+    const ability = buildAbility(ME, new Set(chief), [MARIKINA]);
+    expect(ability.can('read', ticketAt(MARIKINA))).toBe(true);
+    expect(ability.can('read', ticketAt(PULILAN))).toBe(false);
+    expect(ability.can('assign', ticketAt(MARIKINA))).toBe(true);
+    expect(ability.can('assign', ticketAt(PULILAN))).toBe(false);
+    expect(ability.can('administer', ticketAt(PULILAN))).toBe(false);
+  });
+
+  it('keeps tickets assigned to the caller readable in any garage (AC-1)', () => {
+    const ability = buildAbility(ME, new Set(chief), [MARIKINA]);
+    expect(ability.can('read', ticketAt(PULILAN, ME))).toBe(true);
+  });
+
+  it('gives a limited holder with no garage only assigned tickets (AC-6)', () => {
+    const ability = buildAbility(ME, new Set(chief), []);
+    expect(ability.can('read', ticketAt(MARIKINA))).toBe(false);
+    expect(ability.can('read', ticketAt(MARIKINA, ME))).toBe(true);
+    expect(ability.can('create', ticketAt(MARIKINA))).toBe(false);
+  });
+
+  it('denies a ticket with no garageId, so a missing field never opens it (AC-2)', () => {
+    const ability = buildAbility(ME, new Set(chief), [MARIKINA]);
+    expect(ability.can('assign', ticketAt(undefined))).toBe(false);
+    expect(ability.can('read', ticketAt(undefined))).toBe(false);
+  });
+
+  it('lets a borrowed mechanic work the ticket but not sign it off or assign it (AC-3)', () => {
+    const ability = buildAbility(
+      ME,
+      new Set(
+        keys(
+          'ticket.view_all',
+          'ticket.work',
+          'ticket.verify',
+          'ticket.assign',
+        ),
+      ),
+      [MARIKINA],
+    );
+    const borrowed = ticketAt(PULILAN, ME);
+    expect(ability.can('work', borrowed)).toBe(true);
+    expect(ability.can('verify', borrowed)).toBe(false);
+    expect(ability.can('assign', borrowed)).toBe(false);
+  });
+
+  it("does not limit a caller without ticket.view_all, who keeps today's rights (AC-1)", () => {
+    const ability = buildAbility(ME, keys('ticket.administer'), []);
+    expect(ability.can('administer', ticketAt(PULILAN))).toBe(true);
+  });
+
+  it('records the garage list for SQL scopes, and null for everyone', () => {
+    expect(garagesOf(buildAbility(ME, new Set(chief), [MARIKINA]))).toEqual([
+      MARIKINA,
+    ]);
+    expect(garagesOf(buildAbility(ME, new Set(chief), null))).toBeNull();
+  });
+
+  it('gates the outside shop and time fix actions on the ticket too (Coverage)', () => {
+    const ability = buildAbility(
+      ME,
+      new Set(
+        keys('ticket.view_all', 'ticket.outsource', 'ticket.time.manage'),
+      ),
+      [MARIKINA],
+    );
+    expect(ability.can('outsource', ticketAt(MARIKINA))).toBe(true);
+    expect(ability.can('outsource', ticketAt(PULILAN))).toBe(false);
+    expect(ability.can('manageTime', ticketAt(PULILAN))).toBe(false);
+  });
 });

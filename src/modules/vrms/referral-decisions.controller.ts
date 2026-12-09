@@ -60,7 +60,8 @@ export class ReferralDecisionsController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RejectReferralDto,
     @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
   ) {
-    return this.decisions.reject(id, dto, req.user);
+    return this.decisions.reject(id, dto, req.user, ability);
   }
 }

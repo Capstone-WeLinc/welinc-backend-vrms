@@ -41,7 +41,8 @@ import {
 } from '../../src/modules/vrms/due-dates';
 import { SETTINGS_CATALOG } from '../../src/settings/catalog';
 import {
-  CHIEF,
+  CHIEF_AT,
+  chiefOf,
   MANIFEST_PEOPLE,
   seedActor,
   vrmsRole,
@@ -114,22 +115,14 @@ const HOME_GARAGE: Record<string, string> = {
   'mech.carl@welinc.com': 'Pulilan',
 };
 
-// AC-8b and AC-19a: each garage's chief assigns, sends back and verifies its tickets, and sits
-// on no crew. A garage missing here falls back to vrms.chief
-const CHIEF_AT: Record<string, string> = {
-  'Sta. Rosa': 'vrms.chief@welinc.com',
-  Marikina: 'vrms.chief2@welinc.com',
-  Pulilan: 'vrms.chief3@welinc.com',
-};
-const chiefOf = (garage: string) => CHIEF_AT[garage] ?? CHIEF.email;
 /**
  * Who assigns and verifies a ticket: its garage's chief, unless that chief is on the crew. Nobody
- * verifies their own work, so then another garage's chief does.
+ * verifies their own work, and spec 0046 (AC-4, AC-28) keeps each Chief to their own garage, so
+ * then an Admin does.
  */
 const chiefFor = (garage: string, crewEmails: (string | null)[]) => {
   const own = chiefOf(garage);
-  if (!crewEmails.includes(own)) return own;
-  return Object.values(CHIEF_AT).find((e) => e !== own) ?? CHIEF.email;
+  return crewEmails.includes(own) ? ADMIN : own;
 };
 
 type Crew = {

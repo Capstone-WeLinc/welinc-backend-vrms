@@ -232,8 +232,8 @@ describe('PermissionsService', () => {
     const { service } = setup();
     await service.onApplicationBootstrap();
 
-    const a = service.abilityFor({ sub: 'a', roles: vrms('MECHANIC') });
-    const b = service.abilityFor({ sub: 'b', roles: vrms('MECHANIC') });
+    const a = service.abilityFor({ sub: 'a', roles: vrms('MECHANIC') }, null);
+    const b = service.abilityFor({ sub: 'b', roles: vrms('MECHANIC') }, null);
 
     expect(a).not.toBe(b);
     expect(service.keysFor(['MECHANIC'])).toBe(service.keysFor(['MECHANIC']));
@@ -260,7 +260,7 @@ describe('PermissionsService', () => {
       expect(admin.has('ai.use')).toBe(true);
       expect(
         service
-          .abilityFor({ sub: 'u1', roles: vrms('ADMIN') })
+          .abilityFor({ sub: 'u1', roles: vrms('ADMIN') }, null)
           .can('knowledge.view', 'Permission'),
       ).toBe(false);
     });

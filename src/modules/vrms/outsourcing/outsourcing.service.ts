@@ -1,7 +1,17 @@
 import { randomUUID } from 'crypto';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { subject } from '@casl/ability';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { type OutsourcedJob, Prisma, RepairStatus } from '@prisma/client';
-import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import type {
+  AppAbility,
+  AppAction,
+} from '../../../auth/permissions/ability.factory';
+import { DENIED } from '../../../auth/permissions/permissions.guard';
 import { PrismaService } from '../../../shared/prisma.service';
 import { setDueAt } from '../../integrations/bms/set-due-at';
 import { OutsideShopsService } from '../../integrations/fleet/outside-shops.service';
@@ -127,7 +137,7 @@ export class OutsourcingService {
   // ── Context (0002 AC-15) ────────────────────────────────────────────────────
 
   async context(id: string, ability: AppAbility) {
-    const ticket = await this.readable(id, ability);
+    const ticket = await this.readable(id, ability, 'read');
     const [list, reasons, freeMechanics, issues, sequence] = await Promise.all([
       this.shops.sourced(),
       this.prisma.lookupValue.findMany({
@@ -164,7 +174,7 @@ export class OutsourcingService {
   // ── Send (0002 AC-16 to AC-19) ──────────────────────────────────────────────
 
   async send(id: string, dto: SendToShopDto, user: Actor, ability: AppAbility) {
-    const ticket = await this.readable(id, ability);
+    const ticket = await this.readable(id, ability, 'outsource');
     if (!SENDABLE_STATUSES.includes(ticket.repairStatus)) {
       throw wrongStatus(ticket.repairStatus, 'sent to an outside shop');
     }
@@ -306,7 +316,7 @@ export class OutsourcingService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const ticket = await this.readable(id, ability);
+    const ticket = await this.readable(id, ability, 'outsourceCosts');
     if (ticket.repairStatus !== RepairStatus.OUTSOURCED) {
       throw wrongStatus(ticket.repairStatus, 'closed as a shop job');
     }
@@ -478,7 +488,7 @@ export class OutsourcingService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const ticket = await this.readable(id, ability);
+    const ticket = await this.readable(id, ability, 'outsourceApprove');
     if (ticket.repairStatus !== RepairStatus.PENDING_APPROVAL) {
       throw alreadyDecided();
     }
@@ -580,7 +590,7 @@ export class OutsourcingService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const ticket = await this.readable(id, ability);
+    const ticket = await this.readable(id, ability, 'outsource');
     if (ticket.repairStatus !== RepairStatus.PENDING_APPROVAL) {
       throw alreadyDecided();
     }
@@ -658,7 +668,7 @@ export class OutsourcingService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const ticket = await this.readable(id, ability);
+    const ticket = await this.readable(id, ability, 'outsource');
     if (ticket.repairStatus !== RepairStatus.OUTSOURCED) {
       throw wrongStatus(ticket.repairStatus, 'brought back in house');
     }
@@ -722,7 +732,7 @@ export class OutsourcingService {
 
   /** AC-26: Retry. Idempotent: the stored file answers as it is, never rebuilt (AC-27). */
   async jobOrder(id: string, user: Actor, ability: AppAbility) {
-    await this.readable(id, ability);
+    await this.readable(id, ability, 'read');
     const job = await this.prisma.outsourcedJob.findFirst({
       where: { repairTicketId: id, state: { in: OPEN_JOB_STATES } },
       select: { id: true, vmmsProviderId: true },
@@ -848,8 +858,15 @@ export class OutsourcingService {
     }
   }
 
-  /** The ticket, when the caller may read it; 404 otherwise (0038, Security model). */
-  private async readable(id: string, ability: AppAbility) {
+  /**
+   * The ticket, when the caller may read it; 404 otherwise (0038, Security model). Then the
+   * route's own action on it (spec 0046, Coverage: outside shop actions are checked on the ticket).
+   */
+  private async readable(
+    id: string,
+    ability: AppAbility,
+    action: AppAction = 'read',
+  ) {
     const scope = readableTickets(ability);
     const ticket = scope
       ? await this.prisma.repairTicket.findFirst({
@@ -858,6 +875,9 @@ export class OutsourcingService {
         })
       : null;
     if (!ticket) throw new NotFoundException('Repair ticket not found');
+    if (!ability.can(action, subject('RepairTicket', ticket))) {
+      throw new ForbiddenException(DENIED);
+    }
     return ticket;
   }
 

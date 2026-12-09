@@ -35,6 +35,7 @@ import {
   PUBLIC_KEY,
 } from './permission.decorators';
 import { defaultKeys, FakePermissions } from './permissions.fake';
+import { GarageAccess } from './garage-access.service';
 import { PermissionsGuard } from './permissions.guard';
 import { PermissionsService } from './permissions.service';
 
@@ -308,6 +309,14 @@ describe('Every route against every matrix role, under the default matrix (AC-15
           },
         },
         { provide: APP_GUARD, useClass: TestUserGuard },
+        // Spec 0046: nobody is limited here, so the matrix alone decides (AC-26)
+        {
+          provide: GarageAccess,
+          useValue: {
+            forPerson: () => Promise.resolve(null),
+            meGarages: () => Promise.resolve({ all: true, items: [] }),
+          },
+        },
         { provide: APP_GUARD, useClass: PermissionsGuard },
       ],
     }).compile();

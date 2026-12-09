@@ -59,6 +59,7 @@ function setup(
     vehicleId: 'v1',
     workOrderNumber: 'WO-2026-0042',
     maintenanceScheduleId: SCHEDULE,
+    vehicle: { garageId: 'g1' },
   };
   const ticket =
     opts.ticket === null
@@ -69,6 +70,7 @@ function setup(
           repairStatus: RepairStatus.IN_PROGRESS,
           isUnlocked: false,
           updatedAt: LOADED,
+          garageId: 'g1',
           assignments: [],
           ...opts.ticket,
         };
@@ -263,7 +265,12 @@ describe('ReferralDecisionsService.addToTicket (AC-9)', () => {
 describe('ReferralDecisionsService.reject (AC-10)', () => {
   it('sets REJECTED, writes REFERRAL_REJECTED with no ticket, and queues the referral event to VMMS', async () => {
     const { service, tx, calls } = setup();
-    await service.reject('r1', { reason: 'Already fixed on site' }, admin);
+    await service.reject(
+      'r1',
+      { reason: 'Already fixed on site' },
+      admin,
+      defaultAbility(admin),
+    );
     expect(calls).toEqual([
       'lock',
       'referral',
@@ -314,11 +321,21 @@ describe('ReferralDecisionsService.reject (AC-10)', () => {
     const missing = setup();
     missing.prisma.referral.findUnique.mockResolvedValue(null);
     await expect(
-      missing.service.reject('r1', { reason: 'Wrong truck' }, admin),
+      missing.service.reject(
+        'r1',
+        { reason: 'Wrong truck' },
+        admin,
+        defaultAbility(admin),
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
     const late = setup({ lockedStatus: 'ADDED_TO_TICKET' });
     await expect(
-      late.service.reject('r1', { reason: 'Wrong truck' }, admin),
+      late.service.reject(
+        'r1',
+        { reason: 'Wrong truck' },
+        admin,
+        defaultAbility(admin),
+      ),
     ).rejects.toMatchObject({
       response: { code: 'REFERRAL_ALREADY_DECIDED' },
     });

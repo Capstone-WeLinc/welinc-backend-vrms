@@ -7,6 +7,7 @@ import {
 import { Prisma } from '@prisma/client';
 import {
   canViewCosts,
+  garagesOf,
   type AppAbility,
 } from '../../auth/permissions/ability.factory';
 import { DENIED } from '../../auth/permissions/permissions.guard';
@@ -101,7 +102,9 @@ export class AnalyticsNumbersService {
   ): Promise<AnalyticsChoices> {
     this.ensureAnalyticsOn();
     const scope = scopeSql(ability, userId);
-    return this.readOnly((tx) => queryAnalyticsChoices(tx, scope));
+    return this.readOnly((tx) =>
+      queryAnalyticsChoices(tx, scope, garagesOf(ability)),
+    );
   }
 
   async numbers(

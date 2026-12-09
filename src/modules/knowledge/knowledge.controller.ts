@@ -383,8 +383,11 @@ export class KnowledgeController {
 
   @RequirePermission('knowledge.edit')
   @Get('entries/:id/versions')
-  entryVersions(@Param('id', ParseUUIDPipe) id: string) {
-    return this.versions.versions(id);
+  entryVersions(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.versions.versions(id, ability);
   }
 
   @RequirePermission('knowledge.edit')

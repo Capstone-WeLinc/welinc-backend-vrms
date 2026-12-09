@@ -5,6 +5,7 @@ import type { PermissionsService } from '../../auth/permissions/permissions.serv
 import type { SettingsService } from '../../settings/settings.service';
 import type { PrismaService } from '../../shared/prisma.service';
 import type { NotificationsService } from '../notifications/notifications.service';
+import type { GarageAccess } from '../../auth/permissions/garage-access.service';
 import { countRows } from './report-query';
 import { ReportSubscriptionsJob } from './report-subscriptions.job';
 import { findReport } from './report-registry';
@@ -90,9 +91,12 @@ function setup(
     } as unknown as SettingsService,
     {
       ensureFresh: () => Promise.resolve(),
-      abilityFor: () => buildAbility(ME, new Set(keys)),
+      keysOfUser: () => new Set(keys),
+      abilityFor: (_user: unknown, garages: readonly string[] | null) =>
+        buildAbility(ME, new Set(keys), garages),
     } as unknown as PermissionsService,
     { notify } as unknown as NotificationsService,
+    { forPerson: () => Promise.resolve(null) } as unknown as GarageAccess,
   );
   const types = () => sentTypes;
   return { job, updates, audits, types };

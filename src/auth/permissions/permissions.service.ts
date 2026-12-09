@@ -187,9 +187,20 @@ export class PermissionsService implements OnApplicationBootstrap {
       .sort();
   }
 
-  /** Built per request and never cached, because its conditions carry the caller's id (AC-9). */
-  abilityFor(user: Pick<AuthUser, 'sub' | 'roles'>): AppAbility {
-    return buildAbility(user.sub, this.keysFor(user.roles.map((r) => r.role)));
+  /** The keys a caller's roles grant now. */
+  keysOfUser(user: Pick<AuthUser, 'roles'>): ReadonlySet<PermissionKey> {
+    return this.keysFor(user.roles.map((r) => r.role));
+  }
+
+  /**
+   * Built per request and never cached, because its conditions carry the caller's id (AC-9).
+   * `garages` is GarageAccess.forPerson's answer (spec 0046): null means every garage.
+   */
+  abilityFor(
+    user: Pick<AuthUser, 'sub' | 'roles'>,
+    garages: readonly string[] | null,
+  ): AppAbility {
+    return buildAbility(user.sub, this.keysOfUser(user), garages);
   }
 
   /** The first load: the matrix, and the settings. */

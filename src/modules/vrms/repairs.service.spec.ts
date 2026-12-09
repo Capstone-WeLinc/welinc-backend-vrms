@@ -11,6 +11,7 @@ import {
   defaultAbility,
   FakePermissions,
 } from '../../auth/permissions/permissions.fake';
+import type { GarageAccess } from '../../auth/permissions/garage-access.service';
 import { PermissionsGuard } from '../../auth/permissions/permissions.guard';
 import type { PermissionsService } from '../../auth/permissions/permissions.service';
 import { PrismaService } from '../../shared/prisma.service';
@@ -377,6 +378,7 @@ describe('audit routes', () => {
     new Reflector(),
     new FakePermissions() as unknown as PermissionsService,
     new FakeSettings(),
+    { forPerson: () => Promise.resolve(null) } as unknown as GarageAccess,
   );
   const context = (handler: (...args: never[]) => unknown, user: JwtUser) =>
     ({

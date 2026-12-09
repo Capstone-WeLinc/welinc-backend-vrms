@@ -27,6 +27,7 @@ import { expediteView, requestSelect } from './expedite-views';
 import { RepairsService, ticketInclude } from './repairs.service';
 import { STALE_TICKET } from './ticket-knowledge';
 import { stampEdit } from './ticket-edits';
+import { assertTicketAction, garageFilter } from './ticket-access';
 import {
   NotificationsService,
   personActor,
@@ -58,16 +59,24 @@ export class ExpediteDecisionsService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  /** AC-18: every waiting request, oldest first, for the Admin dashboard. */
-  async listWaiting(): Promise<ExpediteRequestListResponse> {
+  /**
+   * AC-18: every waiting request, oldest first, for the Admin dashboard. Spec 0046, Coverage: a
+   * limited holder sees the requests on their garages' tickets.
+   */
+  async listWaiting(ability: AppAbility): Promise<ExpediteRequestListResponse> {
+    const garageId = garageFilter(ability);
+    const where: Prisma.ExpediteRequestWhereInput = {
+      status: 'WAITING',
+      ...(garageId ? { repairTicket: { garageId } } : {}),
+    };
     const [rows, waitingCount] = await Promise.all([
       this.prisma.expediteRequest.findMany({
-        where: { status: 'WAITING' },
+        where,
         orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
         take: LIST_LIMIT,
         select: requestSelect,
       }),
-      this.prisma.expediteRequest.count({ where: { status: 'WAITING' } }),
+      this.prisma.expediteRequest.count({ where }),
     ]);
     return { items: rows.map(expediteView), waitingCount };
   }
@@ -301,6 +310,8 @@ export class ExpediteDecisionsService {
         'You are not assigned to this repair ticket',
       );
     }
+    // Spec 0046, Coverage: answering is checked on the ticket, so only for the caller's garages
+    assertTicketAction(ability, ticket, 'respond');
     return ticket;
   }
 

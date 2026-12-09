@@ -6,7 +6,7 @@ import {
   transferRejectedEvent,
   transferRequestedEvent,
 } from '../../src/modules/vrms/audit-events';
-import { CHIEF, seedActor } from './shared-ids';
+import { chiefOf, seedActor } from './shared-ids';
 import { HOUR } from './random';
 import type { Handoff, ShowcaseTicket } from './repairs.seed';
 import { DEMO_MECHANICS } from './showcase';
@@ -81,7 +81,12 @@ export async function seedTransfers(
     const reason = reasons.find((r) => r.name === args.reasonName);
     const requester = mechanics.get(args.mechanicId);
     if (!reason || !requester) return;
-    const chief = seedActor(args.chiefEmail ?? CHIEF.email);
+    // Spec 0046: the ticket's own garage chief decides, never another garage's
+    const { garage } = await prisma.repairTicket.findUniqueOrThrow({
+      where: { id: args.ticketId },
+      select: { garage: { select: { name: true } } },
+    });
+    const chief = seedActor(args.chiefEmail ?? chiefOf(garage.name));
     const replacement = args.replacementId
       ? mechanics.get(args.replacementId)
       : undefined;

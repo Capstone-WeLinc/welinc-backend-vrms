@@ -49,7 +49,7 @@ function seedPerson(personId: string): SeedPerson {
 }
 
 /** Finds a seed person by email. Seeds never hard code an id: the email is the stable handle. */
-function seedPersonByEmail(email: string): SeedPerson {
+export function seedPersonByEmail(email: string): SeedPerson {
   const p = BY_EMAIL.get(email);
   if (!p) throw new Error(`Seed person ${email} is not in people.json`);
   return seedPerson(p.id);
@@ -62,6 +62,16 @@ export const VRMS_ADMIN: SeedPerson = seedPersonByEmail(
   'vrms.admin@welinc.com',
 );
 export const CHIEF: SeedPerson = seedPersonByEmail('vrms.chief@welinc.com');
+
+// Spec 0032 AC-8b and AC-19a: each garage's chief assigns, sends back and verifies its tickets,
+// and sits on no crew. Spec 0046: it is also the garage each Chief handles. A garage missing here
+// falls back to vrms.chief
+export const CHIEF_AT: Record<string, string> = {
+  'Sta. Rosa': 'vrms.chief@welinc.com',
+  Marikina: 'vrms.chief2@welinc.com',
+  Pulilan: 'vrms.chief3@welinc.com',
+};
+export const chiefOf = (garage: string) => CHIEF_AT[garage] ?? CHIEF.email;
 /** The mechanics with a demo login (`group: mechanic`). */
 export const NAMED_MECHANICS: SeedPerson[] = inGroup('mechanic');
 /** More mechanics so the user list has pages (`group: bulk`). */

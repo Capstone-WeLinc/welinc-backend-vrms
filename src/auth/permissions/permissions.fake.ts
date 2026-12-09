@@ -72,8 +72,15 @@ export function defaultKeys(roles: readonly string[]): Set<PermissionKey> {
 }
 
 /** A caller's ability under the default matrix. */
-export function defaultAbility(user: Caller): AppAbility {
-  return buildAbility(user.sub, defaultKeys(user.roles.map((r) => r.role)));
+export function defaultAbility(
+  user: Caller,
+  garages: readonly string[] | null = null,
+): AppAbility {
+  return buildAbility(
+    user.sub,
+    defaultKeys(user.roles.map((r) => r.role)),
+    garages,
+  );
 }
 
 /** Stands in for PermissionsService with the default matrix loaded. */
@@ -83,6 +90,7 @@ export class FakePermissions implements Pick<
   | 'ensureKnown'
   | 'keysFor'
   | 'abilityFor'
+  | 'keysOfUser'
   | 'isReady'
   | 'currentVersion'
   | 'hasSynced'
@@ -109,7 +117,11 @@ export class FakePermissions implements Pick<
     return defaultKeys(roles);
   }
 
-  abilityFor(user: Caller) {
-    return defaultAbility(user);
+  keysOfUser(user: Caller) {
+    return defaultKeys(user.roles.map((r) => r.role));
+  }
+
+  abilityFor(user: Caller, garages: readonly string[] | null = null) {
+    return defaultAbility(user, garages);
   }
 }

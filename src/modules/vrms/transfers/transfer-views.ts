@@ -59,7 +59,10 @@ export function transferView(
     note: row.note,
     suggestedMechanic: row.suggestedMechanic,
     createdAt: row.createdAt.toISOString(),
-    canDecide: ability.can('decide', transferSubject(row)),
+    // Spec 0046: deciding also needs assign on the ticket's garage
+    canDecide:
+      ability.can('decide', transferSubject(row)) &&
+      ability.can('assign', subject('RepairTicket', ticket)),
     canWithdraw: ability.can('withdraw', transferSubject(row)),
   };
 }

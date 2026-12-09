@@ -89,6 +89,7 @@ function setup(
           vehicleId: referral.vehicleId ?? 'v1',
           status: referral.status ?? 'WAITING',
           workOrderNumber: 'WO-2026-0412',
+          vehicle: { garageId: 'g1' },
         },
       ),
       update: jest.fn().mockResolvedValue({}),

@@ -80,6 +80,7 @@ describe('MechanicWorkService workload and openTickets', () => {
     await expect(service(prisma).openTickets('u9')).resolves.toEqual({
       mechanicId: null,
       tickets: [],
+      elsewhere: 0,
     });
     expect(prisma.repairTicket.findMany).not.toHaveBeenCalled();
   });
@@ -309,6 +310,7 @@ describe('MechanicWorkService.listRoster', () => {
           s === S.IN_PROGRESS || s === S.ASSIGNED ? 1 : 0,
         ]),
       ),
+      elsewhere: 0,
     });
   });
 
@@ -324,5 +326,76 @@ describe('MechanicWorkService.listRoster', () => {
       ['C_NIGHT_LEAD', true],
       [null, false],
     ]);
+  });
+});
+
+// covers: spec 0046 AC-16 (a limited viewer's Team: their garages' people, other garages' jobs as a count)
+describe('MechanicWorkService.listRoster for a limited viewer', () => {
+  const MARIKINA = 'g-marikina';
+  const PULILAN = 'g-pulilan';
+  const viewer = { garages: [MARIKINA], userId: 'chief' };
+  const service = (rows: unknown[], own: string[] = []) =>
+    new MechanicWorkService(
+      {
+        mechanic: { findMany: jest.fn().mockResolvedValue(rows) },
+        ticketAssignment: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue(
+              own.map((repairTicketId) => ({ repairTicketId })),
+            ),
+        },
+      } as unknown as PrismaService,
+      {} as MechanicRoster,
+    );
+  const person = (
+    authUserId: string,
+    home: string | null,
+    tickets: { id: string; garageId: string; status?: RepairStatus }[],
+  ) => ({
+    id: `m-${authUserId}`,
+    authUserId,
+    name: `Name ${authUserId}`,
+    email: null,
+    isActive: true,
+    role: null,
+    isLead: false,
+    assignable: true,
+    garage: home ? { id: home, name: home } : null,
+    assignments: tickets.map((t) => ({
+      repairTicket: {
+        id: t.id,
+        garageId: t.garageId,
+        repairStatus: t.status ?? S.ASSIGNED,
+      },
+    })),
+  });
+
+  it('keeps people at home in the viewer garage, with no home garage, or on its open tickets', async () => {
+    const rows = await service([
+      person('home', MARIKINA, []),
+      person('floating', null, []),
+      person('borrowed', PULILAN, [{ id: 't1', garageId: MARIKINA }]),
+      person('away', PULILAN, [{ id: 't2', garageId: PULILAN }]),
+    ]).listRoster(viewer);
+    expect(rows.map((r) => r.authUserId)).toEqual([
+      'home',
+      'floating',
+      'borrowed',
+    ]);
+  });
+
+  it('counts only readable tickets and puts the rest in elsewhere', async () => {
+    const [row] = await service(
+      [
+        person('juan', MARIKINA, [
+          { id: 't1', garageId: MARIKINA, status: S.IN_PROGRESS },
+          { id: 't2', garageId: PULILAN, status: S.IN_PROGRESS },
+          { id: 't3', garageId: PULILAN },
+        ]),
+      ],
+      ['t3'],
+    ).listRoster(viewer);
+    expect(row).toMatchObject({ total: 2, elsewhere: 1, occupied: true });
   });
 });

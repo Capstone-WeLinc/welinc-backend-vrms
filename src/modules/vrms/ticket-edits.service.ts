@@ -1,17 +1,16 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { subject } from '@casl/ability';
 import { KnowledgeEntryStatus, Prisma, RepairStatus } from '@prisma/client';
 import { NO_REVIEW } from './issue-reviews';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import { applyStatusMove } from './apply-status-move';
+import { assertTicketAction, assertTicketReadable } from './ticket-access';
 import {
   Actor,
   type AuditChange,
@@ -104,17 +103,19 @@ export class TicketEditsService {
     id: string,
     dto: TicketEditDto,
     ability: AppAbility,
+    action: 'edit' | 'assign',
   ): Promise<{ ticket: TicketRow; note: string | null }> {
     const ticket = await this.prisma.repairTicket.findUnique({
       where: { id },
       include: ticketInclude,
     });
     if (!ticket) throw new NotFoundException('Repair ticket not found');
-    if (!ability.can('read', subject('RepairTicket', ticket))) {
-      throw new ForbiddenException(
-        'You are not assigned to this repair ticket',
-      );
-    }
+    assertTicketReadable(
+      ability,
+      ticket,
+      'You are not assigned to this repair ticket',
+    );
+    assertTicketAction(ability, ticket, action);
     assertFresh(ticket, dto.lastUpdatedAt);
     return { ticket, note: editNote(ticket, dto.reason) };
   }
@@ -128,7 +129,7 @@ export class TicketEditsService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const { ticket, note } = await this.loadForEdit(id, dto, ability);
+    const { ticket, note } = await this.loadForEdit(id, dto, ability, 'edit');
 
     // AC-4: at most one of an existing driver or a new one
     if (dto.driverId && dto.newDriver) {
@@ -247,7 +248,7 @@ export class TicketEditsService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const { ticket, note } = await this.loadForEdit(id, dto, ability);
+    const { ticket, note } = await this.loadForEdit(id, dto, ability, 'assign');
     return this.saveMechanics(
       ticket,
       dto.mechanics.map((m) => m.id),
@@ -267,7 +268,7 @@ export class TicketEditsService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const { ticket, note } = await this.loadForEdit(id, dto, ability);
+    const { ticket, note } = await this.loadForEdit(id, dto, ability, 'assign');
     const current = ticket.assignments.map((a) => a.mechanicId);
     const added = dto.mechanics.map((m) => m.id);
     if (new Set(added).size !== added.length) {
@@ -484,7 +485,7 @@ export class TicketEditsService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const { ticket, note } = await this.loadForEdit(id, dto, ability);
+    const { ticket, note } = await this.loadForEdit(id, dto, ability, 'edit');
     const [category, entry] = await Promise.all([
       this.prisma.issueCategory.findFirst({
         where: { id: dto.categoryId, isActive: true },
@@ -584,7 +585,7 @@ export class TicketEditsService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const { ticket, note } = await this.loadForEdit(id, dto, ability);
+    const { ticket, note } = await this.loadForEdit(id, dto, ability, 'edit');
     const issue = ticket.issues.find((i) => i.id === issueId);
     if (!issue) throw new NotFoundException('Issue not found on this ticket');
     const category = await this.prisma.issueCategory.findFirst({
@@ -699,7 +700,7 @@ export class TicketEditsService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const { ticket, note } = await this.loadForEdit(id, dto, ability);
+    const { ticket, note } = await this.loadForEdit(id, dto, ability, 'edit');
     const issue = ticket.issues.find((i) => i.id === issueId);
     if (!issue) throw new NotFoundException('Issue not found on this ticket');
     // AC-17: a ticket always keeps at least one issue
@@ -768,11 +769,12 @@ export class TicketEditsService {
       include: ticketInclude,
     });
     if (!ticket) throw new NotFoundException('Repair ticket not found');
-    if (!ability.can('read', subject('RepairTicket', ticket))) {
-      throw new ForbiddenException(
-        'You are not assigned to this repair ticket',
-      );
-    }
+    assertTicketReadable(
+      ability,
+      ticket,
+      'You are not assigned to this repair ticket',
+    );
+    assertTicketAction(ability, ticket, 'editDueDate');
     // AC-14: a closed or cancelled ticket keeps its last date, unlocked or not
     if (isFinished(ticket.repairStatus)) {
       throw new ConflictException({

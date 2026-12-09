@@ -41,8 +41,8 @@ export class ExpediteDecisionsController {
   @ApiOkResponse({ type: ExpediteRequestListResponse })
   @RequirePermission('integration.respond')
   @Get()
-  list() {
-    return this.decisions.listWaiting();
+  list(@CurrentAbility() ability: AppAbility) {
+    return this.decisions.listWaiting(ability);
   }
 
   @ApiOkResponse({ type: TicketDetailResponse })

@@ -9,6 +9,7 @@ import {
 import { randomUUID } from 'crypto';
 import { KnowledgeEntryStatus, Prisma, RepairStatus } from '@prisma/client';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
+import { limitedTicketRows } from '../vrms/ticket-access';
 import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -349,7 +350,9 @@ export class KnowledgeVersionsService {
   }
 
   /** GET entries/:id/versions (AC-18). */
-  async versions(id: string) {
+  async versions(id: string, ability: AppAbility) {
+    // Spec 0046, AC-24: a limited caller's older tickets are the ones they may read
+    const readable = limitedTicketRows(ability) ?? { id: { in: [] } };
     const entry = await this.prisma.knowledgeEntry.findUnique({
       where: { id },
       select: { version: true },
@@ -380,9 +383,14 @@ export class KnowledgeVersionsService {
           knowledgeEntryId: id,
           knowledgeVersion: { lt: entry.version ?? 0 },
           repairTicket: {
-            repairStatus: {
-              notIn: [RepairStatus.CLOSED, RepairStatus.CANCELLED],
-            },
+            AND: [
+              readable,
+              {
+                repairStatus: {
+                  notIn: [RepairStatus.CLOSED, RepairStatus.CANCELLED],
+                },
+              },
+            ],
           },
         },
         orderBy: { createdAt: 'desc' },

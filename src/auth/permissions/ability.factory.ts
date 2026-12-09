@@ -26,7 +26,13 @@ export type TicketAction =
   | 'editDueDate'
   | 'addFiles'
   | 'addDocuments'
-  | 'removeAny';
+  | 'removeAny'
+  // Spec 0046: outside shops, time fixes and the integration reply. Each is checked on the ticket
+  | 'outsource'
+  | 'outsourceCosts'
+  | 'outsourceApprove'
+  | 'manageTime'
+  | 'respond';
 /** Spec 0034: a transfer request is withdrawn by its requester and decided by someone else. */
 export type TransferAction = 'withdraw' | 'decide';
 export type AppAction =
@@ -52,6 +58,7 @@ export function canViewCosts(ability: AppAbility): boolean {
 }
 
 const owners = new WeakMap<AppAbility, string>();
+const garageLists = new WeakMap<AppAbility, readonly string[] | null>();
 
 /** Whose ability this is, for reads that show the caller their own figures (spec 0039, AC-16). */
 export function abilityUserId(ability: AppAbility): string | null {
@@ -59,18 +66,50 @@ export function abilityUserId(ability: AppAbility): string | null {
 }
 
 /**
+ * The garage ids the caller may work in, or null for every garage (spec 0046). Code that writes
+ * SQL uses it the way `abilityUserId` is used for the caller's own rows.
+ */
+export function garagesOf(ability: AppAbility): readonly string[] | null {
+  return garageLists.get(ability) ?? null;
+}
+
+/**
  * Builds one caller's ability from their granted keys. Built per request and never shared,
  * because the ownership conditions carry the caller's own id (AC-9).
+ *
+ * `garages` is GarageAccess's answer (spec 0046): null means every garage, a list limits the
+ * wider ticket rights to those garage ids. Nothing is limited without `ticket.view_all`, and
+ * nothing is limited before `garages.all` has synced (AC-26), because GarageAccess answers null.
  */
 export function buildAbility(
   userId: string,
   keys: ReadonlySet<PermissionKey>,
+  garages: readonly string[] | null = null,
 ): AppAbility {
   const { can, cannot, build } = new AbilityBuilder<AppAbility>(
     createPrismaAbility,
   );
   const mine = {
     assignments: { some: { mechanic: { is: { authUserId: userId } } } },
+  };
+  // Spec 0046, AC-1: limited holders of ticket.view_all see and work only their garages' tickets
+  // (plus their own assigned tickets, in `mine`). A ticket without a garageId denies (AC-2)
+  const limited = garages !== null && keys.has('ticket.view_all');
+  const here = limited ? { garageId: { in: [...garages] } } : null;
+
+  /** A wider right: every ticket, or only the garages a limited holder handles. */
+  const wide = (action: AppAction) => {
+    if (here) can(action, 'RepairTicket', here);
+    else can(action, 'RepairTicket');
+  };
+  /** A right that also covers a mechanic's own tickets (spec 0023 and 0017). */
+  const wideOrMine = (action: AppAction) => {
+    if (!keys.has('ticket.view_all')) {
+      can(action, 'RepairTicket', mine);
+      return;
+    }
+    wide(action);
+    if (here) can(action, 'RepairTicket', mine);
   };
 
   for (const key of keys) {
@@ -82,10 +121,13 @@ export function buildAbility(
         can('read', 'RepairTicket', mine);
         break;
       case 'ticket.view_all':
-        can('read', 'RepairTicket');
+        wide('read');
+        // Spec 0046, AC-1: assigned tickets stay readable in any garage
+        if (here) can('read', 'RepairTicket', mine);
         break;
       case 'ticket.create':
-        can('create', 'RepairTicket');
+        // Spec 0046, AC-19: a limited person creates tickets only in their garages
+        wide('create');
         break;
       case 'ticket.work':
         can('work', 'RepairTicket', mine);
@@ -93,52 +135,67 @@ export function buildAbility(
         can('withdraw', 'TransferRequest', { requestedByUserId: userId });
         break;
       case 'ticket.administer':
-        can('administer', 'RepairTicket');
+        // Spec 0046, AC-4: an Admin (garages.all) signs off in every garage
+        wide('administer');
         break;
       case 'ticket.verify':
-        can('verify', 'RepairTicket');
+        wide('verify');
         break;
       case 'ticket.costs.edit':
-        can('editCosts', 'RepairTicket');
+        wide('editCosts');
         break;
       case 'ticket.assign':
         // Spec 0016, AC-16: a global right, like administer; not per assignment
-        can('assign', 'RepairTicket');
+        wide('assign');
         // Spec 0034, AC-5: deciding a transfer is assigning (the own request rule is below)
         can('decide', 'TransferRequest');
         break;
       case 'ticket.edit':
         // Spec 0019, AC-1: a global right like assign; the service also checks read on the ticket
-        can('edit', 'RepairTicket');
+        wide('edit');
         break;
       case 'ticket.due_date.edit':
         // Spec 0030, AC-8: a global right like edit; the service also checks read on the ticket
-        can('editDueDate', 'RepairTicket');
+        wide('editDueDate');
         break;
       case 'ticket.unlock':
-        can('unlock', 'RepairTicket');
+        wide('unlock');
         break;
       case 'ticket.status.override':
         // Spec 0033, AC-1: a global right like unlock; the service also checks read on the ticket
-        can('overrideStatus', 'RepairTicket');
+        wide('overrideStatus');
         break;
       case 'ticket.checklist.edit':
         // Spec 0023, AC-1: on any ticket with ticket.view_all, else only on assigned ones
-        if (keys.has('ticket.view_all')) can('editChecklist', 'RepairTicket');
-        else can('editChecklist', 'RepairTicket', mine);
+        wideOrMine('editChecklist');
         break;
       case 'ticket.files.add':
         // Spec 0017, AC-15: everywhere the caller sees every ticket, else on their assigned ones
-        if (keys.has('ticket.view_all')) can('addFiles', 'RepairTicket');
-        else can('addFiles', 'RepairTicket', mine);
+        wideOrMine('addFiles');
         break;
       case 'ticket.documents.add':
-        // Spec 0017, AC-15: no condition; the 404 visibility check bounds it to tickets the
-        // caller can see. Documents also need ticket.costs.view, checked per kind
-        can('addDocuments', 'RepairTicket');
+        // Spec 0017, AC-15: the 404 visibility check bounds it to tickets the caller can see.
+        // Documents also need ticket.costs.view, checked per kind
+        wide('addDocuments');
         break;
       case 'ticket.files.remove_any':
-        can('removeAny', 'RepairTicket');
+        wide('removeAny');
+        break;
+      case 'ticket.outsource':
+        // Spec 0046, Coverage: outside shop actions are checked on the ticket
+        wide('outsource');
+        break;
+      case 'ticket.outsource.costs':
+        wide('outsourceCosts');
+        break;
+      case 'ticket.outsource.approve':
+        wide('outsourceApprove');
+        break;
+      case 'ticket.time.manage':
+        wide('manageTime');
+        break;
+      case 'integration.respond':
+        wide('respond');
         break;
       case 'knowledge.view':
         can('read', 'KnowledgeEntry', { status: 'ACTIVE' });
@@ -173,5 +230,6 @@ export function buildAbility(
 
   const ability = build();
   owners.set(ability, userId);
+  garageLists.set(ability, limited ? [...garages] : null);
   return ability;
 }

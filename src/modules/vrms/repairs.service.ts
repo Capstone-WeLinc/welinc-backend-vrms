@@ -49,7 +49,9 @@ import {
   canViewCosts,
   abilityUserId,
   COST_FIELDS,
+  garagesOf,
 } from '../../auth/permissions/ability.factory';
+import { scopeSql } from '../reports/report-context';
 import { PrismaService } from '../../shared/prisma.service';
 import {
   AuditEvent,
@@ -91,7 +93,13 @@ import {
   isFinished,
   OPEN_STATUSES,
 } from './ticket-statuses';
-import { readableTickets } from './ticket-access';
+import {
+  assertTicketAction,
+  assertTicketReadable,
+  atGarage,
+  inCallerGarages,
+  readableTickets,
+} from './ticket-access';
 import type { RepeatRule } from '../integrations/repeat-repairs';
 import { assertNoRetirementWaiting } from '../integrations/retirement-requests';
 import { referralLabel } from '../integrations/referrals/referral-intake';
@@ -484,6 +492,15 @@ export class RepairsService {
         `Garage location "${dto.garageLocation}" not found`,
       );
     }
+    // Spec 0046, AC-19: a limited person opens tickets only in their own garages
+    if (!atGarage(ability, 'create', garage.id)) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'OTHER_GARAGE',
+        garage: garage.name,
+        message: `You can open tickets only at your garages, not at ${garage.name}.`,
+      });
+    }
 
     // Spec 0007, AC-26: each issue's category must be active, and a picked entry Active
     const { categories, entries } = await this.issueSources(dto);
@@ -493,7 +510,7 @@ export class RepairsService {
 
     // Spec 0029, AC-8 and AC-11: a ticket from a VMMS referral, for its truck only
     const referral = dto.referralId
-      ? await this.referralFor(dto.referralId, vehicle.id, ability)
+      ? await this.referralFor(dto.referralId, vehicle.id, garage.id, ability)
       : null;
 
     // Spec 0016, AC-6: exactly one of an existing driver or a new one; spec 0029, AC-8: a
@@ -839,9 +856,11 @@ export class RepairsService {
   private async referralFor(
     referralId: string,
     vehicleId: string,
+    garageId: string,
     ability: AppAbility,
   ) {
-    if (!ability.can('integration.respond', 'Permission')) {
+    // Spec 0046, Coverage: answering is checked at the new ticket's garage
+    if (!atGarage(ability, 'respond', garageId)) {
       throw new ForbiddenException(DENIED);
     }
     const referral = await this.prisma.referral.findUnique({
@@ -851,9 +870,11 @@ export class RepairsService {
         vehicleId: true,
         status: true,
         workOrderNumber: true,
+        vehicle: { select: { garageId: true } },
       },
     });
-    if (!referral) {
+    // Spec 0046: a referral the caller can't see in the list is not found here either
+    if (!referral || !inCallerGarages(ability, referral.vehicle.garageId)) {
       throw new NotFoundException({
         statusCode: 404,
         code: 'REFERRAL_NOT_FOUND',
@@ -1251,12 +1272,12 @@ export class RepairsService {
 
     if (!ticket) throw new NotFoundException('Repair ticket not found');
 
-    // ticket.view reads only assigned tickets; ticket.view_all reads every one
-    if (!ability.can('read', subject('RepairTicket', ticket))) {
-      throw new ForbiddenException(
-        'You are not assigned to this repair ticket',
-      );
-    }
+    // ticket.view reads only assigned tickets; ticket.view_all reads every one in its garages
+    assertTicketReadable(
+      ability,
+      ticket,
+      'You are not assigned to this repair ticket',
+    );
 
     return this.present(ticket, ability);
   }
@@ -1491,6 +1512,7 @@ export class RepairsService {
         'You are not assigned to this repair ticket',
       );
     }
+    assertTicketAction(ability, ticket, 'overrideStatus');
 
     const from = ticket.repairStatus;
     if (dto.expectedStatus !== from) throw statusChanged();
@@ -1962,6 +1984,8 @@ export class RepairsService {
     });
 
     if (!ticket) throw new NotFoundException('Repair ticket not found');
+    // Spec 0046, AC-3: the key alone is not enough; the ticket must be in the caller's garages
+    assertTicketAction(ability, ticket, 'editCosts');
 
     if (ticket.updatedAt.toISOString() !== dto.lastUpdatedAt) {
       throw new ConflictException(STALE_TICKET);
@@ -2096,6 +2120,8 @@ export class RepairsService {
   ) {
     const ticket = await this.prisma.repairTicket.findUnique({ where: { id } });
     if (!ticket) throw new NotFoundException('Repair ticket not found');
+    // Spec 0046, AC-3: the key alone is not enough; the ticket must be in the caller's garages
+    assertTicketAction(ability, ticket, 'unlock');
 
     if (ticket.updatedAt.toISOString() !== dto.lastUpdatedAt) {
       throw new ConflictException(STALE_TICKET);
@@ -2179,6 +2205,13 @@ export class RepairsService {
     // Spec 0017, AC-16 and spec 0021, AC-12: document and cost events stay hidden without ticket.costs.view
     const hidden = hiddenAuditEvents(canViewCosts(ability));
     if (hidden) filters.push(hidden);
+    // Spec 0046, Coverage: a limited holder sees rows about tickets they may read, never rows
+    // about no ticket
+    if (garagesOf(ability) !== null) {
+      const readable = readableTickets(ability);
+      if (!readable) return { data: [], nextCursor: null };
+      filters.push({ repairTicket: { is: readable } });
+    }
 
     // One extra row tells us whether anything older remains
     const rows = await this.prisma.auditLog.findMany({
@@ -2217,14 +2250,21 @@ export class RepairsService {
    * One entry per person who wrote an audit row, with the name and email of their newest row
    * (spec 0009, AC-10). Rows with no user id (system events) are left out.
    */
-  async findAuditActors() {
+  async findAuditActors(ability: AppAbility) {
+    // Spec 0046, Coverage: a limited holder's Person filter lists only who acted on their tickets
+    const scoped =
+      garagesOf(ability) === null
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`repair_ticket_id IN (
+            SELECT t.id FROM repair_tickets t
+            WHERE ${scopeSql(ability, abilityUserId(ability) ?? '')})`;
     const rows = await this.prisma.$queryRaw<
       { userId: string; actorName: string | null; email: string | null }[]
     >`
       SELECT DISTINCT ON (actor_user_id)
         actor_user_id AS "userId", actor_name AS "actorName", actor_email AS email
       FROM audit_logs
-      WHERE actor_user_id IS NOT NULL
+      WHERE actor_user_id IS NOT NULL AND ${scoped}
       ORDER BY actor_user_id, created_at DESC, id DESC
     `;
     return rows
@@ -2370,6 +2410,7 @@ export class RepairsService {
                   this.prisma,
                   'ticket.outsource.approve',
                   openJob.closedByUserId,
+                  ticket.garageId,
                 )
               : null,
           )
@@ -2392,7 +2433,7 @@ export class RepairsService {
         canClock:
           ticket.repairStatus === RepairStatus.IN_PROGRESS &&
           ability.can('work', subject('RepairTicket', ticket)),
-        canManage: ability.can('ticket.time.manage', 'Permission'),
+        canManage: ability.can('manageTime', subject('RepairTicket', ticket)),
         rules: {
           shiftStartMinutes: this.settings.get('timelog.shift_start'),
           shiftEndMinutes: this.settings.get('timelog.shift_end'),
@@ -2570,7 +2611,14 @@ export class RepairsService {
       closedAt: ticket.closedAt?.toISOString() ?? null,
       cancellationReason: ticket.cancellationReason,
       remarks: ticket.remarks,
-      issues: ticket.issues.map((i) => formatIssue(i, typicalHours)),
+      issues: ticket.issues.map((i) =>
+        formatIssue(i, typicalHours, (earlier) =>
+          ability.can(
+            'read',
+            subject('RepairTicket', earlier as unknown as RepairTicket),
+          ),
+        ),
+      ),
       // Built from TicketAssignment, so callers see the same list as before (AC-5)
       mechanics: ticket.assignments.map((a) => ({
         id: a.mechanic.id,
@@ -2615,10 +2663,10 @@ export class RepairsService {
         // Spec 0038, 0002 AC-15 and AC-29: Send to outside shop and Bring back in house
         outsource:
           SENDABLE_STATUSES.includes(ticket.repairStatus) &&
-          ability.can('ticket.outsource', 'Permission'),
+          ability.can('outsource', target),
         bringBack:
           ticket.repairStatus === RepairStatus.OUTSOURCED &&
-          ability.can('ticket.outsource', 'Permission'),
+          ability.can('outsource', target),
       },
     };
 

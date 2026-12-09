@@ -104,9 +104,18 @@ export class ReferralIntakeService {
           },
         });
         await publish(tx, [queueMessage('referrals')]);
-        // Spec 0031: integration.respond holders hear of it; a resend never reaches here
+        // Spec 0031: integration.respond holders hear of it; a resend never reaches here.
+        // Spec 0046, AC-20: by the truck's home garage (none: only unlimited holders)
+        const truck = await tx.vehicle.findUnique({
+          where: { id: vehicleId },
+          select: { garageId: true },
+        });
         await this.notifications.notify(tx, { userId: null, name: 'VMMS' }, [
-          { type: 'referral.received', referralId: dto.referralId },
+          {
+            type: 'referral.received',
+            referralId: dto.referralId,
+            garageId: truck?.garageId ?? undefined,
+          },
         ]);
         return {
           referralId: dto.referralId,

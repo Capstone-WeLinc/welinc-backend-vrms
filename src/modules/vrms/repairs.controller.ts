@@ -167,8 +167,8 @@ export class RepairsController {
   // Everyone who appears in the audit log, for the Person filter
   @RequirePermission('audit.view')
   @Get('audit-logs/actors')
-  findAuditActors() {
-    return this.repairsService.findAuditActors();
+  findAuditActors(@CurrentAbility() ability: AppAbility) {
+    return this.repairsService.findAuditActors(ability);
   }
 
   // Spec 0036, AC-4: the timeline's category chips, for anyone who can open a ticket (before :id)
