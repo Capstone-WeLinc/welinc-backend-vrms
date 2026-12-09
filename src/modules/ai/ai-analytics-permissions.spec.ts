@@ -31,22 +31,9 @@ describe('AnalyticsController route permissions', () => {
   const proto = AnalyticsController.prototype;
   const handlers = handlersOf(proto);
 
-  // Spec 0038, 0001 AC-14 adds outsourcing; spec 0043 adds choices, numbers and number
-  it('serves the twelve analytics routes', () => {
-    expect([...handlers].sort()).toEqual([
-      'aging',
-      'choices',
-      'costTrends',
-      'garageCosts',
-      'issueFrequency',
-      'number',
-      'numbers',
-      'outsourcing',
-      'statusBreakdown',
-      'summary',
-      'vehicleKpis',
-      'velocity',
-    ]);
+  // Spec 0043, AC-21: only choices, numbers and number remain
+  it('serves the three analytics routes', () => {
+    expect([...handlers].sort()).toEqual(['choices', 'number', 'numbers']);
   });
 
   it.each(handlers)('%s needs analytics.view', (method) => {
