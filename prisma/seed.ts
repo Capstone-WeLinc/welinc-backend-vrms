@@ -12,6 +12,7 @@ import { seedKnowledge } from './seeds/knowledge.seed';
 import { seedPermissions } from './seeds/permissions.seed';
 import { seedSettings } from './seeds/settings.seed';
 import { seedNotifications } from './seeds/notifications.seed';
+import { seedPersonGarages } from './seeds/person-garages.seed';
 import { SEED, setStoryNow, storyNow } from './seeds/random';
 import {
   fleetFacts,
@@ -246,6 +247,8 @@ async function main() {
   await seedReports(prisma, now);
   // AC-12: the bell's recipients come from vrms_people, which the directory sync fills
   await syncDirectory();
+  // Spec 0046, AC-28: after the sync (rows need vrms_people), before the bell, which reads them
+  await seedPersonGarages(prisma);
   await seedNotifications(prisma, now);
   // Spec 0044, AC-4: after every other draw, so nothing before it moves
   await seedKnownFixes(prisma, now);

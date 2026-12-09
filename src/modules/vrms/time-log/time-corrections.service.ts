@@ -11,6 +11,7 @@ import { PrismaService } from '../../../shared/prisma.service';
 import { SettingsService } from '../../../settings/settings.service';
 import type { AuthUser } from '../../../auth/account-check';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { DENIED } from '../../../auth/permissions/permissions.guard';
 import { AuditEventData, auditData, timeEvent, whoName } from '../audit-events';
 import { isFinished } from '../ticket-statuses';
 import { lockPerson } from './clock-writes';
@@ -280,6 +281,10 @@ export class TimeCorrectionsService {
         throw new ForbiddenException(
           'You are not assigned to this repair ticket',
         );
+      }
+      // Spec 0046, Coverage: time fixes are checked on the ticket, so a garage limit applies
+      if (!ability.can('manageTime', subject('RepairTicket', ticket))) {
+        throw new ForbiddenException(DENIED);
       }
       if (isFinished(ticket.repairStatus) && !ticket.isUnlocked) {
         throw new ConflictException(

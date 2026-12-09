@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Query, Req } from '@nestjs/common';
 import type { AuthUser } from '../../auth/account-check';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
+import { assertEveryGarage } from '../vrms/ticket-access';
 import { CurrentAbility } from '../../auth/permissions/current-ability.decorator';
 import { RequirePermission } from '../../auth/permissions/permission.decorators';
 import { AnalyticsService } from './analytics.service';
@@ -10,7 +11,8 @@ import { ApiTags } from '@nestjs/swagger';
 import { ApiGenericErrors, ApiUserToken } from '../../openapi/decorators';
 
 // Spec 0013 and spec 0043: analytics.view opens every route (module analytics); peso figures
-// also need ticket.costs.view. Literal paths sit before `numbers/:key`.
+// also need ticket.costs.view. Literal paths sit before `numbers/:key`. Spec 0046: the old
+// routes (summary onward) count every garage, so until 0043 replaces them they need every garage.
 @ApiTags('Analytics')
 @ApiUserToken()
 @ApiGenericErrors()
@@ -54,6 +56,7 @@ export class AnalyticsController {
   @RequirePermission('analytics.view')
   @Get('summary')
   summary(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.summary(ability);
   }
 
@@ -61,48 +64,56 @@ export class AnalyticsController {
   @RequirePermission('analytics.view')
   @Get('outsourcing')
   outsourcing(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.outsourcing(ability);
   }
 
   @RequirePermission('analytics.view')
   @Get('cost-trends')
   costTrends(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.costTrends(ability);
   }
 
   @RequirePermission('analytics.view')
   @Get('vehicle-kpis')
   vehicleKpis(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.vehicleKpis(ability);
   }
 
   @RequirePermission('analytics.view')
   @Get('issue-frequency')
-  issueFrequency() {
+  issueFrequency(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.issueFrequency();
   }
 
   @RequirePermission('analytics.view')
   @Get('status-breakdown')
-  statusBreakdown() {
+  statusBreakdown(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.statusBreakdown();
   }
 
   @RequirePermission('analytics.view')
   @Get('garage-costs')
   garageCosts(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.garageCosts(ability);
   }
 
   @RequirePermission('analytics.view')
   @Get('aging')
-  aging() {
+  aging(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.aging();
   }
 
   @RequirePermission('analytics.view')
   @Get('velocity')
-  velocity() {
+  velocity(@CurrentAbility() ability: AppAbility) {
+    assertEveryGarage(ability);
     return this.analytics.velocity();
   }
 }

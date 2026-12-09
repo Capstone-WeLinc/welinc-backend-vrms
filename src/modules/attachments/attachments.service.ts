@@ -26,7 +26,7 @@ import {
   whoName,
 } from '../vrms/audit-events';
 import { workStarted } from '../vrms/apply-status-move';
-import { readableTickets } from '../vrms/ticket-access';
+import { atGarage, readableTickets } from '../vrms/ticket-access';
 import { isFinished, STATUS_LABELS } from '../vrms/ticket-statuses';
 import {
   type AddAction,
@@ -188,6 +188,7 @@ type Ticket = {
   id: string;
   repairStatus: RepairStatus;
   workStartedAt: Date | null;
+  garageId: string;
 };
 
 /** The ticket row as read under its lock. */
@@ -315,13 +316,19 @@ export function cleanFileName(original: string, ext: string, forceExt = false) {
   return name;
 }
 
-/** Spec 0038: the rights that widen who sees shop job paperwork. */
-export function jobFileRights(ability: AppAbility): JobFileRights {
+/**
+ * Spec 0038: the rights that widen who sees shop job paperwork. Spec 0046: on this ticket's
+ * garage, so a person borrowed onto another garage's ticket sees it as a mechanic does.
+ */
+export function jobFileRights(
+  ability: AppAbility,
+  garageId: string,
+): JobFileRights {
   return {
     canViewCosts: canViewCosts(ability),
-    outsource: ability.can('ticket.outsource', 'Permission'),
-    outsourceCosts: ability.can('ticket.outsource.costs', 'Permission'),
-    outsourceApprove: ability.can('ticket.outsource.approve', 'Permission'),
+    outsource: atGarage(ability, 'outsource', garageId),
+    outsourceCosts: atGarage(ability, 'outsourceCosts', garageId),
+    outsourceApprove: atGarage(ability, 'outsourceApprove', garageId),
   };
 }
 
@@ -418,7 +425,12 @@ export class AttachmentsService {
       scope && UUID.test(id)
         ? await this.prisma.repairTicket.findFirst({
             where: { id, AND: [scope] },
-            select: { id: true, repairStatus: true, workStartedAt: true },
+            select: {
+              id: true,
+              repairStatus: true,
+              workStartedAt: true,
+              garageId: true,
+            },
           })
         : null;
     if (!ticket) throw new NotFoundException('Repair ticket not found');
@@ -446,7 +458,9 @@ export class AttachmentsService {
   async list(ticketId: string, user: AuthUser, ability: AppAbility) {
     this.requireStore();
     const ticket = await this.findVisibleTicket(ability, ticketId);
-    const visible = visibleAttachmentWhere(jobFileRights(ability));
+    const visible = visibleAttachmentWhere(
+      jobFileRights(ability, ticket.garageId),
+    );
     const now = new Date();
 
     const [
@@ -472,14 +486,14 @@ export class AttachmentsService {
       this.liveCount(this.prisma, ticketId, DOCUMENT_KINDS),
       this.canAdd(ability, ticketId, 'VEHICLE_PHOTO'),
       this.canAdd(ability, ticketId, 'OTHER_DOCUMENT'),
-      this.evidence(ticketId, ticket.workStartedAt, ability),
+      this.evidence(ticketId, ticket.workStartedAt, ticket.garageId, ability),
     ]);
 
     const open = !isFinished(ticket.repairStatus);
     const rights: RemoveRights = {
       userId: user.sub,
       open,
-      removeAny: ability.can('removeAny', 'RepairTicket'),
+      removeAny: atGarage(ability, 'removeAny', ticket.garageId),
       add: { addFiles, addDocuments },
       workStartedAt: ticket.workStartedAt,
       protectBefore: this.settings.get('tickets.protect_before_photos'),
@@ -543,7 +557,7 @@ export class AttachmentsService {
     const jobId = dto.outsourcedJobId ?? null;
     if (jobId && dto.kind !== 'RECEIPT') throw jobReceiptOnly();
     const forJob =
-      jobId !== null && ability.can('ticket.outsource.costs', 'Permission');
+      jobId !== null && atGarage(ability, 'outsourceCosts', ticket.garageId);
 
     // AC-12b: the first failing check wins, in this order
     if (!forJob && !(await this.canAdd(ability, ticketId, earlyKind))) {
@@ -584,12 +598,12 @@ export class AttachmentsService {
         {
           userId: user.sub,
           open: true,
-          removeAny: ability.can('removeAny', 'RepairTicket'),
+          removeAny: atGarage(ability, 'removeAny', ticket.garageId),
           add: { addFiles: photo, addDocuments: !photo || forJob },
           workStartedAt: startedAt,
           protectBefore: this.settings.get('tickets.protect_before_photos'),
         },
-        await this.evidence(ticketId, startedAt, ability),
+        await this.evidence(ticketId, startedAt, ticket.garageId, ability),
       ),
       duplicate,
     });
@@ -801,11 +815,11 @@ export class AttachmentsService {
   ): Promise<void> {
     this.requireStore();
     const ticket = await this.findVisibleTicket(ability, ticketId);
-    const row = await this.findVisibleRow(ability, ticketId, attachmentId);
+    const row = await this.findVisibleRow(ability, ticket, attachmentId);
     if (row.deletedAt) return;
 
     // Spec 0018, AC-10: 403 NOT_YOUR_FILE, then 403 BEFORE_PHOTO_PROTECTED, then 409
-    let rights = await this.changeRights(user, ability, ticketId, row.kind);
+    let rights = await this.changeRights(user, ability, ticket, row.kind);
     // Spec 0038, 0003 AC-33: a shop job's receipts are the job's paperwork: its money right
     // removes any of them until the job closes, and then they stay
     if (row.kind === 'RECEIPT' && row.outsourcedJobId) {
@@ -816,7 +830,7 @@ export class AttachmentsService {
       if (job?.state === 'CLOSED' && !rights.removeAny) throw jobReceiptKept();
       if (
         job?.state !== 'CLOSED' &&
-        ability.can('ticket.outsource.costs', 'Permission')
+        atGarage(ability, 'outsourceCosts', ticket.garageId)
       ) {
         rights = { ...rights, removeAny: true };
       }
@@ -870,7 +884,7 @@ export class AttachmentsService {
   ): Promise<AttachmentView> {
     this.requireStore();
     const ticket = await this.findVisibleTicket(ability, ticketId);
-    const row = await this.findVisibleRow(ability, ticketId, attachmentId);
+    const row = await this.findVisibleRow(ability, ticket, attachmentId);
     if (row.deletedAt) throw attachmentNotFound();
     if (
       !isPhotoKind(row.kind) ||
@@ -879,13 +893,18 @@ export class AttachmentsService {
       throw notAPhotoMove();
     }
     const to = target as AttachmentKind;
-    const rights = await this.changeRights(user, ability, ticketId, row.kind);
+    const rights = await this.changeRights(user, ability, ticket, row.kind);
     if (row.kind === to) {
       return this.view(
         row,
         new Date(),
         rightsOn(rights, ticket),
-        await this.evidence(ticketId, ticket.workStartedAt, ability),
+        await this.evidence(
+          ticketId,
+          ticket.workStartedAt,
+          ticket.garageId,
+          ability,
+        ),
       );
     }
     this.checkChange(row, ticket, rights, 'move');
@@ -942,7 +961,12 @@ export class AttachmentsService {
         moved.row,
         new Date(),
         rightsOn(rights, moved.locked),
-        await this.evidence(ticketId, moved.locked.workStartedAt, ability),
+        await this.evidence(
+          ticketId,
+          moved.locked.workStartedAt,
+          ticket.garageId,
+          ability,
+        ),
       );
     } catch (error) {
       // A race the index caught answers like the duplicate check, never 500
@@ -954,16 +978,16 @@ export class AttachmentsService {
   /** The attachment when the caller may see it, deleted or not; else 404 (AC-16). */
   private async findVisibleRow(
     ability: AppAbility,
-    ticketId: string,
+    ticket: Ticket,
     attachmentId: string,
   ): Promise<Attachment> {
     const row = await this.prisma.attachment.findFirst({
       where: {
         id: attachmentId,
-        repairTicketId: ticketId,
+        repairTicketId: ticket.id,
         // A receipt or other document is 404 without ticket.costs.view (AC-16), shop job
         // paperwork aside (spec 0038, AC-3 and 0002 AC-28)
-        AND: [visibleAttachmentWhere(jobFileRights(ability))],
+        AND: [visibleAttachmentWhere(jobFileRights(ability, ticket.garageId))],
       },
     });
     if (!row) throw attachmentNotFound();
@@ -974,14 +998,15 @@ export class AttachmentsService {
   private async changeRights(
     user: AuthUser,
     ability: AppAbility,
-    ticketId: string,
+    ticket: Ticket,
     kind: AttachmentKind,
   ): Promise<ChangeRights> {
-    const removeAny = ability.can('removeAny', 'RepairTicket');
+    // Spec 0046: remove_any holds on the ticket's garage only
+    const removeAny = atGarage(ability, 'removeAny', ticket.garageId);
     // The add right only matters to an uploader without remove_any
     const hasAdd = removeAny
       ? false
-      : await this.canAdd(ability, ticketId, kind);
+      : await this.canAdd(ability, ticket.id, kind);
     const action = KIND_RULES[kind].addAction;
     return {
       userId: user.sub,
@@ -1143,6 +1168,7 @@ export class AttachmentsService {
   private async evidence(
     ticketId: string,
     workStartedAt: Date | null,
+    garageId: string,
     ability: AppAbility,
   ): Promise<Evidence> {
     const rows = await this.prisma.auditLog.findMany({
@@ -1152,8 +1178,9 @@ export class AttachmentsService {
       take: REJECTION_SCAN_ROWS,
     });
     return {
-      // The role level check: CASL's "not your own ticket" rule only applies to a ticket instance
-      verifier: ability.can('verify', 'RepairTicket'),
+      // The role level check: CASL's "not your own ticket" rule needs the ticket's assignments,
+      // which this garage level subject leaves out. Spec 0046: at the ticket's garage
+      verifier: atGarage(ability, 'verify', garageId),
       workStartedAt,
       returnedAt: lastReturnAt(rows),
     };

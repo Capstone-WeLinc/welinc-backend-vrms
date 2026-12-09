@@ -40,7 +40,17 @@ export const issueInclude = {
       select: {
         id: true,
         repairTicketId: true,
-        repairTicket: { select: { repairNumber: true, closedAt: true } },
+        repairTicket: {
+          select: {
+            repairNumber: true,
+            closedAt: true,
+            // Spec 0046, Coverage: whether the caller may open it
+            garageId: true,
+            assignments: {
+              select: { mechanic: { select: { authUserId: true } } },
+            },
+          },
+        },
       },
     },
   },
@@ -50,6 +60,13 @@ type IssueRow = Prisma.RepairIssueGetPayload<{
   include: (typeof issueInclude)['include'];
 }>;
 
+/** Spec 0046: the earlier ticket of a repeat, as the read check needs it. */
+export type EarlierTicket = {
+  id: string;
+  garageId: string;
+  assignments: { mechanic: { authUserId: string } }[];
+};
+
 const num = (value: Prisma.Decimal | null) =>
   value == null ? null : Number(value);
 
@@ -57,6 +74,7 @@ const num = (value: Prisma.Decimal | null) =>
 export function formatIssue(
   issue: IssueRow,
   typicalHours: Map<string, number | null>,
+  canOpen: (ticket: EarlierTicket) => boolean = () => true,
 ) {
   const entry = issue.knowledgeEntry;
   return {
@@ -95,6 +113,12 @@ export function formatIssue(
           repairNumber: issue.repeatOf.repairTicket.repairNumber,
           closedAt: issue.repeatOf.repairTicket.closedAt,
           byMeaning: issue.repeatMatch != null,
+          // Spec 0046, Coverage: matching looks at every garage; an earlier ticket the caller
+          // can't read shows as plain text
+          canOpen: canOpen({
+            ...issue.repeatOf.repairTicket,
+            id: issue.repeatOf.repairTicketId,
+          }),
         }
       : null,
     resolutionNote: issue.resolutionNote,

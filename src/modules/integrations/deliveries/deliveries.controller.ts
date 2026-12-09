@@ -28,6 +28,9 @@ import {
   ApiUserToken,
 } from '../../../openapi/decorators';
 import { DeliveriesService } from './deliveries.service';
+import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
+import { assertEveryGarage } from '../../vrms/ticket-access';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -96,14 +99,23 @@ export class DeliveriesController {
   @ApiErrors(400, [null])
   @RequirePermission('audit.view')
   @Get()
-  list(@Query() query: DeliveryListQueryDto) {
+  // Spec 0046, Coverage: deliveries span every garage, so each route needs every garage
+  list(
+    @Query() query: DeliveryListQueryDto,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    assertEveryGarage(ability);
     return this.deliveries.list(query);
   }
 
   @ApiErrors(404, ['DELIVERY_NOT_FOUND'])
   @RequirePermission('audit.view')
   @Get(':id')
-  detail(@Param('id', ParseUUIDPipe) id: string) {
+  detail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    assertEveryGarage(ability);
     return this.deliveries.detail(id);
   }
 
@@ -112,7 +124,12 @@ export class DeliveriesController {
   @RequirePermission('integration.respond')
   @HttpCode(200)
   @Post(':id/retry')
-  retry(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthRequest) {
+  retry(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    assertEveryGarage(ability);
     return this.deliveries.retry(id, req.user);
   }
 
@@ -126,7 +143,9 @@ export class DeliveriesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DismissDeliveryDto,
     @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
   ) {
+    assertEveryGarage(ability);
     return this.deliveries.dismiss(id, dto.reason, req.user);
   }
 }

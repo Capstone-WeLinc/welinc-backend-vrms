@@ -6,6 +6,7 @@ import { AuthVerifyModule } from './verify';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AccountCheck } from './account-check';
 import { PermissionMatrixService } from './permissions/permission-matrix.service';
+import { GarageAccess } from './permissions/garage-access.service';
 import { PermissionsController } from './permissions/permissions.controller';
 import { PermissionsGuard } from './permissions/permissions.guard';
 import { PermissionsService } from './permissions/permissions.service';
@@ -23,6 +24,7 @@ import { PermissionSyncJob } from './permissions/sync/permission-sync.job';
   providers: [
     AccountCheck,
     PermissionsService,
+    GarageAccess,
     PermissionMatrixService,
     // Suite spec 0013, AC-29: the matrix comes from welinc-auth every 60 s
     AuthPermissionsClient,
@@ -31,6 +33,6 @@ import { PermissionSyncJob } from './permissions/sync/permission-sync.job';
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
-  exports: [AccountCheck, PermissionsService],
+  exports: [AccountCheck, PermissionsService, GarageAccess],
 })
 export default class AuthModule {}

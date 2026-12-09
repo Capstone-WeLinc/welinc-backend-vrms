@@ -366,17 +366,28 @@ export async function queryAiGuides(
 export async function queryAnalyticsChoices(
   tx: Prisma.TransactionClient,
   scope: Prisma.Sql,
+  // Spec 0046, AC-21: a limited caller's garages; null lists every garage
+  garageIds: readonly string[] | null = null,
 ): Promise<{ garages: AnalyticsChoice[]; issueTypes: AnalyticsChoice[] }> {
+  const theirs =
+    garageIds === null
+      ? Prisma.sql`TRUE`
+      : garageIds.length === 0
+        ? Prisma.sql`FALSE`
+        : Prisma.sql`g.id IN (${Prisma.join(
+            garageIds.map((id) => Prisma.sql`${id}::uuid`),
+          )})`;
   const garages = await tx.$queryRaw<AnalyticsChoice[]>`
     SELECT g.id::text AS id, g.name
     FROM garages g
-    WHERE (g.is_active = TRUE AND g.deleted_at IS NULL)
+    WHERE ${theirs}
+      AND ((g.is_active = TRUE AND g.deleted_at IS NULL)
        OR EXISTS (
          SELECT 1 FROM repair_tickets t
          WHERE t.garage_id = g.id
            AND t.repair_status = 'CLOSED'
            AND ${scope}
-       )
+       ))
     ORDER BY g.name ASC`;
   const issueTypes = await tx.$queryRaw<AnalyticsChoice[]>`
     SELECT c.id::text AS id, c.name

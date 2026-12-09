@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { DENIED } from '../../../auth/permissions/permissions.guard';
 import { PrismaService } from '../../../shared/prisma.service';
 import {
   NotificationsService,
@@ -210,6 +211,10 @@ export class TransferRequestsService {
     const request = await this.waiting(id);
     const ticket = await this.readableTicket(request.repairTicketId, ability);
     if (!ability.can('decide', transferSubject(request))) throw ownTransfer();
+    // Spec 0046, Coverage: deciding is assigning, so it needs assign on this ticket's garage
+    if (!ability.can('assign', subject('RepairTicket', ticket))) {
+      throw new ForbiddenException(DENIED);
+    }
 
     const now = new Date();
     let replacementName: string | null = null;
@@ -330,6 +335,10 @@ export class TransferRequestsService {
     const request = await this.waiting(id);
     const ticket = await this.readableTicket(request.repairTicketId, ability);
     if (!ability.can('decide', transferSubject(request))) throw ownTransfer();
+    // Spec 0046, Coverage: deciding is assigning, so it needs assign on this ticket's garage
+    if (!ability.can('assign', subject('RepairTicket', ticket))) {
+      throw new ForbiddenException(DENIED);
+    }
 
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {

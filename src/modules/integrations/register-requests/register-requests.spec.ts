@@ -1,3 +1,4 @@
+import { defaultAbility } from '../../../auth/permissions/permissions.fake';
 import { Prisma } from '@prisma/client';
 import { normalizePlate, registerRequestPayload } from './register-requests';
 import { RegisterRequestsService } from './register-requests.service';
@@ -86,7 +87,7 @@ describe('RegisterRequestsService.create', () => {
   it('stores the request and queues REGISTER_REQUEST to VMMS in one transaction', async () => {
     const { prisma, deliveries } = fakePrisma();
     const service = new RegisterRequestsService(prisma as never);
-    await service.create(dto, user, NOW);
+    await service.create(dto, user, defaultAbility(user), NOW);
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0].data).toMatchObject({
       target: 'VMMS',
@@ -104,7 +105,9 @@ describe('RegisterRequestsService.create', () => {
   it('refuses a plate already in the fleet with 409 VEHICLE_EXISTS', async () => {
     const { prisma } = fakePrisma({ vehicle: { id: 'v1' } });
     const service = new RegisterRequestsService(prisma as never);
-    await expect(service.create(dto, user, NOW)).rejects.toMatchObject({
+    await expect(
+      service.create(dto, user, defaultAbility(user), NOW),
+    ).rejects.toMatchObject({
       response: { code: 'VEHICLE_EXISTS' },
     });
   });
@@ -116,7 +119,9 @@ describe('RegisterRequestsService.create', () => {
     });
     const { prisma, deliveries } = fakePrisma({ createError: unique });
     const service = new RegisterRequestsService(prisma as never);
-    await expect(service.create(dto, user, NOW)).rejects.toMatchObject({
+    await expect(
+      service.create(dto, user, defaultAbility(user), NOW),
+    ).rejects.toMatchObject({
       response: { code: 'REGISTER_REQUEST_PENDING' },
     });
     expect(deliveries).toHaveLength(0);

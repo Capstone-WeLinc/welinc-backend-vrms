@@ -39,6 +39,27 @@ const UNASSIGN_RELEASE = findMove(RepairStatus.ASSIGNED, RepairStatus.OPEN)!;
 
 export type ReleaseReason = LeaveReason;
 
+/**
+ * Spec 0046, AC-16: a caller limited to some garages. They read their garages' tickets plus the
+ * ones they are assigned to; every other open ticket is counted in `elsewhere`, never shown.
+ */
+export type GarageViewer = { garages: readonly string[]; userId: string };
+
+/** The open tickets a limited viewer is assigned to, for the "plus their own" half of the read rule. */
+async function viewerOwnTickets(
+  prisma: PrismaService,
+  viewer: GarageViewer,
+): Promise<Set<string>> {
+  const rows = await prisma.ticketAssignment.findMany({
+    where: {
+      mechanic: { authUserId: viewer.userId },
+      repairTicket: { repairStatus: { in: OPEN_STATUSES } },
+    },
+    select: { repairTicketId: true },
+  });
+  return new Set(rows.map((r) => r.repairTicketId));
+}
+
 /** One row of a person's open tickets on the Users page (feature 57). */
 export type OpenTicket = {
   id: string;
@@ -68,6 +89,8 @@ export type RosterRow = {
   isActive: boolean;
   /** Spec 0040: the home garage, or null. */
   garage: { id: string; name: string } | null;
+  /** Spec 0046, AC-16: open tickets the caller can't read ("1 at another garage"); 0 when unlimited. */
+  elsewhere: number;
 } & Workload;
 
 /** Suite spec 0013, AC-32: how far back the Chief's released notice looks, and its row cap. */
@@ -165,8 +188,16 @@ export class MechanicWorkService {
     return { garage };
   }
 
-  /** Every roster row with the statuses of its open assignments, one entry per assignment. */
-  private async rosterWithOpenStatuses() {
+  /**
+   * Every roster row with the statuses of its open assignments, one entry per assignment. Spec
+   * 0046, AC-16: for a limited viewer the workload counts only tickets they can read, the rest is
+   * `elsewhere`, and `inScope` says whether the person belongs to one of the viewer's garages
+   * (home there, no home garage, or on one of its open tickets).
+   */
+  private async rosterWithOpenStatuses(viewer?: GarageViewer) {
+    const own = viewer
+      ? await viewerOwnTickets(this.prisma, viewer)
+      : new Set<string>();
     const rows = await this.prisma.mechanic.findMany({
       select: {
         id: true,
@@ -180,24 +211,55 @@ export class MechanicWorkService {
         garage: { select: { id: true, name: true } },
         assignments: {
           where: { repairTicket: { repairStatus: { in: OPEN_STATUSES } } },
-          select: { repairTicket: { select: { repairStatus: true } } },
+          select: {
+            repairTicket: {
+              select: { id: true, repairStatus: true, garageId: true },
+            },
+          },
         },
       },
     });
-    return rows.map(({ assignments, ...row }) => ({
-      ...row,
-      ...workloadOf(assignments.map((a) => a.repairTicket.repairStatus)),
-    }));
+    return rows.map(({ assignments, ...row }) => {
+      const tickets = assignments.map((a) => a.repairTicket);
+      if (!viewer) {
+        return {
+          ...row,
+          ...workloadOf(tickets.map((t) => t.repairStatus)),
+          elsewhere: 0,
+          inScope: true,
+        };
+      }
+      const inGarages = (t: { garageId: string }) =>
+        viewer.garages.includes(t.garageId);
+      const readable = tickets.filter((t) => inGarages(t) || own.has(t.id));
+      return {
+        ...row,
+        ...workloadOf(readable.map((t) => t.repairStatus)),
+        elsewhere: tickets.length - readable.length,
+        inScope:
+          row.garage === null ||
+          viewer.garages.includes(row.garage.id) ||
+          tickets.some(inGarages),
+      };
+    });
   }
 
   /**
    * Feature 57: every mechanic's open work, keyed by welinc-auth user id, for the Users page.
    * Inactive rows are included: a person who left can still hold tickets an Admin kept.
    */
-  async workload() {
-    const rows = await this.rosterWithOpenStatuses();
+  async workload(viewer?: GarageViewer) {
+    const rows = await this.rosterWithOpenStatuses(viewer);
     return rows.map(
-      ({ authUserId, total, byStatus, occupied, assignable, garage }) => ({
+      ({
+        authUserId,
+        total,
+        byStatus,
+        occupied,
+        assignable,
+        garage,
+        elsewhere,
+      }) => ({
         authUserId,
         // Spec 0040: the home garage the Users page shows and sets
         garage,
@@ -206,6 +268,8 @@ export class MechanicWorkService {
         occupied,
         // Suite spec 0018 child 0002, AC-33: false for someone who lost ticket.assignable
         assignable,
+        // Spec 0046, AC-16: open tickets the caller can't read
+        elsewhere,
       }),
     );
   }
@@ -214,24 +278,28 @@ export class MechanicWorkService {
    * Spec 0022, AC-2: the Team section's roster. Every active person, plus an inactive one who
    * still holds an open ticket. Occupied comes from isOccupied through workloadOf.
    */
-  async listRoster(): Promise<RosterRow[]> {
-    const rows = await this.rosterWithOpenStatuses();
-    return rows
-      .filter((r) => r.isActive || r.total > 0)
-      .map((r) => ({
-        authUserId: r.authUserId,
-        mechanicId: r.id,
-        name: r.name,
-        email: r.email,
-        role: r.role,
-        isLead: r.isLead,
-        assignable: r.assignable,
-        isActive: r.isActive,
-        garage: r.garage,
-        occupied: r.occupied,
-        total: r.total,
-        byStatus: r.byStatus,
-      }));
+  async listRoster(viewer?: GarageViewer): Promise<RosterRow[]> {
+    const rows = await this.rosterWithOpenStatuses(viewer);
+    return (
+      rows
+        // Spec 0046, AC-16: a limited viewer's Team is their garages' people
+        .filter((r) => r.inScope && (r.isActive || r.total + r.elsewhere > 0))
+        .map((r) => ({
+          authUserId: r.authUserId,
+          mechanicId: r.id,
+          name: r.name,
+          email: r.email,
+          role: r.role,
+          isLead: r.isLead,
+          assignable: r.assignable,
+          isActive: r.isActive,
+          garage: r.garage,
+          occupied: r.occupied,
+          total: r.total,
+          byStatus: r.byStatus,
+          elsewhere: r.elsewhere,
+        }))
+    );
   }
 
   /**
@@ -240,14 +308,23 @@ export class MechanicWorkService {
    */
   async openTickets(
     authUserId: string,
-  ): Promise<{ mechanicId: string | null; tickets: OpenTicket[] }> {
+    viewer?: GarageViewer,
+  ): Promise<{
+    mechanicId: string | null;
+    tickets: OpenTicket[];
+    /** Spec 0046, AC-16: the person's open tickets the caller can't read, as a count. */
+    elsewhere: number;
+  }> {
     const mechanic = await this.prisma.mechanic.findUnique({
       where: { authUserId },
       select: { id: true },
     });
-    if (!mechanic) return { mechanicId: null, tickets: [] };
+    if (!mechanic) return { mechanicId: null, tickets: [], elsewhere: 0 };
 
-    const tickets = await this.prisma.repairTicket.findMany({
+    const own = viewer
+      ? await viewerOwnTickets(this.prisma, viewer)
+      : new Set<string>();
+    const all = await this.prisma.repairTicket.findMany({
       where: {
         repairStatus: { in: OPEN_STATUSES },
         assignments: { some: { mechanicId: mechanic.id } },
@@ -257,6 +334,7 @@ export class MechanicWorkService {
         repairNumber: true,
         repairStatus: true,
         updatedAt: true,
+        garageId: true,
         vehicle: { select: { plateNumber: true } },
         garage: { select: { name: true } },
         assignments: {
@@ -265,9 +343,13 @@ export class MechanicWorkService {
       },
       orderBy: { statusChangedAt: 'asc' },
     });
+    const tickets = viewer
+      ? all.filter((t) => viewer.garages.includes(t.garageId) || own.has(t.id))
+      : all;
 
     return {
       mechanicId: mechanic.id,
+      elsewhere: all.length - tickets.length,
       // Workflow order (In progress before For verification), oldest status change first within it
       tickets: tickets
         .map((t) => ({
@@ -292,9 +374,15 @@ export class MechanicWorkService {
    * left out. The person and reason come from the row itself, so they survive the person's erasure
    * as "Deleted user".
    */
-  async recentReleases(now = new Date()): Promise<ReleasedTicket[]> {
+  async recentReleases(
+    now = new Date(),
+    readable?: Prisma.RepairTicketWhereInput | null,
+  ): Promise<ReleasedTicket[]> {
+    // Spec 0046, Coverage: a limited caller sees releases of tickets they may read
+    if (readable === null) return [];
     const rows = await this.prisma.auditLog.findMany({
       where: {
+        ...(readable ? { repairTicket: readable } : {}),
         action: 'MECHANIC_UNASSIGNED',
         actorRole: 'SYSTEM',
         createdAt: { gte: new Date(now.getTime() - RELEASE_WINDOW_MS) },

@@ -9,6 +9,7 @@ import { FakeEmbeddings } from '../ai/embedding.fake';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import type { CreateRepairDto } from './dto/create-repair.dto';
 import { RepairsService } from './repairs.service';
+import { buildAbility } from '../../auth/permissions/ability.factory';
 import { driverForLicense } from './ticket-inputs';
 import { fakeNotifications } from '../notifications/notifications.fake';
 
@@ -39,7 +40,7 @@ const dto = {
 } as unknown as CreateRepairDto;
 
 const user = { sub: 'u1', email: 'a@b.c', name: 'Admin' } as never;
-const ability = {} as never;
+const ability = buildAbility('u1', new Set(['ticket.create']));
 
 function setup() {
   const prisma = {

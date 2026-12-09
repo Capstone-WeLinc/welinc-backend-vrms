@@ -10,6 +10,7 @@ import { OPEN_STATUSES } from '../ticket-statuses';
 import {
   type AppAbility,
   canViewCosts,
+  garagesOf,
 } from '../../../auth/permissions/ability.factory';
 import {
   VEHICLE_HISTORY_PAGE,
@@ -167,13 +168,31 @@ export class VehiclesService {
     const notFound = new NotFoundException('Vehicle not found');
     const vehicle = await this.prisma.vehicle.findUnique({
       where: { id },
-      select: { id: true },
+      select: { id: true, garageId: true },
     });
     if (!vehicle) throw notFound;
 
     const full =
       ability.can('ticket.view_all', 'Permission') ||
       ability.can('vehicle.manage', 'Permission');
+    // Spec 0046, AC-23: a limited person opens a truck whose home garage is theirs, or that has
+    // a ticket they may read, unless they hold vehicle.manage. Other garages' rows stay terse
+    const garages = garagesOf(ability);
+    if (
+      full &&
+      garages !== null &&
+      !ability.can('vehicle.manage', 'Permission') &&
+      !(vehicle.garageId && garages.includes(vehicle.garageId))
+    ) {
+      const scope = readableTickets(ability);
+      const readable = scope
+        ? await this.prisma.repairTicket.findFirst({
+            where: { AND: [scope, { vehicleId: id }] },
+            select: { id: true },
+          })
+        : null;
+      if (!readable) throw notFound;
+    }
     if (!full) {
       if (!ability.can('ticket.view', 'Permission')) throw notFound;
       const assigned = await this.prisma.repairTicket.findFirst({
@@ -260,10 +279,11 @@ export class VehiclesService {
           ? {
               kind: 'ticket' as const,
               at: entry.at.toISOString(),
+              // Spec 0046, AC-23: names and costs only on rows a limited person may read
               ticket: this.historyTicket(
                 entry.ticket,
-                full,
-                costs,
+                full && (garages === null || openable.has(entry.id)),
+                costs && (garages === null || openable.has(entry.id)),
                 openable.has(entry.id),
               ),
             }

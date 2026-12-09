@@ -1,4 +1,11 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { garageFilter, inCallerGarages } from '../../vrms/ticket-access';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import { whoName, type Actor } from '../../vrms/audit-events';
@@ -30,8 +37,17 @@ export class RegisterRequestsService {
   async create(
     dto: CreateRegisterRequestDto,
     user: Actor,
+    ability: AppAbility,
     now = new Date(),
   ): Promise<RegisterRequestView> {
+    // Spec 0046, AC-19: a limited person asks only for their own garages
+    if (dto.garageId && !inCallerGarages(ability, dto.garageId)) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'OTHER_GARAGE',
+        message: 'You can ask only for your own garages.',
+      });
+    }
     const plateNumber = normalizePlate(dto.plateNumber);
     const known = await this.prisma.vehicle.findFirst({
       where: {
@@ -100,14 +116,31 @@ export class RegisterRequestsService {
     }
   }
 
-  /** Waiting ones, plus those Ready in the last two weeks; newest first. */
-  async list(ids?: string[], now = new Date()): Promise<RegisterRequestView[]> {
+  /**
+   * Waiting ones, plus those Ready in the last two weeks; newest first. Spec 0046, Coverage: a
+   * limited caller (`viewer`) sees their garages' requests and their own.
+   */
+  async list(
+    ids?: string[],
+    now = new Date(),
+    viewer?: { ability: AppAbility; userId: string },
+  ): Promise<RegisterRequestView[]> {
     const since = new Date(now.getTime() - LIST_DAYS * 86_400_000);
+    const garageId = viewer ? garageFilter(viewer.ability) : undefined;
     const rows = await this.prisma.registerRequest.findMany({
       where: ids
         ? { id: { in: ids } }
         : {
             OR: [{ status: 'WAITING' }, { readyAt: { gte: since } }],
+            ...(garageId && viewer
+              ? {
+                  AND: [
+                    {
+                      OR: [{ garageId }, { requestedByUserId: viewer.userId }],
+                    },
+                  ],
+                }
+              : {}),
           },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 50,

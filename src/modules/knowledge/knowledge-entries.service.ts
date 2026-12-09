@@ -16,6 +16,7 @@ import { PrismaService } from '../../shared/prisma.service';
 import { SettingsService } from '../../settings/settings.service';
 import { FindEntriesQueryDto } from './dto/find-entries-query.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
+import { limitedTicketRows } from '../vrms/ticket-access';
 import { editsKnowledge, seesPartCosts } from './knowledge-actor';
 import { CONTENT_INCLUDE, contentFromEntry } from './knowledge-content';
 import { openChangeGroups } from './knowledge-ticket-changes';
@@ -264,7 +265,7 @@ export class KnowledgeEntriesService {
         threshold: this.settings.get('knowledge.repeat_threshold'),
         windowDays: this.settings.get('knowledge.repeat_window_days'),
       }),
-      editor ? this.recentTickets(id) : Promise.resolve(null),
+      editor ? this.recentTickets(id, ability) : Promise.resolve(null),
       loadDetailSignals(this.prisma, this.settings, id, editor, period),
     ]);
     const s = stats.get(id)!;
@@ -344,10 +345,17 @@ export class KnowledgeEntriesService {
     };
   }
 
-  /** The last 5 tickets with an issue linked to this entry (AC-15). */
-  private async recentTickets(entryId: string) {
+  /**
+   * The last 5 tickets with an issue linked to this entry (AC-15). Spec 0046, AC-24: a limited
+   * caller sees only tickets they may read.
+   */
+  private async recentTickets(entryId: string, ability: AppAbility) {
+    const readable = limitedTicketRows(ability);
+    if (!readable) return [];
     const tickets = await this.prisma.repairTicket.findMany({
-      where: { issues: { some: { knowledgeEntryId: entryId } } },
+      where: {
+        AND: [readable, { issues: { some: { knowledgeEntryId: entryId } } }],
+      },
       orderBy: { createdAt: 'desc' },
       take: 5,
       select: {

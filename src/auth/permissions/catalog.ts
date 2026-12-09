@@ -29,7 +29,7 @@ export const PERMISSION_CATALOG = [
   { key: 'ticket.verify' },
   { key: 'ticket.costs.view' },
   { key: 'ticket.costs.edit' },
-  // Spec 0019, AC-9: any open status, adding, removing or swapping
+  // Spec 0019, AC-9: any open status, adding, removing or swapping; spec 0046: move a ticket to another garage
   { key: 'ticket.assign' },
   // Suite spec 0018 child 0002, AC-33: the mechanic roster is everyone whose roles grant it
   { key: 'ticket.assignable' },
@@ -79,6 +79,9 @@ export const PERMISSION_CATALOG = [
   { key: 'knowledge.publish', module: 'knowledge' },
   // Suite spec 0013, AC-30, AC-31: the Users page as a team and work view (was users.manage)
   { key: 'team.manage' },
+  // Spec 0046: "Work in every garage" and "Set people's garages" (Admin on, locked for Admin)
+  { key: 'garages.all' },
+  { key: 'team.garages.manage' },
   { key: 'settings.manage' },
   { key: 'lookups.manage' },
 ] as const satisfies readonly PermissionEntry[];

@@ -3,6 +3,7 @@ import { Prisma, RepairPriority, RepairStatus } from '@prisma/client';
 import type { PermissionKey } from '../../auth/permissions/catalog';
 import {
   canViewCosts,
+  garagesOf,
   type AppAbility,
 } from '../../auth/permissions/ability.factory';
 import { readableTickets } from '../vrms/ticket-access';
@@ -199,14 +200,26 @@ export function canRunReport(
 /**
  * AC-32: the SQL form of readableTickets(ability), over `t` = repair_tickets. All tickets with
  * ticket.view_all, none when the caller reads none, else the tickets they are assigned to.
+ * Spec 0046, AC-21: a limited holder gets the tickets of their garages too, plus their own.
  */
 export function scopeSql(ability: AppAbility, userId: string): Prisma.Sql {
   if (readableTickets(ability) === null) return Prisma.sql`FALSE`;
-  if (ability.can('ticket.view_all', 'Permission')) return Prisma.sql`TRUE`;
-  return Prisma.sql`t.id IN (
+  const garages = garagesOf(ability);
+  if (garages === null && ability.can('ticket.view_all', 'Permission')) {
+    return Prisma.sql`TRUE`;
+  }
+  const assigned = Prisma.sql`t.id IN (
     SELECT ta.repair_ticket_id FROM ticket_assignments ta
     JOIN mechanics m ON m.id = ta.mechanic_id
     WHERE m.auth_user_id = ${userId}::uuid)`;
+  if (garages === null) return assigned;
+  const inGarages =
+    garages.length === 0
+      ? Prisma.sql`FALSE`
+      : Prisma.sql`t.garage_id IN (${Prisma.join(
+          garages.map((id) => Prisma.sql`${id}::uuid`),
+        )})`;
+  return Prisma.sql`(${inGarages} OR ${assigned})`;
 }
 
 export function buildContext(
@@ -347,5 +360,6 @@ export function buildContext(
     dueSoonHours,
     usualTime,
     scope: scopeSql(ability, userId),
+    garages: garagesOf(ability),
   };
 }

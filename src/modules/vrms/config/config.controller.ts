@@ -15,14 +15,22 @@ import {
 } from '@nestjs/common';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
 import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
-import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import {
+  garagesOf,
+  type AppAbility,
+} from '../../../auth/permissions/ability.factory';
 import { ConfigService } from './config.service';
 import type { AuthUser } from '../../../auth/account-check';
 import { MechanicRoster } from '../mechanic-roster.service';
-import { MechanicWorkService } from '../mechanic-work.service';
+import {
+  MechanicWorkService,
+  type GarageViewer,
+} from '../mechanic-work.service';
+import { assertEveryGarage, readableTickets } from '../ticket-access';
 import { DirectorySync } from '../directory/directory-sync.service';
 import { PeopleCopy } from '../directory/people-copy';
 import { SetMechanicGarageDto } from '../dto/set-mechanic-garage.dto';
+import { SetPersonGaragesDto } from '../dto/set-person-garages.dto';
 import { ReleaseTicketsDto } from '../dto/release-tickets.dto';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -116,37 +124,64 @@ export class ConfigController {
     return this.peopleCopy.list();
   }
 
+  // PUT /vrms/people/:authUserId/garages (spec 0046, AC-7)
+  @RequirePermission('team.garages.manage')
+  @Put('people/:authUserId/garages')
+  setPersonGarages(
+    @Param('authUserId', ParseUUIDPipe) authUserId: string,
+    @Body() dto: SetPersonGaragesDto,
+    @Req() req: { user: AuthUser },
+  ) {
+    return this.peopleCopy.setGarages(authUserId, dto.garageIds, req.user);
+  }
+
   // GET /vrms/mechanics/workload (feature 57). Static path, so it sits before the :authUserId routes
   @RequirePermission('team.manage')
   @Get('mechanics/workload')
-  workload() {
-    return this.mechanicWork.workload();
+  workload(
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.mechanicWork.workload(viewerOf(ability, req.user.sub));
   }
 
   // GET /vrms/mechanics/roster (spec 0022, AC-2). The Team section's roster; static path, before :authUserId
   @RequirePermission('mechanics.view', 'team.manage')
   @Get('mechanics/roster')
-  roster() {
-    return this.mechanicWork.listRoster();
+  roster(
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.mechanicWork.listRoster(viewerOf(ability, req.user.sub));
   }
 
   // GET /vrms/mechanics/released (suite spec 0013, AC-32). The Chief dashboard's "Released after
   // account changes" notice; static path, before :authUserId
   @RequirePermission('mechanics.view', 'team.manage')
   @Get('mechanics/released')
-  released() {
-    return this.mechanicWork.recentReleases();
+  released(@CurrentAbility() ability: AppAbility) {
+    return this.mechanicWork.recentReleases(
+      new Date(),
+      garagesOf(ability) === null ? undefined : readableTickets(ability),
+    );
   }
 
   // GET /vrms/mechanics/:authUserId/open-tickets (feature 57; spec 0022, AC-3 opens it to mechanics.view)
   @RequirePermission('mechanics.view', 'team.manage')
   @Get('mechanics/:authUserId/open-tickets')
-  openTickets(@Param('authUserId', ParseUUIDPipe) authUserId: string) {
-    return this.mechanicWork.openTickets(authUserId);
+  openTickets(
+    @Param('authUserId', ParseUUIDPipe) authUserId: string,
+    @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.mechanicWork.openTickets(
+      authUserId,
+      viewerOf(ability, req.user.sub),
+    );
   }
 
-  // PUT /vrms/mechanics/:authUserId/garage (spec 0040, AC-4)
-  @RequirePermission('team.manage')
+  // PUT /vrms/mechanics/:authUserId/garage (spec 0040, AC-4; spec 0046, AC-9)
+  @RequirePermission('team.garages.manage')
   @Put('mechanics/:authUserId/garage')
   setGarage(
     @Param('authUserId', ParseUUIDPipe) authUserId: string,
@@ -171,7 +206,11 @@ export class ConfigController {
     @Param('authUserId', ParseUUIDPipe) authUserId: string,
     @Body() dto: ReleaseTicketsDto,
     @Req() req: { user: AuthUser },
+    @CurrentAbility() ability: AppAbility,
   ) {
+    // Spec 0046, Coverage: releasing every ticket touches every garage, so a person limited to
+    // some garages can't do it
+    assertEveryGarage(ability);
     return this.mechanicWork.release(authUserId, dto.reason, req.user);
   }
 
@@ -184,4 +223,13 @@ export class ConfigController {
   ) {
     return this.configService.listDrivers(q, ability);
   }
+}
+
+/** Spec 0046, AC-16: the caller as a limited viewer of the Team, or undefined for every garage. */
+function viewerOf(
+  ability: AppAbility,
+  userId: string,
+): GarageViewer | undefined {
+  const garages = garagesOf(ability);
+  return garages === null ? undefined : { garages, userId };
 }

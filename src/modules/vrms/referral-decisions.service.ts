@@ -40,6 +40,7 @@ import {
 } from './repairs.service';
 import { STALE_TICKET } from './ticket-knowledge';
 import { stampEdit } from './ticket-edits';
+import { assertTicketAction, inCallerGarages } from './ticket-access';
 import { OPEN_STATUSES } from './ticket-statuses';
 import {
   NotificationsService,
@@ -80,7 +81,7 @@ export class ReferralDecisionsService {
     user: Actor,
     ability: AppAbility,
   ) {
-    const referral = await this.waiting(id);
+    const referral = await this.waiting(id, ability);
     const ticket = await this.prisma.repairTicket.findFirst({
       where: {
         vehicleId: referral.vehicleId,
@@ -100,6 +101,9 @@ export class ReferralDecisionsService {
         'You are not assigned to this repair ticket',
       );
     }
+    // Spec 0046, Coverage: answering is checked on the ticket, so a limited holder answers only
+    // for their garages
+    assertTicketAction(ability, ticket, 'respond');
     if (ticket.updatedAt.toISOString() !== dto.updatedAt) {
       throw new ConflictException(STALE);
     }
@@ -223,8 +227,13 @@ export class ReferralDecisionsService {
   }
 
   /** AC-10: sent back with a reason, and VMMS is told in the same transaction. */
-  async reject(id: string, dto: RejectReferralDto, user: Actor) {
-    const referral = await this.waiting(id);
+  async reject(
+    id: string,
+    dto: RejectReferralDto,
+    user: Actor,
+    ability: AppAbility,
+  ) {
+    const referral = await this.waiting(id, ability);
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       await this.lockWaiting(tx, id);
@@ -254,11 +263,14 @@ export class ReferralDecisionsService {
     this.logger.log(
       `Referral ${referral.workOrderNumber} rejected by ${user.email}`,
     );
-    return this.referrals.detail(id);
+    return this.referrals.detail(id, ability);
   }
 
-  /** The checks outside the transaction: 404, then 409 when already decided. */
-  private async waiting(id: string) {
+  /**
+   * The checks outside the transaction: 404, then 409 when already decided. Spec 0046: a
+   * referral about a truck outside a limited caller's garages is 404, as in the list.
+   */
+  private async waiting(id: string, ability: AppAbility) {
     const referral = await this.prisma.referral.findUnique({
       where: { id },
       select: {
@@ -266,9 +278,10 @@ export class ReferralDecisionsService {
         vehicleId: true,
         workOrderNumber: true,
         maintenanceScheduleId: true,
+        vehicle: { select: { garageId: true } },
       },
     });
-    if (!referral) {
+    if (!referral || !inCallerGarages(ability, referral.vehicle.garageId)) {
       throw new NotFoundException({
         statusCode: 404,
         code: 'REFERRAL_NOT_FOUND',

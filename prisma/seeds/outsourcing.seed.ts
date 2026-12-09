@@ -35,7 +35,7 @@ import { ticketTotal } from '../../src/modules/vrms/ticket-total';
 import { SETTINGS_CATALOG } from '../../src/settings/catalog';
 import { storageEnv } from './photos.seed';
 import { DAY, HOUR, manilaDateKey, SEED } from './random';
-import { CHIEF, seedActor, VRMS_ADMIN } from './shared-ids';
+import { chiefOf, seedActor, VRMS_ADMIN } from './shared-ids';
 import {
   inShopHours,
   type JobIntent,
@@ -219,7 +219,6 @@ export async function seedOutsourcing(
     overAuthorizedPercent: settingInt('outsource.overAuthorizedPercent'),
   };
   const admin = seedActor(VRMS_ADMIN.email);
-  const chief = seedActor(CHIEF.email);
 
   const reasons = await prisma.lookupValue.findMany({
     where: { list: 'outsource_reason', isActive: true },
@@ -826,7 +825,10 @@ export async function seedOutsourcing(
     const money = terms(spec, 'cancelled', 0);
     const expectedAt = inShopHours(sentAt + spec.promisedDays[1] * DAY);
     const assigned = list.find((r) => r.action === 'MECHANIC_ASSIGNED');
-    const sender = assigned ? actorOf(assigned) : chief;
+    // Spec 0046: the ticket's own garage chief, never another garage's
+    const sender = assigned
+      ? actorOf(assigned)
+      : seedActor(chiefOf(t.garage.name));
     const keepCosts = list.some(
       (r) => r.action === 'COST_UPDATE' && +r.createdAt <= sentAt,
     );
@@ -997,7 +999,7 @@ export async function seedOutsourcing(
 
       const sender = (() => {
         const assigned = list.find((r) => r.action === 'MECHANIC_ASSIGNED');
-        return assigned ? actorOf(assigned) : chief;
+        return assigned ? actorOf(assigned) : seedActor(chiefOf(t.garage.name));
       })();
       const keepCosts = list.some(
         (r) => r.action === 'COST_UPDATE' && +r.createdAt <= sentAt,
@@ -1249,6 +1251,8 @@ export async function seedOutsourcing(
     while (trucks.length && !placed) {
       const truck = trucks.shift()!;
       const last = truck.last;
+      // Spec 0046: the ticket's garage chief sends and closes its outside job
+      const chief = seedActor(chiefOf(last.garage.name));
       let sentAt: number;
       let expectedAt: number;
       if (intent === 'awaiting') {

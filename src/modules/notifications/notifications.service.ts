@@ -49,6 +49,11 @@ export type NotifyEvent = {
   mechanicIds?: string[];
   /** The change itself: old and new priority or date, remarks, reason, BMS job order. */
   data?: NotificationData;
+  /**
+   * Spec 0046, AC-20: the garage of an event with no ticket (a referral, retirement or register
+   * request names its truck's garage). A ticket's own garage wins when both are set.
+   */
+  garageId?: string;
 };
 
 /**
@@ -93,6 +98,7 @@ type TicketSnapshot = {
   /** Spec 0038: the latest shop job's sender and closer, while it is open or just closed. */
   outsourceSender: string | null;
   outsourceCloser: string | null;
+  garageId: string;
 };
 
 /**
@@ -249,6 +255,7 @@ export class NotificationsService {
     db: Tx,
     key: PermissionKey,
     exceptUserId: string | null,
+    garageId?: string,
   ): Promise<number> {
     const roles = this.permissions.rolesHolding(key);
     if (!roles.length) return 0;
@@ -258,8 +265,33 @@ export class NotificationsService {
         deleted: false,
         roles: { hasSome: roles },
         ...(exceptUserId ? { authUserId: { not: exceptUserId } } : {}),
+        // Spec 0046, Coverage: only approvers who can act on this ticket's garage
+        ...(garageId === undefined ? {} : this.inGarage(garageId)),
       },
     });
+  }
+
+  /**
+   * Spec 0046, AC-20: who hears of an event in `garageId` (null: an event with no garage). Kept:
+   * everyone not limited (holds garages.all through any role, or lacks ticket.view_all, as
+   * GarageAccess decides), and limited people given that garage. Before garages.all has
+   * synced nobody is limited (AC-26).
+   */
+  private inGarage(garageId: string | null): Prisma.VrmsPersonWhereInput {
+    if (!this.permissions.hasSynced('garages.all')) return {};
+    return {
+      OR: [
+        { roles: { hasSome: this.permissions.rolesHolding('garages.all') } },
+        {
+          NOT: {
+            roles: {
+              hasSome: this.permissions.rolesHolding('ticket.view_all'),
+            },
+          },
+        },
+        ...(garageId ? [{ personGarages: { some: { garageId } } }] : []),
+      ],
+    };
   }
 
   private async recipients(
@@ -318,7 +350,13 @@ export class NotificationsService {
     const roles = this.permissions.rolesHolding(rule.key);
     if (!roles.length) return [];
     const people = await tx.vrmsPerson.findMany({
-      where: { isActive: true, deleted: false, roles: { hasSome: roles } },
+      where: {
+        isActive: true,
+        deleted: false,
+        roles: { hasSome: roles },
+        // Spec 0046, AC-20: the ticket's garage, else the event's own (a truck's garage)
+        ...this.inGarage(ticket?.garageId ?? event.garageId ?? null),
+      },
       select: { authUserId: true },
     });
     return people.map((p) => p.authUserId);
@@ -340,6 +378,7 @@ export class NotificationsService {
         priority: true,
         dueAt: true,
         repairStatus: true,
+        garageId: true,
         vehicle: { select: { plateNumber: true } },
         issues: {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -371,6 +410,7 @@ export class NotificationsService {
         assigned: row.assignments.map((a) => a.mechanic.authUserId),
         outsourceSender: liveJob(row)?.sentByUserId ?? null,
         outsourceCloser: liveJob(row)?.closedByUserId ?? null,
+        garageId: row.garageId,
       });
     }
     return map;

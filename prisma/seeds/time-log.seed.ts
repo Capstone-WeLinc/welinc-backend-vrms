@@ -12,7 +12,7 @@ import {
   progressPeriods,
 } from '../../src/modules/vrms/time-log/time-rules';
 import { between, chance, DAY, HOUR, uuid } from './random';
-import { CHIEF, seedActor } from './shared-ids';
+import { chiefOf, seedActor, seedPersonByEmail } from './shared-ids';
 import { DEMO_MECHANICS } from './showcase';
 
 // Spec 0039, AC-33: a year of logged time behind the repair story. Each worked ticket gets entries
@@ -47,7 +47,13 @@ export type StoryTicket = {
   }[];
   issues: { id: string; hoursSpent: unknown }[];
   auditLogs: { changes: unknown; createdAt: Date }[];
+  /** Spec 0046: the ticket's garage, whose chief fixes its time (vrms.chief when absent) */
+  garage?: { name: string };
 };
+
+/** Spec 0046: the chief who fixes a ticket's time is its own garage's. */
+const timeChief = (ticket: Pick<StoryTicket, 'garage'> | undefined) =>
+  seedPersonByEmail(chiefOf(ticket?.garage?.name ?? ''));
 
 type Span = [number, number];
 export type PlannedEntry = Prisma.TimeEntryCreateManyInput & {
@@ -218,8 +224,8 @@ export function planTimeLog(
             entry.correctedAt = new Date(
               Math.min(end + between(1, 20) * HOUR, time.clock - MINUTE),
             );
-            entry.correctedByUserId = CHIEF.id;
-            entry.correctedByName = CHIEF.name;
+            entry.correctedByUserId = timeChief(ticket).id;
+            entry.correctedByName = timeChief(ticket).name;
           }
           entries.push(entry);
         }
@@ -246,8 +252,12 @@ export function planTimeLog(
       removedAt: new Date(
         Math.min(+twin.endedAt + 2 * HOUR, time.clock - MINUTE),
       ),
-      removedByUserId: CHIEF.id,
-      removedByName: CHIEF.name,
+      removedByUserId: timeChief(
+        tickets.find((t) => t.id === twin.repairTicketId),
+      ).id,
+      removedByName: timeChief(
+        tickets.find((t) => t.id === twin.repairTicketId),
+      ).name,
       removeReason: 'Clocked twice by mistake.',
     });
   }
@@ -267,6 +277,8 @@ export async function seedTimeLog(
     },
     select: {
       id: true,
+      // Spec 0046: time fixes are made by the ticket's garage chief
+      garage: { select: { name: true } },
       repairStatus: true,
       workStartedAt: true,
       closedAt: true,
@@ -326,8 +338,9 @@ export async function seedTimeLog(
       t.assignments.map((a) => [a.mechanicId, a.mechanic.name] as const),
     ),
   );
-  const chief = seedActor(CHIEF.email);
+  const garageOf = new Map(tickets.map((t) => [t.id, t.garage.name]));
   const fixes = plan.entries.flatMap((e) => {
+    const chief = seedActor(chiefOf(garageOf.get(e.repairTicketId) ?? ''));
     const at = (e.removedAt ?? e.correctedAt) as Date | null | undefined;
     if (!at) return [];
     const event = timeEvent(

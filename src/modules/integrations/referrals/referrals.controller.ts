@@ -3,6 +3,8 @@ import { ApiTags } from '@nestjs/swagger';
 import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
+import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
 import {
   ApiErrors,
   ApiGenericErrors,
@@ -37,14 +39,20 @@ export class ReferralsController {
 
   @RequirePermission('integration.respond')
   @Get()
-  list(@Query() query: ReferralListQueryDto) {
-    return this.referrals.list(query);
+  list(
+    @Query() query: ReferralListQueryDto,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.referrals.list(query, ability);
   }
 
   @ApiErrors(404, ['REFERRAL_NOT_FOUND'])
   @RequirePermission('integration.respond')
   @Get(':id')
-  detail(@Param('id', ParseUUIDPipe) id: string) {
-    return this.referrals.detail(id);
+  detail(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.referrals.detail(id, ability);
   }
 }

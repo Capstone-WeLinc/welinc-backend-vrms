@@ -80,6 +80,7 @@ type TicketInfo = {
   issue: string | null;
   /** Active mechanics on the ticket (the seed never changes a ticket's mechanics later). */
   mechanics: string[];
+  garageId: string;
 };
 
 const VRMS: Actor = { userId: null, name: 'VRMS' };
@@ -96,6 +97,7 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
   const tickets = await loadTickets(prisma);
   const verifiers = await holders(prisma, 'ticket.verify');
   const responders = await holders(prisma, 'integration.respond');
+  const reach = await garageReach(prisma);
   const dueSoonHours = await settingNumber(
     prisma,
     'tickets.due_soon_hours',
@@ -289,7 +291,14 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
         status.before === 'FOR_VERIFICATION' ||
         status.after === 'FOR_VERIFICATION'
       ) {
-        add('ticket.override_verification', at, verifiers, actor, ticket, data);
+        add(
+          'ticket.override_verification',
+          at,
+          reach(verifiers, ticket.garageId),
+          actor,
+          ticket,
+          data,
+        );
       }
     } else if (row.action === 'STATUS_CHANGE') {
       const status = change('repairStatus');
@@ -302,7 +311,13 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
           remarks: clip(row.note),
         });
       } else if (status.after === 'FOR_VERIFICATION') {
-        add('ticket.verify_requested', at, verifiers, actor, ticket);
+        add(
+          'ticket.verify_requested',
+          at,
+          reach(verifiers, ticket.garageId),
+          actor,
+          ticket,
+        );
       } else if (status.after === 'CLOSED') {
         add('ticket.verified', at, ticket.mechanics, actor, ticket);
       } else if (status.after === 'CANCELLED') {
@@ -396,13 +411,15 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
       workOrderNumber: true,
       findings: true,
       receivedAt: true,
+      vehicle: { select: { garageId: true } },
     },
   });
   for (const r of referrals) {
     add(
       'referral.received',
       r.receivedAt,
-      responders,
+      // Spec 0046, AC-20: a referral reaches its truck's garage
+      reach(responders, r.vehicle.garageId),
       { userId: null, name: 'VMMS' },
       null,
       {
@@ -426,7 +443,7 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
     add(
       'expedite.received',
       e.receivedAt,
-      responders,
+      reach(responders, tickets.get(e.repairTicketId)?.garageId ?? null),
       { userId: null, name: 'BMS' },
       tickets.get(e.repairTicketId) ?? null,
       { joNumber: e.jobOrderNumber, reason: clip(e.reason) },
@@ -448,7 +465,7 @@ export async function seedNotifications(prisma: PrismaClient, now: number) {
       add(
         'ticket.overdue',
         ticket.dueAt,
-        [...ticket.mechanics, ...verifiers],
+        [...ticket.mechanics, ...reach(verifiers, ticket.garageId)],
         VRMS,
         ticket,
         { dueAt },
@@ -493,6 +510,7 @@ async function loadTickets(
       createdAt: true,
       dueAt: true,
       priority: true,
+      garageId: true,
       vehicle: { select: { plateNumber: true } },
       issues: {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -518,9 +536,41 @@ async function loadTickets(
         plate: t.vehicle.plateNumber,
         issue: t.issues[0]?.category?.name ?? null,
         mechanics: t.assignments.map((a) => a.mechanic.authUserId),
+        garageId: t.garageId,
       },
     ]),
   );
+}
+
+/**
+ * Spec 0046, AC-20: who of `people` a notice by permission reaches at a garage: holders of
+ * garages.all through any role, and anyone given that garage. With garages.all not yet synced
+ * nobody is limited, as in the API.
+ */
+async function garageReach(
+  prisma: PrismaClient,
+): Promise<(people: string[], garageId: string | null) => string[]> {
+  const allRoles = await prisma.rolePermission.findMany({
+    where: { permission: 'garages.all', allowed: true },
+    select: { role: true },
+  });
+  if (!allRoles.length) return (people) => people;
+  const roles = new Set(allRoles.map((r) => r.role));
+  const [everywhere, given] = await Promise.all([
+    prisma.vrmsPerson.findMany({
+      where: { roles: { hasSome: [...roles] } },
+      select: { authUserId: true },
+    }),
+    prisma.personGarage.findMany({
+      select: { authUserId: true, garageId: true },
+    }),
+  ]);
+  const all = new Set(everywhere.map((p) => p.authUserId));
+  const at = new Set(given.map((g) => `${g.authUserId}|${g.garageId}`));
+  return (people, garageId) =>
+    people.filter(
+      (id) => all.has(id) || (garageId !== null && at.has(`${id}|${garageId}`)),
+    );
 }
 
 /** AC-3: the active VRMS people whose roles hold the key in the seeded matrix. */

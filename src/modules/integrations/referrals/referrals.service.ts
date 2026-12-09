@@ -4,8 +4,11 @@ import { PrismaService } from '../../../shared/prisma.service';
 import { decodeCursor, encodeCursor } from '../../vrms/audit-events';
 import { OPEN_STATUSES } from '../../vrms/ticket-statuses';
 import type { StoredFinding } from './referral-intake';
+import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import { garageFilter, inCallerGarages } from '../../vrms/ticket-access';
 
 // Spec 0029 (child 0002), AC-7: the Referrals tab's reads, for holders of integration.respond.
+// Spec 0046, Coverage: a limited holder sees the referrals of trucks in their garages.
 
 export type ReferralListQuery = {
   status?: ReferralStatus;
@@ -18,11 +21,16 @@ export class ReferralsService {
   constructor(private readonly prisma: PrismaService) {}
 
   /** Newest first; `status` defaults to WAITING. `waitingCount` is for the tab label. */
-  async list(query: ReferralListQuery) {
+  async list(query: ReferralListQuery, ability: AppAbility) {
     const status = query.status ?? 'WAITING';
+    const garageId = garageFilter(ability);
+    const mine: Prisma.ReferralWhereInput = garageId
+      ? { vehicle: { garageId } }
+      : {};
     const limit = Math.min(Math.max(query.limit ?? 25, 1), 100);
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     const where: Prisma.ReferralWhereInput = {
+      ...mine,
       status,
       ...(after
         ? {
@@ -49,7 +57,7 @@ export class ReferralsService {
           repairTicket: { select: { id: true, repairNumber: true } },
         },
       }),
-      this.prisma.referral.count({ where: { status: 'WAITING' } }),
+      this.prisma.referral.count({ where: { ...mine, status: 'WAITING' } }),
     ]);
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
@@ -74,7 +82,7 @@ export class ReferralsService {
   }
 
   /** One referral with its truck: garage and open ticket decide the side panel's action. */
-  async detail(id: string) {
+  async detail(id: string, ability: AppAbility) {
     const referral = await this.prisma.referral.findUnique({
       where: { id },
       include: {
@@ -101,7 +109,10 @@ export class ReferralsService {
         repairTicket: { select: { id: true, repairNumber: true } },
       },
     });
-    if (!referral) {
+    if (
+      !referral ||
+      !inCallerGarages(ability, referral.vehicle.garage?.id ?? null)
+    ) {
       throw new NotFoundException({
         statusCode: 404,
         code: 'REFERRAL_NOT_FOUND',

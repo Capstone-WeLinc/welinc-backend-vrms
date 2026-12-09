@@ -53,6 +53,8 @@ async function seeded(): Promise<Row[]> {
       { authUserId: 'left', roles: [] },
     ]),
     mechanic: found([{ authUserId: 'left', role: 'MECHANIC' }]),
+    // Spec 0046: no garages given
+    personGarage: none,
     appSetting: { findUnique: jest.fn().mockResolvedValue(null) },
     ticketAssignment: found([
       {

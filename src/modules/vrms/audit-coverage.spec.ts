@@ -78,6 +78,13 @@ const COVERAGE: Entry[] = [
     provedBy: 'vrms/mechanic-garage.spec.ts',
   },
   {
+    // Spec 0046, AC-10: about the garages a person handles, not a ticket
+    method: 'setGarages',
+    file: 'vrms/directory/people-copy.ts',
+    writes: ['PERSON_GARAGES_CHANGED'],
+    provedBy: 'vrms/person-garages.spec.ts',
+  },
+  {
     method: 'create',
     file: 'vrms/repairs.service.ts',
     writes: ['CREATED', 'MECHANIC_ASSIGNED'],

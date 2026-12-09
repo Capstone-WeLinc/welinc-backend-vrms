@@ -44,6 +44,8 @@ const KEYS = [
   'knowledge.edit',
   'knowledge.publish',
   'team.manage',
+  'garages.all',
+  'team.garages.manage',
   'settings.manage',
   'lookups.manage',
 ];
@@ -104,6 +106,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'ticket.files.remove_any',
       'ticket.time.manage',
       'ai.use',
+      'integration.respond',
       'analytics.view',
       'reports.view',
       'reports.export',
@@ -127,8 +130,10 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'knowledge.view',
       'knowledge.suggest',
     ]);
-    expect(defaultKeys(['ADMIN']).size).toBe(38);
+    expect(defaultKeys(['ADMIN']).size).toBe(40);
     expect(defaultKeys(['ADMIN']).has('ticket.work')).toBe(false);
+    expect(defaultKeys(['ADMIN']).has('garages.all')).toBe(true);
+    expect(defaultKeys(['ADMIN']).has('team.garages.manage')).toBe(true);
   });
 
   it('covers every catalog key and nothing else', () => {

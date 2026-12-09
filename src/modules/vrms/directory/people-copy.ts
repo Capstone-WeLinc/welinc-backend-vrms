@@ -1,6 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import type { AuthUser } from '../../../auth/account-check';
+import { PermissionsService } from '../../../auth/permissions/permissions.service';
 import { PrismaService } from '../../../shared/prisma.service';
+import { auditData, personGaragesEvent } from '../audit-events';
 import type { DirectoryUser } from './auth-directory.client';
 import {
   permissionsMessage,
@@ -10,6 +18,11 @@ import {
 // Suite spec 0014 (task 13a, "VRMS Users page source"): VRMS keeps every person who holds a VRMS
 // role, permanent or temporary, from the directory feed it already reads, and the Users page lists
 // them from here instead of welinc-auth's GET /auth/users.
+
+export type PersonGarageItem = {
+  id: string;
+  name: string;
+};
 
 /** One person on the Users page. `roles` keeps the `{ role, system }` shape the page reads. */
 export type TeamPerson = {
@@ -21,6 +34,8 @@ export type TeamPerson = {
   temporaryRoles: string[];
   isActive: boolean;
   deleted: boolean;
+  limited: boolean;
+  garages: PersonGarageItem[];
 };
 
 type Writer = Pick<Prisma.TransactionClient, 'vrmsPerson'>;
@@ -89,16 +104,30 @@ export async function sweepPeople(
   return count;
 }
 
-export function toTeamPerson(row: {
-  authUserId: string;
-  name: string;
-  email: string;
-  picture: string | null;
-  roles: string[];
-  temporaryRoles: string[];
-  isActive: boolean;
-  deleted: boolean;
-}): TeamPerson {
+/** Spec 0046: holds `ticket.view_all` and not `garages.all`; false before `garages.all` syncs (AC-26). */
+export function isLimitedPerson(
+  roles: readonly string[],
+  permissions: Pick<PermissionsService, 'hasSynced' | 'keysFor'>,
+): boolean {
+  if (!permissions.hasSynced('garages.all')) return false;
+  const keys = permissions.keysFor(roles);
+  return keys.has('ticket.view_all') && !keys.has('garages.all');
+}
+
+export function toTeamPerson(
+  row: {
+    authUserId: string;
+    name: string;
+    email: string;
+    picture: string | null;
+    roles: string[];
+    temporaryRoles: string[];
+    isActive: boolean;
+    deleted: boolean;
+    personGarages?: { garage: PersonGarageItem }[];
+  },
+  limited = false,
+): TeamPerson {
   return {
     id: row.authUserId,
     name: row.name,
@@ -108,18 +137,110 @@ export function toTeamPerson(row: {
     temporaryRoles: row.temporaryRoles,
     isActive: row.isActive,
     deleted: row.deleted,
+    limited,
+    garages: (row.personGarages ?? []).map((pg) => pg.garage),
   };
 }
 
 @Injectable()
 export class PeopleCopy {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly permissions: PermissionsService,
+  ) {}
 
   /** `GET /vrms/people`: everyone in the copy, by name then email. */
   async list(): Promise<TeamPerson[]> {
     const rows = await this.prisma.vrmsPerson.findMany({
+      include: {
+        personGarages: {
+          select: { garage: { select: { id: true, name: true } } },
+          orderBy: { garage: { name: 'asc' } },
+        },
+      },
       orderBy: [{ name: 'asc' }, { email: 'asc' }],
     });
-    return rows.map(toTeamPerson);
+    return rows.map((row) =>
+      toTeamPerson(row, isLimitedPerson(row.roles, this.permissions)),
+    );
+  }
+
+  /**
+   * Spec 0046, AC-7 and AC-10: replace the garages a person handles, record before and after,
+   * and signal their open tabs to reload `/vrms/permissions/me`.
+   */
+  async setGarages(
+    authUserId: string,
+    garageIds: readonly string[],
+    user: AuthUser,
+  ): Promise<{ garages: PersonGarageItem[] }> {
+    if (authUserId === user.sub) {
+      throw new ForbiddenException('You cannot change your own garages.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const person = await tx.vrmsPerson.findUnique({
+        where: { authUserId },
+        select: {
+          authUserId: true,
+          name: true,
+          personGarages: {
+            select: { garage: { select: { id: true, name: true } } },
+            orderBy: { garage: { name: 'asc' } },
+          },
+        },
+      });
+      if (!person) throw new NotFoundException('Person not found');
+
+      const before = person.personGarages
+        .map((row) => row.garage)
+        .sort((a, b) => a.name.localeCompare(b.name));
+      const heldById = new Map(before.map((g) => [g.id, g]));
+      const wantedIds = [...new Set(garageIds)];
+      const addedIds = wantedIds.filter((id) => !heldById.has(id));
+
+      const foundAdded =
+        addedIds.length > 0
+          ? await tx.garage.findMany({
+              where: {
+                id: { in: addedIds },
+                isActive: true,
+                deletedAt: null,
+              },
+              select: { id: true, name: true },
+            })
+          : [];
+      if (foundAdded.length !== addedIds.length) {
+        throw new BadRequestException('That garage is no longer available.');
+      }
+
+      if (addedIds.length === 0 && wantedIds.length === heldById.size) {
+        return { garages: before };
+      }
+
+      const addedById = new Map(foundAdded.map((g) => [g.id, g]));
+      const after = wantedIds
+        .map((id) => heldById.get(id) ?? addedById.get(id)!)
+        .sort((a, b) => a.name.localeCompare(b.name));
+
+      await tx.personGarage.deleteMany({ where: { authUserId } });
+      if (after.length > 0) {
+        await tx.personGarage.createMany({
+          data: after.map((g) => ({ authUserId, garageId: g.id })),
+        });
+      }
+      await tx.auditLog.create({
+        data: auditData(
+          user,
+          personGaragesEvent(
+            person.name,
+            before.map((g) => g.name),
+            after.map((g) => g.name),
+          ),
+          new Date(),
+        ),
+      });
+      await publish(tx, [permissionsMessage([authUserId])]);
+      return { garages: after };
+    });
   }
 }

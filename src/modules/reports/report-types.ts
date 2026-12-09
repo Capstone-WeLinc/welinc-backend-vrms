@@ -104,6 +104,8 @@ export type ReportContext = {
   usualTime: { minSamples: number; gapPercent: number };
   /** A SQL boolean over `t` (repair_tickets): the rows the caller may read (AC-32) */
   scope: Prisma.Sql;
+  /** Spec 0046: the garages a limited caller works in; null (or absent) for every garage */
+  garages?: readonly string[] | null;
 };
 
 /** A value as the database returns it; the engine turns dates into ISO strings. */
