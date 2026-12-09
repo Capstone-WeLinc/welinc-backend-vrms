@@ -13,7 +13,13 @@ import { seedPermissions } from './seeds/permissions.seed';
 import { seedSettings } from './seeds/settings.seed';
 import { seedNotifications } from './seeds/notifications.seed';
 import { SEED, setStoryNow, storyNow } from './seeds/random';
-import { fleetFacts, linkedTrucks, NO_FLEET } from './seeds/fleet';
+import {
+  fleetFacts,
+  linkedTrucks,
+  NO_FLEET,
+  SMALL_FLEET,
+  smallFleet,
+} from './seeds/fleet';
 import { syncDirectory } from './seeds/directory-sync';
 import { seedPhotos } from './seeds/photos.seed';
 import { seedTransfers } from './seeds/transfers.seed';
@@ -183,6 +189,8 @@ async function main() {
   // AC-5: checked before the first write, so a database with no linked trucks is left as it was
   const trucks = await linkedTrucks(prisma);
   if (!trucks.length) fail(NO_FLEET);
+  if (trucks.length < SMALL_FLEET)
+    console.warn(`Warning: ${smallFleet(trucks.length)}\n`);
 
   // Spec 0038, AC-8: VMMS's outside shops when route 8 answers, else the seed's own five shops
   const { shops, fromVmms } = await shopsAtSeedTime();

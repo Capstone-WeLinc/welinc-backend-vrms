@@ -8,6 +8,13 @@ import { around, between, manilaMonth } from './random';
 export const NO_FLEET =
   "No linked trucks with a garage. Run VMMS's seed and `npm run fleet:link -- --confirm` first.";
 
+/** The VMMS demo fleet holds about 36 trucks; far fewer means its seed or the link only half ran. */
+export const SMALL_FLEET = 20;
+
+export const smallFleet = (count: number) =>
+  `Only ${count} linked trucks (the VMMS demo fleet has about 36), so the seed makes few tickets and ` +
+  "Analytics and Reports look empty. Rerun VMMS's seed and `npm run fleet:link -- --confirm` for the full story.";
+
 export type SizeClass = 'small' | 'big';
 
 /** A linked truck plus the facts its history is built from, fixed per truck by the seed. */
