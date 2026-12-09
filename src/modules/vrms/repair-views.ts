@@ -23,6 +23,22 @@ export const REPAIR_VIEWS = [
 ] as const;
 export type RepairView = (typeof REPAIR_VIEWS)[number];
 
+/**
+ * Spec 0046, AC-12: the views about the caller's own work show it at every garage, so the top
+ * bar's garage picker leaves them alone.
+ */
+const OWN_WORK_VIEWS: ReadonlySet<RepairView> = new Set([
+  'mine',
+  'active',
+  'sentBack',
+  'done',
+]);
+
+/** Spec 0046, AC-12: whether the garage picker narrows this view (no view counts as All open). */
+export function followsPicker(view: RepairView | undefined): boolean {
+  return view === undefined || !OWN_WORK_VIEWS.has(view);
+}
+
 /** Spec 0027, AC-2: "In progress" for a mechanic is Assigned, In progress or On hold. */
 const ACTIVE_STATUSES: RepairStatus[] = [
   RepairStatus.ASSIGNED,

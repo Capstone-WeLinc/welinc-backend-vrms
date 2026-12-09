@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
@@ -24,6 +25,7 @@ import {
   RejectTransferDto,
   TransferQueueResponse,
 } from '../dto/transfer-requests.dto';
+import { PickedGarageQueryDto } from '../dto/picked-garage-query.dto';
 import { TicketDetailResponse } from '../repairs.response';
 import { TransferRequestsService } from './transfer-requests.service';
 
@@ -60,8 +62,11 @@ export class TransferRequestsController {
   @ApiOkResponse({ type: TransferQueueResponse })
   @RequirePermission('ticket.assign')
   @Get('transfer-requests')
-  list(@CurrentAbility() ability: AppAbility) {
-    return this.transfers.listWaiting(ability);
+  list(
+    @CurrentAbility() ability: AppAbility,
+    @Query() query: PickedGarageQueryDto,
+  ) {
+    return this.transfers.listWaiting(ability, query.garageId);
   }
 
   @ApiOkResponse({ type: TicketDetailResponse })

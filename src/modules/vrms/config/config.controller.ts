@@ -26,11 +26,16 @@ import {
   MechanicWorkService,
   type GarageViewer,
 } from '../mechanic-work.service';
-import { assertEveryGarage, readableTickets } from '../ticket-access';
+import {
+  assertEveryGarage,
+  pickedGarages,
+  readableTickets,
+} from '../ticket-access';
 import { DirectorySync } from '../directory/directory-sync.service';
 import { PeopleCopy } from '../directory/people-copy';
 import { SetMechanicGarageDto } from '../dto/set-mechanic-garage.dto';
 import { SetPersonGaragesDto } from '../dto/set-person-garages.dto';
+import { PickedGarageQueryDto } from '../dto/picked-garage-query.dto';
 import { ReleaseTicketsDto } from '../dto/release-tickets.dto';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -151,8 +156,14 @@ export class ConfigController {
   roster(
     @Req() req: { user: AuthUser },
     @CurrentAbility() ability: AppAbility,
+    @Query() query: PickedGarageQueryDto,
   ) {
-    return this.mechanicWork.listRoster(viewerOf(ability, req.user.sub));
+    // Spec 0046, AC-12 and AC-16: the picked garage's Team; one the caller doesn't have is empty
+    const garages = pickedGarages(ability, query.garageId);
+    if (query.garageId && garages?.length === 0) return [];
+    return this.mechanicWork.listRoster(
+      garages === null ? undefined : { garages, userId: req.user.sub },
+    );
   }
 
   // GET /vrms/mechanics/released (suite spec 0013, AC-32). The Chief dashboard's "Released after

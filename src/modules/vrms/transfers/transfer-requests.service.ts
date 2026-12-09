@@ -29,6 +29,7 @@ import type {
   RejectTransferDto,
   TransferQueueResponse,
 } from '../dto/transfer-requests.dto';
+import { pickedTicketWhere } from '../ticket-access';
 import { RepairsService, ticketInclude } from '../repairs.service';
 import {
   TRANSFERABLE_STATUSES,
@@ -425,13 +426,28 @@ export class TransferRequestsService {
 
   // ── The dashboard list (AC-13) ──────────────────────────────────────────────
 
-  async listWaiting(ability: AppAbility): Promise<TransferQueueResponse> {
-    if (!ability.can('read', 'RepairTicket')) {
+  async listWaiting(
+    ability: AppAbility,
+    garageId?: string,
+  ): Promise<TransferQueueResponse> {
+    // Spec 0046, Coverage: the requests the caller may decide, so by `assign` rather than `read`
+    // (a ticket they are borrowed for is readable but not theirs to decide); AC-12: the picker
+    if (
+      !ability.can('read', 'RepairTicket') ||
+      !ability.can('assign', 'RepairTicket')
+    ) {
       return { items: [], waitingCount: 0 };
     }
     const where: Prisma.TransferRequestWhereInput = {
       status: 'PENDING',
-      repairTicket: accessibleBy(ability, 'read').ofType('RepairTicket'),
+      repairTicket: {
+        AND: [
+          // Both: someone without ticket.view_all keeps an unconditional assign (spec 0046)
+          accessibleBy(ability, 'read').ofType('RepairTicket'),
+          accessibleBy(ability, 'assign').ofType('RepairTicket'),
+          pickedTicketWhere(ability, garageId),
+        ],
+      },
     };
     const [rows, waitingCount] = await Promise.all([
       this.prisma.transferRequest.findMany({

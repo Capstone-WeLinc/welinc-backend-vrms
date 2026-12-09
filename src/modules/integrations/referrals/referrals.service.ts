@@ -5,7 +5,7 @@ import { decodeCursor, encodeCursor } from '../../vrms/audit-events';
 import { OPEN_STATUSES } from '../../vrms/ticket-statuses';
 import type { StoredFinding } from './referral-intake';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
-import { garageFilter, inCallerGarages } from '../../vrms/ticket-access';
+import { inCallerGarages, pickedGarageFilter } from '../../vrms/ticket-access';
 
 // Spec 0029 (child 0002), AC-7: the Referrals tab's reads, for holders of integration.respond.
 // Spec 0046, Coverage: a limited holder sees the referrals of trucks in their garages.
@@ -14,6 +14,8 @@ export type ReferralListQuery = {
   status?: ReferralStatus;
   cursor?: string;
   limit?: number;
+  /** Spec 0046, AC-12: the top bar's picked garage. */
+  garageId?: string;
 };
 
 @Injectable()
@@ -23,7 +25,8 @@ export class ReferralsService {
   /** Newest first; `status` defaults to WAITING. `waitingCount` is for the tab label. */
   async list(query: ReferralListQuery, ability: AppAbility) {
     const status = query.status ?? 'WAITING';
-    const garageId = garageFilter(ability);
+    // Spec 0046, AC-12: the top bar's picked garage narrows it
+    const garageId = pickedGarageFilter(ability, query.garageId);
     const mine: Prisma.ReferralWhereInput = garageId
       ? { vehicle: { garageId } }
       : {};

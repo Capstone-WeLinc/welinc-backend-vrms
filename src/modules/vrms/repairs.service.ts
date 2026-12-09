@@ -98,12 +98,13 @@ import {
   assertTicketReadable,
   atGarage,
   inCallerGarages,
+  pickedTicketWhere,
   readableTickets,
 } from './ticket-access';
 import type { RepeatRule } from '../integrations/repeat-repairs';
 import { assertNoRetirementWaiting } from '../integrations/retirement-requests';
 import { referralLabel } from '../integrations/referrals/referral-intake';
-import { isInRoster, readView, viewWhere } from './repair-views';
+import { followsPicker, isInRoster, readView, viewWhere } from './repair-views';
 import {
   belowVmmsProblem,
   closingOdometerProblem,
@@ -977,14 +978,16 @@ export class RepairsService {
       ];
     }
 
-    if (garageId) where.garageId = garageId;
-
     // A filter inside the caller's scope, never a way around it
     if (mechanicId) where.assignments = { some: { mechanicId } };
 
     // The scope goes first; overdue only ever matches open tickets, whatever status was asked for
     where.AND = [
       scope,
+      // Spec 0046, AC-12: the picked garage, except on the views of the caller's own work
+      ...(garageId && followsPicker(view)
+        ? [pickedTicketWhere(ability, garageId)]
+        : []),
       ...(view ? [viewWhere(view, sub)] : []),
       ...(overdue
         ? [
@@ -1067,7 +1070,8 @@ export class RepairsService {
       ];
     }
 
-    if (garageId) where.garageId = garageId;
+    // Spec 0046, AC-12: the picked garage; one the caller doesn't have gives nothing
+    if (garageId) Object.assign(where, pickedTicketWhere(ability, garageId));
     if (verifiedBy) where.verifiedByUserId = verifiedBy;
     if (from || to)
       where.closedAt = { ...(from && { gte: from }), ...(to && { lt: to }) };

@@ -5,6 +5,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
@@ -22,6 +23,7 @@ import {
   DeclineExpediteDto,
   ExpediteRequestListResponse,
 } from './dto/expedite-decisions.dto';
+import { PickedGarageQueryDto } from './dto/picked-garage-query.dto';
 import { ExpediteDecisionsService } from './expedite-decisions.service';
 import { TicketDetailResponse } from './repairs.response';
 
@@ -41,8 +43,11 @@ export class ExpediteDecisionsController {
   @ApiOkResponse({ type: ExpediteRequestListResponse })
   @RequirePermission('integration.respond')
   @Get()
-  list(@CurrentAbility() ability: AppAbility) {
-    return this.decisions.listWaiting(ability);
+  list(
+    @CurrentAbility() ability: AppAbility,
+    @Query() query: PickedGarageQueryDto,
+  ) {
+    return this.decisions.listWaiting(ability, query.garageId);
   }
 
   @ApiOkResponse({ type: TicketDetailResponse })
