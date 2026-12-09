@@ -23,6 +23,7 @@ import { MechanicWorkService } from '../mechanic-work.service';
 import { DirectorySync } from '../directory/directory-sync.service';
 import { PeopleCopy } from '../directory/people-copy';
 import { SetMechanicGarageDto } from '../dto/set-mechanic-garage.dto';
+import { SetPersonGaragesDto } from '../dto/set-person-garages.dto';
 import { ReleaseTicketsDto } from '../dto/release-tickets.dto';
 import { ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import {
@@ -116,6 +117,17 @@ export class ConfigController {
     return this.peopleCopy.list();
   }
 
+  // PUT /vrms/people/:authUserId/garages (spec 0046, AC-7)
+  @RequirePermission('team.garages.manage')
+  @Put('people/:authUserId/garages')
+  setPersonGarages(
+    @Param('authUserId', ParseUUIDPipe) authUserId: string,
+    @Body() dto: SetPersonGaragesDto,
+    @Req() req: { user: AuthUser },
+  ) {
+    return this.peopleCopy.setGarages(authUserId, dto.garageIds, req.user);
+  }
+
   // GET /vrms/mechanics/workload (feature 57). Static path, so it sits before the :authUserId routes
   @RequirePermission('team.manage')
   @Get('mechanics/workload')
@@ -145,8 +157,8 @@ export class ConfigController {
     return this.mechanicWork.openTickets(authUserId);
   }
 
-  // PUT /vrms/mechanics/:authUserId/garage (spec 0040, AC-4)
-  @RequirePermission('team.manage')
+  // PUT /vrms/mechanics/:authUserId/garage (spec 0040, AC-4; spec 0046, AC-9)
+  @RequirePermission('team.garages.manage')
   @Put('mechanics/:authUserId/garage')
   setGarage(
     @Param('authUserId', ParseUUIDPipe) authUserId: string,

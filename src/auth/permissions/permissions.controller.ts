@@ -3,6 +3,7 @@ import { SettingsService } from '../../settings/settings.service';
 import { Authenticated, RequirePermission } from './permission.decorators';
 import { PermissionMatrixService } from './permission-matrix.service';
 import type { PermittedRequest } from './permissions.guard';
+import { GarageAccess } from './garage-access.service';
 import { PermissionsService } from './permissions.service';
 import { ApiTags } from '@nestjs/swagger';
 import { ApiGenericErrors, ApiUserToken } from '../../openapi/decorators';
@@ -18,6 +19,7 @@ import { isInRoster } from '../../modules/vrms/repair-views';
 export class PermissionsController {
   constructor(
     private readonly permissions: PermissionsService,
+    private readonly garageAccess: GarageAccess,
     private readonly matrix: PermissionMatrixService,
     private readonly settings: SettingsService,
     private readonly prisma: PrismaService,
@@ -29,11 +31,17 @@ export class PermissionsController {
   @Authenticated()
   @Get('me')
   async me(@Req() req: PermittedRequest) {
+    const keys = this.permissions.keysFor(req.user.roles.map((r) => r.role));
+    const [inRoster, garages] = await Promise.all([
+      isInRoster(this.prisma, req.user.sub),
+      this.garageAccess.meGarages(req.user.sub, keys),
+    ]);
     return {
-      keys: [...this.permissions.keysFor(req.user.roles.map((r) => r.role))],
+      keys: [...keys],
       version: this.permissions.currentVersion,
       modules: this.settings.modules(),
-      inRoster: await isInRoster(this.prisma, req.user.sub),
+      inRoster,
+      garages,
     };
   }
 

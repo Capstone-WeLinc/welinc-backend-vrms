@@ -260,6 +260,7 @@ model Garage {
   vehicles         Vehicle[]
   registerRequests RegisterRequest[]
   mechanics        Mechanic[]
+  personGarages    PersonGarage[]
 
   @@index([deletedAt])
   @@map("garages")
@@ -313,7 +314,23 @@ model VrmsPerson {
   deleted        Boolean
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  personGarages PersonGarage[]
+
   @@map("vrms_people")
+}
+
+// Spec 0046: the garages a limited person handles. Not the home garage (mechanics.garage_id).
+model PersonGarage {
+  authUserId String   @map("auth_user_id") @db.Uuid
+  garageId   String   @map("garage_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  person VrmsPerson @relation(fields: [authUserId], references: [authUserId], onDelete: Cascade)
+  garage Garage     @relation(fields: [garageId], references: [id], onDelete: Cascade)
+
+  @@id([authUserId, garageId])
+  @@index([garageId])
+  @@map("person_garages")
 }
 
 model Driver {

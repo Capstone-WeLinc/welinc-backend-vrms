@@ -48,6 +48,8 @@ const DEFAULTS: Record<PermissionKey, [boolean, boolean, boolean]> = {
   'knowledge.edit': [true, true, false],
   'knowledge.publish': [true, true, false],
   'team.manage': [true, false, false],
+  'garages.all': [true, false, false],
+  'team.garages.manage': [true, false, false],
   'settings.manage': [true, false, false],
   'lookups.manage': [true, true, false],
 };

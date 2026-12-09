@@ -1,5 +1,14 @@
+import { defaultKeys } from '../../../auth/permissions/permissions.fake';
+import type { PermissionsService } from '../../../auth/permissions/permissions.service';
+import type { PrismaService } from '../../../shared/prisma.service';
 import type { DirectoryUser } from './auth-directory.client';
-import { applyPerson, sweepPeople, toTeamPerson } from './people-copy';
+import {
+  PeopleCopy,
+  applyPerson,
+  isLimitedPerson,
+  sweepPeople,
+  toTeamPerson,
+} from './people-copy';
 
 // covers: suite spec 0014 task 13a (the Users page copy: who gets a row, erasure, the sweep, the
 // list shape)
@@ -163,12 +172,12 @@ describe('sweepPeople', () => {
 });
 
 describe('toTeamPerson', () => {
-  it('answers the id and the { role, system } shape the Users page reads', () => {
+  it('answers the id, roles, limited flag and garages shape the Users page reads', () => {
     expect(
       toTeamPerson({
         authUserId: 'u1',
-        name: 'Ana',
-        email: 'ana@welinc.com',
+        name: 'Crew One',
+        email: 'crew.one@welinc.com',
         picture: null,
         roles: ['MECHANIC'],
         temporaryRoles: [],
@@ -177,13 +186,107 @@ describe('toTeamPerson', () => {
       }),
     ).toEqual({
       id: 'u1',
-      name: 'Ana',
-      email: 'ana@welinc.com',
+      name: 'Crew One',
+      email: 'crew.one@welinc.com',
       picture: null,
       roles: [{ role: 'MECHANIC', system: 'VRMS' }],
       temporaryRoles: [],
       isActive: true,
       deleted: false,
+      limited: false,
+      garages: [],
     });
+  });
+});
+
+describe('PeopleCopy.list and isLimitedPerson (spec 0046, AC-8, AC-26)', () => {
+  const marikina = { id: 'g1', name: 'Marikina' };
+  const pulilan = { id: 'g2', name: 'Pulilan' };
+
+  function fakePerms(synced: boolean) {
+    return {
+      hasSynced: (key: string) => (key === 'garages.all' ? synced : true),
+      keysFor: (roles: readonly string[]) => {
+        if (roles.includes('C_PARTS_CLERK')) {
+          return new Set(['ticket.view', 'ticket.view_all'] as const);
+        }
+        return defaultKeys(roles);
+      },
+    } as unknown as PermissionsService;
+  }
+
+  it('marks nobody limited before garages.all has synced (AC-26)', () => {
+    const perms = fakePerms(false);
+    expect(isLimitedPerson(['ADMIN'], perms)).toBe(false);
+    expect(isLimitedPerson(['CHIEF_MECHANIC'], perms)).toBe(false);
+    expect(isLimitedPerson(['C_PARTS_CLERK'], perms)).toBe(false);
+    expect(isLimitedPerson(['MECHANIC'], perms)).toBe(false);
+  });
+
+  it('marks holders of ticket.view_all without garages.all limited once synced, and includes their garages', async () => {
+    const prisma = {
+      vrmsPerson: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            authUserId: 'u-admin',
+            name: 'Admin Account',
+            email: 'admin@welinc.com',
+            picture: null,
+            roles: ['ADMIN'],
+            temporaryRoles: [],
+            isActive: true,
+            deleted: false,
+            personGarages: [],
+          },
+          {
+            authUserId: 'u-chief',
+            name: 'Chief Account',
+            email: 'chief@welinc.com',
+            picture: null,
+            roles: ['CHIEF_MECHANIC'],
+            temporaryRoles: [],
+            isActive: true,
+            deleted: false,
+            personGarages: [{ garage: marikina }, { garage: pulilan }],
+          },
+          {
+            authUserId: 'u-clerk',
+            name: 'Clerk Account',
+            email: 'clerk@welinc.com',
+            picture: null,
+            roles: ['C_PARTS_CLERK'],
+            temporaryRoles: [],
+            isActive: true,
+            deleted: false,
+            personGarages: [],
+          },
+          {
+            authUserId: 'u-mech',
+            name: 'Mechanic Account',
+            email: 'mech@welinc.com',
+            picture: null,
+            roles: ['MECHANIC'],
+            temporaryRoles: [],
+            isActive: true,
+            deleted: false,
+            personGarages: [],
+          },
+        ]),
+      },
+    };
+    const copy = new PeopleCopy(
+      prisma as unknown as PrismaService,
+      fakePerms(true),
+    );
+
+    const list = await copy.list();
+    expect(
+      list.map((p) => ({ id: p.id, limited: p.limited, garages: p.garages })),
+    ).toEqual([
+      { id: 'u-admin', limited: false, garages: [] },
+      { id: 'u-chief', limited: true, garages: [marikina, pulilan] },
+      { id: 'u-clerk', limited: true, garages: [] },
+      { id: 'u-mech', limited: false, garages: [] },
+    ]);
   });
 });

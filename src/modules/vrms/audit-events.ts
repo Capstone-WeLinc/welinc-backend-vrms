@@ -80,6 +80,8 @@ export const AUDIT_ACTIONS = [
   'FIX_NOTE_CHECKED',
   // Spec 0040: a mechanic's home garage set or cleared (about no ticket)
   'MECHANIC_GARAGE_CHANGED',
+  // Spec 0046: the garages a person handles changed (about no ticket)
+  'PERSON_GARAGES_CHANGED',
   // Spec 0041, AC-25: a report file left the system (about no ticket)
   'REPORT_EXPORTED',
   // Spec 0041, AC-30: saved reports (about no ticket)
@@ -145,6 +147,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   MECHANIC_ASSIGNED: 'ASSIGNMENT',
   MECHANIC_UNASSIGNED: 'ASSIGNMENT',
   MECHANIC_GARAGE_CHANGED: 'ASSIGNMENT',
+  PERSON_GARAGES_CHANGED: 'ASSIGNMENT',
   TRANSFER_REQUESTED: 'ASSIGNMENT',
   TRANSFER_APPROVED: 'ASSIGNMENT',
   TRANSFER_DECLINED: 'ASSIGNMENT',
@@ -378,6 +381,28 @@ export function mechanicGarageEvent(
     changes: [
       { field: 'mechanic', before: mechanicName, after: mechanicName },
       { field: 'mechanicGarage', before, after },
+    ],
+    note: null,
+  };
+}
+
+/**
+ * Spec 0046, AC-10: whose garages were changed, and the joined garage names before and after.
+ */
+export function personGaragesEvent(
+  personName: string,
+  before: readonly string[],
+  after: readonly string[],
+): AuditEventData {
+  return {
+    action: 'PERSON_GARAGES_CHANGED',
+    changes: [
+      { field: 'person', before: personName, after: personName },
+      {
+        field: 'personGarages',
+        before: before.length > 0 ? before.join(', ') : null,
+        after: after.length > 0 ? after.join(', ') : null,
+      },
     ],
     note: null,
   };
