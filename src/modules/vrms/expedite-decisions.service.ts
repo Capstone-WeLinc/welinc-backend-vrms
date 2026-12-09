@@ -27,7 +27,7 @@ import { expediteView, requestSelect } from './expedite-views';
 import { RepairsService, ticketInclude } from './repairs.service';
 import { STALE_TICKET } from './ticket-knowledge';
 import { stampEdit } from './ticket-edits';
-import { assertTicketAction, garageFilter } from './ticket-access';
+import { assertTicketAction, pickedGarageFilter } from './ticket-access';
 import {
   NotificationsService,
   personActor,
@@ -63,8 +63,12 @@ export class ExpediteDecisionsService {
    * AC-18: every waiting request, oldest first, for the Admin dashboard. Spec 0046, Coverage: a
    * limited holder sees the requests on their garages' tickets.
    */
-  async listWaiting(ability: AppAbility): Promise<ExpediteRequestListResponse> {
-    const garageId = garageFilter(ability);
+  async listWaiting(
+    ability: AppAbility,
+    picked?: string,
+  ): Promise<ExpediteRequestListResponse> {
+    // AC-12: the top bar's picked garage narrows it
+    const garageId = pickedGarageFilter(ability, picked);
     const where: Prisma.ExpediteRequestWhereInput = {
       status: 'WAITING',
       ...(garageId ? { repairTicket: { garageId } } : {}),

@@ -1,21 +1,25 @@
-import { Controller, Get, Header, Req } from '@nestjs/common';
+import { Controller, Get, Header, Query, Req } from '@nestjs/common';
 import { ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../../auth/account-check';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../auth/permissions/current-ability.decorator';
 import { Authenticated } from '../../auth/permissions/permission.decorators';
 import { ApiGenericErrors, ApiUserToken } from '../../openapi/decorators';
+import { PickedGarageQueryDto } from './dto/picked-garage-query.dto';
 import { NavCountsService } from './nav-counts.service';
 
 /** `GET /vrms/nav/counts`: each present only for a sub page the caller can see. */
 export class NavCountsResponse {
-  @ApiProperty({ required: false, description: 'All open (ticket.view_all)' })
+  @ApiProperty({
+    required: false,
+    description: 'All open (ticket.view_all); follows garageId',
+  })
   open?: number;
 
   @ApiProperty({
     required: false,
     description:
-      'Waiting for sign off: For verification, minus tickets the caller is assigned to (ticket.view_all)',
+      'Waiting for sign off: For verification, minus tickets the caller is assigned to (ticket.view_all); follows garageId',
   })
   signoff?: number;
 
@@ -70,7 +74,8 @@ export class NavCountsController {
   counts(
     @Req() req: { user: AuthUser },
     @CurrentAbility() ability: AppAbility,
+    @Query() query: PickedGarageQueryDto,
   ) {
-    return this.navCounts.counts(req.user.sub, ability);
+    return this.navCounts.counts(req.user.sub, ability, query.garageId);
   }
 }

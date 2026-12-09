@@ -186,6 +186,21 @@ describe('NavCountsService', () => {
     expect(counts).toEqual({ open: 4, signoff: 4, mine: 4, suggestions: 2 });
   });
 
+  // Spec 0046, AC-13: All open and Waiting for sign off follow the picker, Assigned to me doesn't
+  it('narrows only the shared counts to the picked garage', async () => {
+    const prisma = fakePrisma(true);
+    await new NavCountsService(prisma as unknown as PrismaService).counts(
+      'c',
+      chief,
+      'g1',
+    );
+    const picked = { garageId: { in: ['g1'] } };
+    const [open, signoff, mine] = wheres(prisma) as { AND: unknown[] }[];
+    expect(open.AND).toContainEqual(picked);
+    expect(signoff.AND).toContainEqual(picked);
+    expect(mine.AND).not.toContainEqual(picked);
+  });
+
   it('gives an admin outside the roster no mine', async () => {
     const prisma = fakePrisma(false);
     const counts = await new NavCountsService(

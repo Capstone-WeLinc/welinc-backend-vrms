@@ -59,7 +59,7 @@ export async function stampEdit(
   ticket: { id: string; updatedAt: Date },
   user: Actor,
   now: Date,
-  data: Prisma.RepairTicketUpdateManyMutationInput = {},
+  data: Prisma.RepairTicketUncheckedUpdateManyInput = {},
   /** Spec 0021, AC-3b: the newest audit row the edit writes, when it writes several. */
   activityAt: Date = now,
 ): Promise<void> {

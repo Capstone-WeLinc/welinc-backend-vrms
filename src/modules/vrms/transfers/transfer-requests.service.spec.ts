@@ -1,5 +1,7 @@
 import type { HttpException } from '@nestjs/common';
 import { RepairStatus } from '@prisma/client';
+import { buildAbility } from '../../../auth/permissions/ability.factory';
+import type { PermissionKey } from '../../../auth/permissions/catalog';
 import { defaultAbility } from '../../../auth/permissions/permissions.fake';
 import { UserRole } from '../../../auth/built-in-roles.testing';
 import type { PrismaService } from '../../../shared/prisma.service';
@@ -394,5 +396,47 @@ describe('TransferRequestsService decisions (spec 0034)', () => {
     const { service } = setup();
     const e = await refusal(service.withdraw('r1', ana, ability(ana)));
     expect(e.getStatus()).toBe(403);
+  });
+});
+
+// Spec 0046, Coverage and AC-12: the dashboard list holds the requests the caller may decide
+describe('TransferRequestsService.listWaiting (spec 0046)', () => {
+  function listed() {
+    const findMany = jest.fn(() => Promise.resolve([]));
+    const prisma = {
+      transferRequest: { findMany, count: jest.fn(() => Promise.resolve(0)) },
+    };
+    const service = new TransferRequestsService(
+      prisma as unknown as PrismaService,
+      {} as RepairsService,
+      new FakeNotifications().asService(),
+    );
+    const ticketWhere = () =>
+      (
+        findMany.mock.calls[0] as unknown as [
+          { where: { repairTicket: { AND: unknown[] } } },
+        ]
+      )[0].where.repairTicket.AND;
+    return { service, ticketWhere };
+  }
+  const limited = buildAbility(
+    'u1',
+    new Set<PermissionKey>(['ticket.view', 'ticket.view_all', 'ticket.assign']),
+    ['g1'],
+  );
+
+  it('leaves out tickets the caller is only borrowed for', async () => {
+    const { service, ticketWhere } = listed();
+    await service.listWaiting(limited);
+    // The assign scope is the garage alone, without the "assigned to me" half of read
+    expect(ticketWhere()).toContainEqual({
+      OR: [{ garageId: { in: ['g1'] } }],
+    });
+  });
+
+  it('narrows to the picked garage, and gives none for one the caller lacks', async () => {
+    const { service, ticketWhere } = listed();
+    await service.listWaiting(limited, 'g2');
+    expect(ticketWhere()).toContainEqual({ garageId: { in: [] } });
   });
 });

@@ -543,10 +543,33 @@ describe('RepairsService.findAll', () => {
       },
       asAdmin,
     );
-    expect(whereOf(prisma.repairTicket.findMany)).toMatchObject({
+    const where = whereOf(prisma.repairTicket.findMany);
+    expect(where).toMatchObject({
       repairStatus: RepairStatus.IN_PROGRESS,
-      garageId: GARAGE,
       assignments: { some: { mechanicId: MECHANIC } },
+    });
+    expect(where.AND).toContainEqual({ garageId: { in: [GARAGE] } });
+  });
+
+  // Spec 0046, AC-12: the top bar's picker
+  it('leaves the views of the caller’s own work at every garage', async () => {
+    const { prisma, service } = listSetup();
+    await service.findAll({ view: 'active', garageId: GARAGE }, asAdmin, 'u1');
+    expect(whereOf(prisma.repairTicket.findMany).AND).not.toContainEqual({
+      garageId: { in: [GARAGE] },
+    });
+  });
+
+  it('gives nothing for a picked garage the limited caller does not have', async () => {
+    const { prisma, service } = listSetup();
+    const limited = buildAbility(
+      'chief',
+      new Set(['ticket.view', 'ticket.view_all'] as const),
+      ['00000000-0000-4000-8000-0000000000aa'],
+    );
+    await service.findAll({ garageId: GARAGE }, limited, 'chief');
+    expect(whereOf(prisma.repairTicket.findMany).AND).toContainEqual({
+      garageId: { in: [] },
     });
   });
 

@@ -213,6 +213,14 @@ export class TicketMechanicView {
 
   @ApiProperty()
   name!: string;
+
+  @ApiProperty({
+    type: Object,
+    nullable: true,
+    description:
+      "The mechanic's home garage (spec 0046, AC-15), null when none",
+  })
+  homeGarage!: { id: string; name: string } | null;
 }
 
 export class TicketPartView {
@@ -399,6 +407,9 @@ export class TicketView {
 
   @ApiProperty({ description: 'The garage name' })
   garageLocation!: string;
+
+  @ApiProperty({ description: 'The ticket garage (spec 0046, AC-15)' })
+  garage!: { id: string; name: string };
 
   @ApiProperty()
   odometerReading!: number;

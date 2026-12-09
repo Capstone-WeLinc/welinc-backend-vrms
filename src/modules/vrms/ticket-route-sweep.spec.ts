@@ -54,6 +54,7 @@ const TICKET_ROUTES: Record<string, AppAction> = {
   'PUT /vrms/repairs/:id/issues/:issueId/fix-note': 'verify',
   'PUT /vrms/repairs/:id/issues/:issueId/steps': 'editChecklist',
   'PATCH /vrms/repairs/:id/costs': 'editCosts',
+  'POST /vrms/repairs/:id/move-garage': 'assign',
   'PUT /vrms/repairs/:id/assignments': 'assign',
   'POST /vrms/repairs/:id/assignments': 'assign',
   'PATCH /vrms/repairs/:id/details': 'edit',

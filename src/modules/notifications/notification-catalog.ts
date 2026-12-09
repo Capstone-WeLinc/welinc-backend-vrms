@@ -19,6 +19,8 @@ export const NOTIFICATION_TYPES = [
   'ticket.verify_requested',
   'ticket.verified',
   'ticket.cancelled',
+  // Spec 0046, AC-18: a ticket moved to another garage
+  'ticket.moved_garage',
   // Spec 0033, AC-7: an Admin override
   'ticket.status_overridden',
   'ticket.override_verification',
@@ -347,6 +349,25 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
   },
   // Spec 0033, AC-7: an Admin status override. The mechanics always hear of it; the verifiers only
   // when it moves into or out of For verification, or closes (applyStatusMove decides)
+  // Spec 0046, AC-18: its mechanics and the new garage's assigners hear of the move
+  'ticket.moved_garage': {
+    label: 'A ticket moves to another garage',
+    group: 'Your work',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [
+      { kind: 'assigned' },
+      { kind: 'permission', key: 'ticket.assign' },
+    ],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: true,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `${s(d, 'repairNumber')} moved to ${s(d, 'garage')}`,
+      message: `${actor} moved it from ${s(d, 'fromGarage')} to ${s(d, 'garage')}: "${clip(d.reason)}"`,
+    }),
+  },
   'ticket.status_overridden': {
     label: "An Admin changes your ticket's status",
     group: 'Your work',
@@ -598,6 +619,8 @@ const EXAMPLE_DATA: NotificationData = {
   plate: 'ABC 1234',
   issue: 'Brakes',
   reason: 'Waiting on a part',
+  garage: 'Marikina',
+  fromGarage: 'Sta. Rosa',
   remarks: 'Please check the left side again',
   replacement: 'Sam Reyes',
   shop: 'Northside Auto Works',

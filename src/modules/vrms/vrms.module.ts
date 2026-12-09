@@ -14,6 +14,7 @@ import { NavCountsService } from './nav-counts.service';
 import { TicketTimelineService } from './ticket-timeline.service';
 import { RepairsService } from './repairs.service';
 import { TicketEditsService } from './ticket-edits.service';
+import { TicketMoveService } from './ticket-move.service';
 import { ChecklistEditsService } from './checklist-edits.service';
 import { ConfigController } from './config/config.controller';
 import { ConfigService } from './config/config.service';
@@ -73,6 +74,7 @@ import { TimeCorrectionsService } from './time-log/time-corrections.service';
     RepairsService,
     TicketTimelineService,
     TicketEditsService,
+    TicketMoveService,
     ChecklistEditsService,
     ConfigService,
     LookupsService,

@@ -3,8 +3,9 @@ import { KnowledgeReviewService } from '../knowledge/knowledge-review.service';
 import { SuggestionStatus } from '@prisma/client';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
-import { readableTickets } from './ticket-access';
+import { pickedTicketWhere, readableTickets } from './ticket-access';
 import {
+  followsPicker,
   isInRoster,
   viewAllowed,
   viewWhere,
@@ -44,8 +45,14 @@ export class NavCountsService {
    * Each ticket count is `count(where)` with the very where `GET /vrms/repairs?view=` uses
    * (`readableTickets` around `viewWhere`), so it always equals that list's total. They run in
    * one transaction, plus one count for suggestions. A user with no VRMS keys gets `{}`.
+   * `garageId` is the top bar's picker (spec 0046, AC-13): All open and Waiting for sign off
+   * follow it, the counts of the caller's own work don't.
    */
-  async counts(sub: string, ability: AppAbility): Promise<NavCounts> {
+  async counts(
+    sub: string,
+    ability: AppAbility,
+    garageId?: string,
+  ): Promise<NavCounts> {
     const caller: ViewCaller = {
       sub,
       ability,
@@ -60,7 +67,15 @@ export class NavCountsService {
     const results = await this.prisma.$transaction([
       ...views.map((view) =>
         this.prisma.repairTicket.count({
-          where: { AND: [scope!, viewWhere(view, sub)] },
+          where: {
+            AND: [
+              scope!,
+              viewWhere(view, sub),
+              ...(garageId && followsPicker(view)
+                ? [pickedTicketWhere(ability, garageId)]
+                : []),
+            ],
+          },
         }),
       ),
       ...(suggestions

@@ -1,6 +1,14 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
@@ -27,6 +35,11 @@ export class ReferralListQueryDto {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  // Spec 0046, AC-12: the top bar's picked garage
+  @IsOptional()
+  @IsUUID()
+  garageId?: string;
 }
 
 /** Spec 0029, AC-7 and AC-11: the Referrals tab on the Repairs page. */

@@ -8,7 +8,9 @@ import {
   type AppAbility,
   canViewCosts,
 } from '../../../auth/permissions/ability.factory';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
+import { pickedTicketWhere, readableTickets } from '../ticket-access';
 import { OutsideShopsService } from '../../integrations/fleet/outside-shops.service';
 import type { OutsideShop } from '../../integrations/fleet/vmms-fleet.client';
 import { OPEN_JOB_STATES, jobOrderNumber } from './outsource-rules';
@@ -39,8 +41,10 @@ export class OutsideShopsDirectoryService {
     period: string | undefined,
     ability: AppAbility,
     now = new Date(),
+    garageId?: string,
   ) {
     this.requireViewAll(ability);
+    const tickets = this.jobTickets(ability, garageId);
     const chosen = (period ?? 'quarter') as ShopPeriod;
     if (!SHOP_PERIODS.includes(chosen)) {
       throw new BadRequestException({
@@ -52,14 +56,17 @@ export class OutsideShopsDirectoryService {
     const [vmms, jobs] = await Promise.all([
       this.vmmsShops(),
       this.prisma.outsourcedJob.findMany({
-        where: from
-          ? {
-              OR: [
-                { sentAt: { gte: from } },
-                { state: { in: OPEN_JOB_STATES } },
-              ],
-            }
-          : {},
+        where: {
+          repairTicket: tickets,
+          ...(from
+            ? {
+                OR: [
+                  { sentAt: { gte: from } },
+                  { state: { in: OPEN_JOB_STATES } },
+                ],
+              }
+            : {}),
+        },
         select: {
           vmmsProviderId: true,
           shopName: true,
@@ -138,11 +145,15 @@ export class OutsideShopsDirectoryService {
     cursor: string | undefined,
     limit: number | undefined,
     ability: AppAbility,
+    garageId?: string,
   ) {
     this.requireViewAll(ability);
     const take = Math.min(Math.max(limit ?? JOBS_DEFAULT, 1), JOBS_MAX);
     const rows = await this.prisma.outsourcedJob.findMany({
-      where: { vmmsProviderId },
+      where: {
+        vmmsProviderId,
+        repairTicket: this.jobTickets(ability, garageId),
+      },
       orderBy: [{ sentAt: 'desc' }, { id: 'desc' }],
       take: take + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -181,6 +192,22 @@ export class OutsideShopsDirectoryService {
           seesSpend && j.finalCost != null ? Number(j.finalCost) : null,
       })),
       nextCursor: rows.length > take ? page[page.length - 1].id : null,
+    };
+  }
+
+  /**
+   * Spec 0046, Coverage and AC-12: the tickets whose jobs count, the ones the caller may read in
+   * the picked garage. requireViewAll runs first, so the read scope is never empty here.
+   */
+  private jobTickets(
+    ability: AppAbility,
+    garageId: string | undefined,
+  ): Prisma.RepairTicketWhereInput {
+    return {
+      AND: [
+        readableTickets(ability) ?? { id: { in: [] } },
+        pickedTicketWhere(ability, garageId),
+      ],
     };
   }
 

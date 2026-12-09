@@ -23,6 +23,7 @@ import {
 } from './seeds/fleet';
 import { syncDirectory } from './seeds/directory-sync';
 import { seedPhotos } from './seeds/photos.seed';
+import { seedGarageMoves } from './seeds/garage-moves.seed';
 import { seedTransfers } from './seeds/transfers.seed';
 import { seedTicketViews } from './seeds/views.seed';
 import { seedReports } from './seeds/reports.seed';
@@ -249,6 +250,8 @@ async function main() {
   await syncDirectory();
   // Spec 0046, AC-28: after the sync (rows need vrms_people), before the bell, which reads them
   await seedPersonGarages(prisma);
+  // Spec 0046, AC-28: lent mechanics and moved tickets, before the bell reads the tickets
+  await seedGarageMoves(prisma, now);
   await seedNotifications(prisma, now);
   // Spec 0044, AC-4: after every other draw, so nothing before it moves
   await seedKnownFixes(prisma, now);

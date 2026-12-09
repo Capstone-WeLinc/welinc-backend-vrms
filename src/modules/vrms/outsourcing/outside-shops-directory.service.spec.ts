@@ -100,3 +100,53 @@ describe('OutsideShopsDirectoryService.list', () => {
     expect((bad as HttpException).getStatus()).toBe(400);
   });
 });
+
+// Spec 0046, Coverage and AC-12: a limited Chief's figures and jobs count only the tickets they
+// may read, narrowed to the picked garage
+describe('OutsideShopsDirectoryService garages', () => {
+  const limited = buildAbility(
+    'u1',
+    new Set<PermissionKey>([
+      'ticket.view',
+      'ticket.view_all',
+      'ticket.outsource',
+    ]),
+    ['g1'],
+  );
+
+  function scoped() {
+    const findMany = jest.fn(() => Promise.resolve([]));
+    const prisma = {
+      outsourcedJob: { findMany },
+    } as unknown as PrismaService;
+    const fleet = new FakeFleet();
+    fleet.shops = [];
+    const service = new OutsideShopsDirectoryService(
+      prisma,
+      new OutsideShopsService(fleet.asClient()),
+    );
+    const ticketsWhere = () =>
+      JSON.stringify(
+        (findMany.mock.calls[0] as unknown as [{ where: unknown }])[0].where,
+      );
+    return { service, ticketsWhere };
+  }
+
+  it('limits the directory figures to the caller’s garages', async () => {
+    const { service, ticketsWhere } = scoped();
+    await service.list('all', limited);
+    expect(ticketsWhere()).toContain('"g1"');
+  });
+
+  it('gives no jobs for a picked garage the caller does not have', async () => {
+    const { service, ticketsWhere } = scoped();
+    await service.jobs(
+      '6f1c2a8e-4b1d-4c55-9a51-0c3e7b9d1a77',
+      undefined,
+      undefined,
+      limited,
+      'g2',
+    );
+    expect(ticketsWhere()).toContain('{"garageId":{"in":[]}}');
+  });
+});

@@ -36,6 +36,7 @@ export class OutsideShopsController {
     required: false,
     enum: ['month', 'quarter', 'year', 'all'],
   })
+  @ApiQuery({ name: 'garageId', required: false })
   @ApiErrors(400, [null])
   @ApiErrors(403, [null])
   @RequirePermission('ticket.outsource')
@@ -43,12 +44,15 @@ export class OutsideShopsController {
   list(
     @Query('period') period: string | undefined,
     @CurrentAbility() ability: AppAbility,
+    @Query('garageId', new ParseUUIDPipe({ optional: true }))
+    garageId: string | undefined,
   ) {
-    return this.directory.list(period, ability);
+    return this.directory.list(period, ability, new Date(), garageId);
   }
 
   @ApiOkResponse({ type: ShopJobsResponse })
   @ApiQuery({ name: 'cursor', required: false })
+  @ApiQuery({ name: 'garageId', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiErrors(400, [null])
   @ApiErrors(403, [null])
@@ -60,7 +64,15 @@ export class OutsideShopsController {
     cursor: string | undefined,
     @Query('limit', new DefaultValuePipe(20), ParseIntPipe) limit: number,
     @CurrentAbility() ability: AppAbility,
+    @Query('garageId', new ParseUUIDPipe({ optional: true }))
+    garageId: string | undefined,
   ) {
-    return this.directory.jobs(vmmsProviderId, cursor, limit, ability);
+    return this.directory.jobs(
+      vmmsProviderId,
+      cursor,
+      limit,
+      ability,
+      garageId,
+    );
   }
 }

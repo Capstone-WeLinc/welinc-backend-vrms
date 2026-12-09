@@ -101,6 +101,43 @@ export function inCallerGarages(
 }
 
 /**
+ * Spec 0046, AC-12: the garages a list shows once the top bar's picker is applied. No pick
+ * keeps the caller's own scope (null = every garage). A pick narrows it to that one garage, and a
+ * garage the caller doesn't have gives none, so a filter never widens what they may read.
+ */
+export function pickedGarages(
+  ability: AppAbility,
+  picked: string | undefined,
+): readonly string[] | null {
+  if (!picked) return garagesOf(ability);
+  return inCallerGarages(ability, picked) ? [picked] : [];
+}
+
+/**
+ * Spec 0046, AC-12: `garageFilter` with the picker applied, for rows that belong to a garage
+ * (a truck's referral, a ticket's expedite). Undefined means every garage.
+ */
+export function pickedGarageFilter(
+  ability: AppAbility,
+  picked: string | undefined,
+): { in: string[] } | undefined {
+  const garages = pickedGarages(ability, picked);
+  return garages === null ? undefined : { in: [...garages] };
+}
+
+/**
+ * Spec 0046, AC-12: the picker as a where on a ticket's garage, to sit beside `readableTickets`.
+ * `{}` when nothing is picked (the read scope already limits the caller).
+ */
+export function pickedTicketWhere(
+  ability: AppAbility,
+  picked: string | undefined,
+): Prisma.RepairTicketWhereInput {
+  if (!picked) return {};
+  return { garageId: { in: [...(pickedGarages(ability, picked) ?? [])] } };
+}
+
+/**
  * Spec 0046: a wider right on any ticket of `garageId`, for checks that need no ticket instance
  * (a page's flags, a role level right). It leaves out the ticket's assignments, so the rules that
  * look at them (`mine`, "nobody verifies their own work") don't apply here.
