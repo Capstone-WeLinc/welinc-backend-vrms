@@ -35,7 +35,7 @@ const DEFAULTS: Record<PermissionKey, [boolean, boolean, boolean]> = {
   'ai.use': [true, true, true],
   'integration.respond': [true, false, false],
   'audit.view': [true, false, false],
-  'analytics.view': [true, false, false],
+  'analytics.view': [true, true, false],
   'reports.view': [true, true, false],
   'reports.export': [true, true, false],
   'reports.manage': [true, false, false],

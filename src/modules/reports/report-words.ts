@@ -29,6 +29,12 @@ export function fileName(
 
 type Names = (ids: string[]) => Promise<string[]>;
 
+const FILTER_LABELS: Record<string, string> = {
+  dueResult: 'Due result',
+  repeatRepair: 'Comeback',
+  fixedFirstTime: 'Fixed first time',
+};
+
 export async function filtersInWords(
   prisma: PrismaService,
   def: ReportDefinition,
@@ -128,7 +134,7 @@ export async function filtersInWords(
       const names = await lookup[1](values);
       parts.push(`${lookup[0]}: ${names.join(', ') || 'no match'}`);
     } else {
-      const label = name === 'dueResult' ? 'Due result' : codeLabel(name);
+      const label = FILTER_LABELS[name] ?? codeLabel(name);
       parts.push(`${label}: ${values.map(codeLabel).join(', ')}`);
     }
   }

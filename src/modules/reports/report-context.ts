@@ -45,6 +45,8 @@ const FILTER_NAMES: FilterName[] = [
   'reasonId',
   'verifiedBy',
   'dueResult',
+  'repeatRepair',
+  'fixedFirstTime',
 ];
 const PERIOD_PARAMS = ['period', 'from', 'to'];
 
@@ -121,6 +123,12 @@ function checkValues(
     case 'dueResult':
       if (values.some((v) => !def.dueResults?.includes(v))) {
         badRequest('dueResult holds an unknown value.');
+      }
+      return values;
+    case 'repeatRepair':
+    case 'fixedFirstTime':
+      if (values.some((v) => v !== 'yes' && v !== 'no')) {
+        badRequest(`${name} is yes or no.`);
       }
       return values;
     default:

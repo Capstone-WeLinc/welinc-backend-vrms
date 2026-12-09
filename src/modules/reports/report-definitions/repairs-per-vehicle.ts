@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { ReportContext, ReportDefinition } from '../report-types';
+import { isRepeatTicketSql } from './issue-outcome-sql';
 import {
   allOf,
   column,
@@ -40,7 +41,7 @@ function source(ctx: ReportContext): Prisma.Sql {
         v.vehicle_type_id,
         (array_agg(g.name ORDER BY t.created_at DESC, t.id DESC))[1] AS garage,
         COUNT(*)::int AS repairs,
-        COUNT(*) FILTER (WHERE t.is_repeat_repair)::int AS repeats,
+        COUNT(*) FILTER (WHERE ${isRepeatTicketSql(ctx.filters.categoryId)})::int AS repeats,
         MAX(t.created_at) AS last_repair,
         COALESCE(SUM(t.total_cost), 0)::float8 AS total
       ${TICKET_FROM}
@@ -63,7 +64,7 @@ export const repairsPerVehicle: ReportDefinition = {
     column('vehicleType', 'Vehicle type', 'text'),
     column('garage', 'Garage', 'text'),
     column('repairs', 'Repairs', 'int'),
-    column('repeatRepairs', 'Repeat repairs', 'int'),
+    column('repeatRepairs', 'Comebacks', 'int'),
     column('daysInShop', 'Days in the shop', 'decimal'),
     column('lastRepair', 'Last repair', 'date'),
     column('totalCost', 'Total cost', 'peso', MONEY),
@@ -84,7 +85,7 @@ export const repairsPerVehicle: ReportDefinition = {
   },
   summary: [
     { id: 'trucks', label: 'Trucks repaired', type: 'int' },
-    { id: 'repeatRepairs', label: 'Repeat repairs', type: 'int' },
+    { id: 'repeatRepairs', label: 'Comebacks', type: 'int' },
     { id: 'daysInShop', label: 'Days in the shop', type: 'decimal' },
     { id: 'totalCost', label: 'Total cost', type: 'peso', ...MONEY },
   ],

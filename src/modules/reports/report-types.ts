@@ -32,6 +32,8 @@ export type FilterName =
   | 'reasonId'
   | 'verifiedBy'
   | 'dueResult'
+  | 'repeatRepair'
+  | 'fixedFirstTime'
   | 'dateBy'
   | 'group';
 
@@ -69,6 +71,8 @@ export type ReportFilters = {
   mechanicId?: string[];
   categoryId?: string[];
   sourcing?: string[];
+  repeatRepair?: string[];
+  fixedFirstTime?: string[];
   [name: string]: string[] | undefined;
 };
 

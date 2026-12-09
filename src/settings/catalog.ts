@@ -342,9 +342,9 @@ export const SETTINGS_CATALOG = [
     key: 'ai.repeat_match',
     kind: 'value',
     group: 'AI',
-    label: 'Repeat repair match needed',
+    label: 'Comeback match needed',
     description:
-      'How alike two issues must be to count as a repeat repair or as already open.',
+      'How alike two issues must be to count as a comeback or as already open.',
     type: 'int',
     default: 75,
     min: 50,
@@ -439,6 +439,21 @@ export const SETTINGS_CATALOG = [
     type: 'boolean',
     default: true,
     module: 'ai',
+  },
+  {
+    // Spec 0043, AC-7
+    key: 'analytics.min_repairs',
+    kind: 'value',
+    group: 'Analytics',
+    label: 'Repairs before a rate shows',
+    description:
+      'Closed repairs, issues or shown suggestions needed before Analytics shows a rate or average.',
+    type: 'int',
+    default: 5,
+    min: 3,
+    max: 50,
+    unit: 'repairs',
+    module: 'analytics',
   },
   {
     // Spec 0015, AC-4
@@ -584,9 +599,9 @@ export const SETTINGS_CATALOG = [
     key: 'tickets.repeat_repair_days',
     kind: 'value',
     group: 'Tickets',
-    label: 'Repeat repair window',
+    label: 'Comeback window',
     description:
-      'A problem on the same truck within this many days of a closed repair counts as a repeat repair.',
+      'A problem on the same truck within this many days of a closed repair counts as a comeback.',
     type: 'int',
     default: 30,
     min: 7,
