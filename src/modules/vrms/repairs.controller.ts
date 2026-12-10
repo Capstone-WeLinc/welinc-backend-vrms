@@ -43,7 +43,6 @@ import {
   SetMechanicsDto,
   TicketEditDto,
 } from './dto/edit-ticket.dto';
-import { AuditEventsQueryDto } from './dto/audit-events-query.dto';
 import { TimelineQueryDto } from './dto/timeline-query.dto';
 import { TicketTimelineService } from './ticket-timeline.service';
 import { ChangeDueDateDto, ResetDueDateDto } from './dto/due-date.dto';
@@ -148,30 +147,6 @@ export class RepairsController {
   ) {
     const result = await this.repairsService.findHistory(query, ability);
     return { ...result, data: await this.rowFacts.add(result.data) };
-  }
-
-  // Audit timeline, keyset paged (declared before :id)
-  @RequirePermission('audit.view')
-  @Get('audit-logs')
-  findAuditEvents(
-    @Query() query: AuditEventsQueryDto,
-    @CurrentAbility() ability: AppAbility,
-  ) {
-    return this.repairsService.findAuditEvents(query, ability);
-  }
-
-  // Spec 0021, AC-11: the categories and their event types, for building filters
-  @RequirePermission('audit.view')
-  @Get('audit-logs/catalog')
-  findAuditCatalog(@CurrentAbility() ability: AppAbility) {
-    return this.repairsService.findAuditCatalog(ability);
-  }
-
-  // Everyone who appears in the audit log, for the Person filter
-  @RequirePermission('audit.view')
-  @Get('audit-logs/actors')
-  findAuditActors(@CurrentAbility() ability: AppAbility) {
-    return this.repairsService.findAuditActors(ability);
   }
 
   // Spec 0036, AC-4: the timeline's category chips, for anyone who can open a ticket (before :id)

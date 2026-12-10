@@ -51,15 +51,13 @@ import {
   COST_FIELDS,
   garagesOf,
 } from '../../auth/permissions/ability.factory';
-import { scopeSql } from '../reports/report-context';
 import { PrismaService } from '../../shared/prisma.service';
 import {
+  AuditCategory,
   AuditEvent,
   AuditEventData,
-  auditCatalog,
   auditData,
   auditKindFilter,
-  auditRoleFilter,
   closedTicketTextEvent,
   costEvent,
   createdEvent,
@@ -118,7 +116,6 @@ import {
   driverForLicense,
   issueDescription,
 } from './ticket-inputs';
-import { AuditEventsQueryDto } from './dto/audit-events-query.dto';
 import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { waitingExpedites } from './expedite-views';
 import {
@@ -2205,37 +2202,22 @@ export class RepairsService {
 
   // ── Audit timeline (keyset paged, newest first) ──────────────────────────
 
+  /** One ticket's events, read by the ticket timeline (spec 0036). */
   async findAuditEvents(
-    query: AuditEventsQueryDto,
+    query: {
+      ticketId: string;
+      categories?: AuditCategory[];
+      cursor?: string;
+      limit?: number;
+    },
     ability: AppAbility,
   ): Promise<{ data: AuditEvent[]; nextCursor: string | null }> {
     const limit = query.limit ?? AUDIT_PAGE_SIZE;
-    const { from, to } = parseRange(query.from, query.to);
-    const repairNumber = query.repairNumber?.trim();
 
     const filters: Prisma.AuditLogWhereInput[] = [];
-    // Spec 0021, AC-9 and AC-10: categories and types as a union, the old `type` merged in
-    const types = [
-      ...new Set([...(query.types ?? []), ...(query.type ? [query.type] : [])]),
-    ];
-    const kind = auditKindFilter(query.categories, types);
+    const kind = auditKindFilter(query.categories);
     if (kind) filters.push(kind);
-    const role = auditRoleFilter(query.actorRole);
-    if (role) filters.push(role);
-    // The Person filter carries a welinc-auth user id (spec 0009, AC-10)
-    if (query.actorId) filters.push({ actorUserId: query.actorId });
-    if (from || to)
-      filters.push({
-        createdAt: { ...(from && { gte: from }), ...(to && { lt: to }) },
-      });
-    if (repairNumber && repairNumber.length >= 2) {
-      filters.push({
-        repairTicket: {
-          repairNumber: { contains: repairNumber, mode: 'insensitive' },
-        },
-      });
-    }
-    if (query.ticketId) filters.push({ repairTicketId: query.ticketId });
+    filters.push({ repairTicketId: query.ticketId });
     if (query.cursor) filters.push(olderThan(decodeCursor(query.cursor)));
     // Spec 0017, AC-16 and spec 0021, AC-12: document and cost events stay hidden without ticket.costs.view
     const hidden = hiddenAuditEvents(canViewCosts(ability));
@@ -2274,41 +2256,6 @@ export class RepairsService {
       nextCursor:
         rows.length > limit ? encodeCursor(page[page.length - 1]) : null,
     };
-  }
-
-  /** Spec 0021, AC-11: the categories with their types; COSTS left out without ticket.costs.view. */
-  findAuditCatalog(ability: AppAbility) {
-    return auditCatalog(canViewCosts(ability));
-  }
-
-  /**
-   * One entry per person who wrote an audit row, with the name and email of their newest row
-   * (spec 0009, AC-10). Rows with no user id (system events) are left out.
-   */
-  async findAuditActors(ability: AppAbility) {
-    // Spec 0046, Coverage: a limited holder's Person filter lists only who acted on their tickets
-    const scoped =
-      garagesOf(ability) === null
-        ? Prisma.sql`TRUE`
-        : Prisma.sql`repair_ticket_id IN (
-            SELECT t.id FROM repair_tickets t
-            WHERE ${scopeSql(ability, abilityUserId(ability) ?? '')})`;
-    const rows = await this.prisma.$queryRaw<
-      { userId: string; actorName: string | null; email: string | null }[]
-    >`
-      SELECT DISTINCT ON (actor_user_id)
-        actor_user_id AS "userId", actor_name AS "actorName", actor_email AS email
-      FROM audit_logs
-      WHERE actor_user_id IS NOT NULL AND ${scoped}
-      ORDER BY actor_user_id, created_at DESC, id DESC
-    `;
-    return rows
-      .map((r) => ({
-        id: r.userId,
-        name: r.actorName ?? r.email ?? '',
-        email: r.email,
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   // ── Private helpers ──────────────────────────────────────────────────────
@@ -2709,7 +2656,7 @@ export class RepairsService {
     };
 
     // The rest of the cost record follows the same key, as before the matrix (AC-14).
-    // A ticket's history is read from GET /vrms/repairs/audit-logs?ticketId=
+    // A ticket's history is read from GET /vrms/repairs/:id/timeline
     if (costs.has('totalCost')) {
       return {
         ...base,

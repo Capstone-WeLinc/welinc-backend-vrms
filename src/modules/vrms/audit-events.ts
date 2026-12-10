@@ -1149,18 +1149,12 @@ export function hiddenAuditEvents(
   };
 }
 
-/**
- * Suite spec 0018 child 0002, AC-34: the role filter takes any VRMS role code (built in or custom;
- * the page lists the live roles from welinc-auth's catalog) or SYSTEM, the "no actor" rule.
- */
-export const SYSTEM_ACTOR_ROLE = 'SYSTEM';
+/** Suite spec 0018 child 0002, AC-34: a role filter takes any VRMS role code, built in or custom. */
 export const AUDIT_ROLE_RE = /^[A-Z][A-Z0-9_]{1,29}$/;
-export type AuditRoleFilter = string;
 
 /**
- * Spec 0021, AC-9: the category, type and role filters. A row matches when its type is in `types`
- * or its category is in `categories`, expanded to one `action IN (...)` list. SYSTEM is the "no
- * actor" rule toAuditEvent uses. Null means no filter.
+ * Spec 0021, AC-9: the category and type filters. A row matches when its type is in `types`
+ * or its category is in `categories`, expanded to one `action IN (...)` list. Null means no filter.
  */
 export function auditKindFilter(
   categories: readonly AuditCategory[] = [],
@@ -1172,15 +1166,6 @@ export function auditKindFilter(
     if (categories.includes(AUDIT_CATEGORY[action])) actions.add(action);
   }
   return { action: { in: [...actions] } };
-}
-
-export function auditRoleFilter(
-  role: AuditRoleFilter | undefined,
-): Prisma.AuditLogWhereInput | null {
-  if (!role) return null;
-  if (role === SYSTEM_ACTOR_ROLE)
-    return { actorUserId: null, actorEmail: null };
-  return { actorRole: role };
 }
 
 // ── Reading: keyset cursor and the timeline item ────────────────────────────────
