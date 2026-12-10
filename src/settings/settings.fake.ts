@@ -1,4 +1,9 @@
-import type { ModuleName, SettingKey, SettingValueOf } from './catalog';
+import type {
+  ModuleName,
+  SettingKey,
+  SettingValue,
+  SettingValueOf,
+} from './catalog';
 import { SettingsService } from './settings.service';
 import type { PrismaService } from '../shared/prisma.service';
 
@@ -7,12 +12,12 @@ import type { PrismaService } from '../shared/prisma.service';
  * values or switches overridden per test.
  */
 export class FakeSettings extends SettingsService {
-  private readonly overrides = new Map<string, number | boolean>();
+  private readonly overrides = new Map<string, SettingValue>();
 
-  constructor(overrides: Partial<Record<SettingKey, number | boolean>> = {}) {
+  constructor(overrides: Partial<Record<SettingKey, SettingValue>> = {}) {
     super(null as unknown as PrismaService);
     for (const [key, value] of Object.entries(overrides)) {
-      this.overrides.set(key, value);
+      if (value !== undefined) this.overrides.set(key, value);
     }
   }
 
@@ -32,7 +37,7 @@ export class FakeSettings extends SettingsService {
     return Promise.resolve();
   }
 
-  set(key: SettingKey, value: number | boolean) {
+  set(key: SettingKey, value: SettingValue) {
     this.overrides.set(key, value);
   }
 

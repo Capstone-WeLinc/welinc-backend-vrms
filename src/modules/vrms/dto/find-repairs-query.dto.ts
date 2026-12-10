@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -10,6 +11,7 @@ import {
   Min,
 } from 'class-validator';
 import { RepairStatus } from '@prisma/client';
+import { REPAIR_STAGES, type RepairStage } from '../is-late';
 
 export class FindRepairsQueryDto {
   @IsOptional()
@@ -23,6 +25,10 @@ export class FindRepairsQueryDto {
   status?: RepairStatus;
 
   @IsOptional()
+  @IsIn(REPAIR_STAGES)
+  stage?: RepairStage;
+
+  @IsOptional()
   @IsUUID()
   garageId?: string;
 
@@ -31,10 +37,14 @@ export class FindRepairsQueryDto {
   @IsUUID()
   mechanicId?: string;
 
-  // Only the literal strings "true" and "false" count; anything else fails @IsBoolean
+  // Literal "true"/"false" and "1"/"0" (spec 0047, AC-8); anything else fails @IsBoolean
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
-    value === 'true' ? true : value === 'false' ? false : value,
+    value === 'true' || value === '1'
+      ? true
+      : value === 'false' || value === '0'
+        ? false
+        : value,
   )
   @IsBoolean()
   overdue?: boolean;

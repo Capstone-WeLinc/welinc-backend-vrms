@@ -7,6 +7,7 @@ import { AppService } from './app.service';
 import SharedModule from './shared/shared.module';
 import AuthModule from './auth/auth.module';
 import { VrmsModule } from './modules/vrms/vrms.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { KnowledgeModule } from './modules/knowledge/knowledge.module';
 import { AiModule } from './modules/ai/ai.module';
@@ -29,6 +30,7 @@ import { MonitoringModule } from './monitoring/monitoring.module';
     AuthModule,
     NotificationsModule,
     VrmsModule,
+    DashboardModule,
     KnowledgeModule,
     AiModule,
     AnalyticsModule,
