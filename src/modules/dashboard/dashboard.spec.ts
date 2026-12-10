@@ -207,9 +207,7 @@ describe('timeout and error isolation (spec 0047, AC-4)', () => {
     ).rejects.toThrow(ForbiddenException);
     await expect(
       service.getDashboard(USER_ID, chief, GARAGE_B),
-    ).rejects.toMatchObject({
-      response: expect.objectContaining({ code: 'OTHER_GARAGE' }),
-    });
+    ).rejects.toMatchObject({ response: { code: 'OTHER_GARAGE' } });
   });
 });
 
@@ -303,12 +301,12 @@ describe('Need you reason order, texts and deduplication (AC-12, AC-13)', () => 
     expect(handoffNeedYouText('Tech-Beta Crew')).toBe(
       'Tech-Beta wants to hand it off',
     );
-    expect(
-      noMechanicNeedYouText(hoursAgo(2), baseTime, null),
-    ).toBe('No mechanic, came in 2 h ago');
-    expect(
-      noMechanicNeedYouText(hoursAgo(2), baseTime, 'Garage Beta'),
-    ).toBe('Moved here from Garage Beta, no mechanic');
+    expect(noMechanicNeedYouText(hoursAgo(2), baseTime, null)).toBe(
+      'No mechanic, came in 2 h ago',
+    );
+    expect(noMechanicNeedYouText(hoursAgo(2), baseTime, 'Garage Beta')).toBe(
+      'Moved here from Garage Beta, no mechanic',
+    );
   });
 });
 

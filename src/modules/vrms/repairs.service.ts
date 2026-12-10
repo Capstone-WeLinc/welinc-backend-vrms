@@ -972,7 +972,8 @@ export class RepairsService {
       truckRemoved,
       mechanicId,
     } = query;
-    const stageFilter = stage === undefined ? undefined : stageWhere(stage, now);
+    const stageFilter =
+      stage === undefined ? undefined : stageWhere(stage, now);
     // Spec 0027, AC-4: a preset narrows the list; checked before the scope so a bad one always answers
     const view =
       query.view === undefined

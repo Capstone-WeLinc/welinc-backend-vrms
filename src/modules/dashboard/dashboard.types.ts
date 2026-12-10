@@ -149,10 +149,7 @@ export type MyWorkOnNow = {
 };
 
 export type MyWorkOpenGroup =
-  | 'sentBack'
-  | 'inProgress'
-  | 'onHold'
-  | 'notStarted';
+  'sentBack' | 'inProgress' | 'onHold' | 'notStarted';
 
 export type MyWorkOpenTruck = {
   ticketId: string;

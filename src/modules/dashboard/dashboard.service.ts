@@ -445,7 +445,8 @@ export class DashboardService {
       mode: 'garages',
       total: tickets.length,
       garages: scope.scopeGarages.map((g) => {
-        const { oldestSignoffDate: _d, ...bar } = bars.get(g.id)!;
+        const { oldestSignoffDate, ...bar } = bars.get(g.id)!;
+        void oldestSignoffDate; // only used to pick the sign off wait, not sent
         return bar;
       }),
     };
@@ -544,67 +545,67 @@ export class DashboardService {
 
     const ticketsQuery = () =>
       this.prisma.repairTicket.findMany({
-            where: ticketWhere,
+        where: ticketWhere,
+        select: {
+          id: true,
+          repairStatus: true,
+          vehicleId: true,
+          garageId: true,
+          dueAt: true,
+          createdAt: true,
+          statusChangedAt: true,
+          partsCost: true,
+          laborCost: true,
+          totalCost: true,
+          vehicle: { select: { plateNumber: true } },
+          garage: { select: { name: true } },
+          assignments: {
+            orderBy: { assignedAt: 'asc' },
             select: {
-              id: true,
-              repairStatus: true,
-              vehicleId: true,
-              garageId: true,
-              dueAt: true,
-              createdAt: true,
-              statusChangedAt: true,
-              partsCost: true,
-              laborCost: true,
-              totalCost: true,
-              vehicle: { select: { plateNumber: true } },
-              garage: { select: { name: true } },
-              assignments: {
-                orderBy: { assignedAt: 'asc' },
-                select: {
-                  mechanic: {
-                    select: { authUserId: true, name: true },
-                  },
-                },
-              },
-              repairParts: { select: { id: true }, take: 1 },
-              outsourcedJobs: {
-                where: {
-                  state: {
-                    in: [
-                      OutsourcedJobState.AT_SHOP,
-                      OutsourcedJobState.AWAITING_APPROVAL,
-                    ],
-                  },
-                },
-                select: {
-                  id: true,
-                  state: true,
-                  expectedAt: true,
-                  returnedAt: true,
-                  closeSubmittedAt: true,
-                  finalCost: true,
-                },
-              },
-              expediteRequests: {
-                where: { status: 'WAITING' },
-                orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
-                take: 1,
-                select: { id: true, neededBy: true, receivedAt: true },
-              },
-              transferRequests: {
-                where: { status: 'PENDING' },
-                orderBy: { createdAt: 'asc' },
-                take: 1,
-                select: {
-                  id: true,
-                  requestedByUserId: true,
-                  requestedByName: true,
-                  createdAt: true,
-                  mechanic: { select: { name: true } },
-                },
+              mechanic: {
+                select: { authUserId: true, name: true },
               },
             },
-          });
+          },
+          repairParts: { select: { id: true }, take: 1 },
+          outsourcedJobs: {
+            where: {
+              state: {
+                in: [
+                  OutsourcedJobState.AT_SHOP,
+                  OutsourcedJobState.AWAITING_APPROVAL,
+                ],
+              },
+            },
+            select: {
+              id: true,
+              state: true,
+              expectedAt: true,
+              returnedAt: true,
+              closeSubmittedAt: true,
+              finalCost: true,
+            },
+          },
+          expediteRequests: {
+            where: { status: 'WAITING' },
+            orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+            take: 1,
+            select: { id: true, neededBy: true, receivedAt: true },
+          },
+          transferRequests: {
+            where: { status: 'PENDING' },
+            orderBy: { createdAt: 'asc' },
+            take: 1,
+            select: {
+              id: true,
+              requestedByUserId: true,
+              requestedByName: true,
+              createdAt: true,
+              mechanic: { select: { name: true } },
+            },
+          },
+        },
+      });
     const [tickets, referrals] = await Promise.all([
       canQueryTickets
         ? ticketsQuery()
@@ -628,7 +629,10 @@ export class DashboardService {
                   repairTickets: readable
                     ? {
                         where: {
-                          AND: [readable, { repairStatus: { in: OPEN_STATUSES } }],
+                          AND: [
+                            readable,
+                            { repairStatus: { in: OPEN_STATUSES } },
+                          ],
                         },
                         select: { id: true },
                         take: 1,
@@ -692,10 +696,7 @@ export class DashboardService {
         : Promise.resolve([]),
     ]);
 
-    const quoteAuditsByTicket = new Map<
-      string,
-      typeof quoteAuditRows
-    >();
+    const quoteAuditsByTicket = new Map<string, typeof quoteAuditRows>();
     for (const row of quoteAuditRows) {
       if (!row.repairTicketId) continue;
       const list = quoteAuditsByTicket.get(row.repairTicketId) ?? [];
@@ -765,7 +766,10 @@ export class DashboardService {
         });
       }
 
-      if (canApprove && atGarage(ability, 'outsourceApprove', ticket.garageId)) {
+      if (
+        canApprove &&
+        atGarage(ability, 'outsourceApprove', ticket.garageId)
+      ) {
         const awaitingJob = ticket.outsourcedJobs.find(
           (j) => j.state === OutsourcedJobState.AWAITING_APPROVAL,
         );
@@ -1137,10 +1141,7 @@ export class DashboardService {
           mechanicId,
           removedAt: null,
           startedAt: { lt: weekBounds.sundayStart },
-          OR: [
-            { endedAt: null },
-            { endedAt: { gt: weekBounds.mondayStart } },
-          ],
+          OR: [{ endedAt: null }, { endedAt: { gt: weekBounds.mondayStart } }],
         },
         select: { startedAt: true, endedAt: true },
       }),
@@ -1228,7 +1229,9 @@ export class DashboardService {
       };
     };
 
-    const groupOf = (t: (typeof openTickets)[number]): MyWorkOpenGroup | null => {
+    const groupOf = (
+      t: (typeof openTickets)[number],
+    ): MyWorkOpenGroup | null => {
       if (t.repairStatus === RepairStatus.IN_PROGRESS) {
         return t.sentBackAt !== null ? 'sentBack' : 'inProgress';
       }

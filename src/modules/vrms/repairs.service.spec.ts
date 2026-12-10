@@ -1217,12 +1217,12 @@ describe('request limits', () => {
     expect(
       plainToInstance(FindRepairsQueryDto, { overdue: 'true' }).overdue,
     ).toBe(true);
-    expect(
-      plainToInstance(FindRepairsQueryDto, { overdue: '1' }).overdue,
-    ).toBe(true);
-    expect(
-      plainToInstance(FindRepairsQueryDto, { overdue: '0' }).overdue,
-    ).toBe(false);
+    expect(plainToInstance(FindRepairsQueryDto, { overdue: '1' }).overdue).toBe(
+      true,
+    );
+    expect(plainToInstance(FindRepairsQueryDto, { overdue: '0' }).overdue).toBe(
+      false,
+    );
   });
 
   it('applies stage= alongside garageId on findAll (spec 0047)', async () => {

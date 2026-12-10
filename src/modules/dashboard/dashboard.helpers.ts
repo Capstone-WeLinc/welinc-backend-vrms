@@ -109,7 +109,7 @@ export async function buildSectionsInParallel(
       return [key, result] as const;
     }),
   );
-  return Object.fromEntries(entries) as DashboardSections;
+  return Object.fromEntries(entries);
 }
 
 /** UTC midnight stand-in for the Manila calendar day `at` falls on. */
@@ -145,7 +145,9 @@ export function manilaLastDays(
   const first = new Date(today.getTime() - (count - 1) * DAY_MS);
   const days: string[] = [];
   for (let i = 0; i < count; i += 1) {
-    days.push(new Date(first.getTime() + i * DAY_MS).toISOString().slice(0, 10));
+    days.push(
+      new Date(first.getTime() + i * DAY_MS).toISOString().slice(0, 10),
+    );
   }
   return {
     days,
@@ -262,7 +264,8 @@ function inferFindingSystem(finding: RawFinding | undefined): string | null {
   const bracket = /^\[([^\]]+)\]/.exec(label);
   if (bracket?.[1]?.trim()) return normalizeSystemWord(bracket[1]);
 
-  const text = `${label} ${typeof finding.note === 'string' ? finding.note : ''}`.toLowerCase();
+  const text =
+    `${label} ${typeof finding.note === 'string' ? finding.note : ''}`.toLowerCase();
   if (/\b(brake|lining|pad|caliper|rotor|drum)\b/.test(text)) return 'brake';
   if (
     /\b(headlight|light|beam|lamp|battery|alternator|starter|fuse|wiring|electrical|wiper)\b/.test(
@@ -290,9 +293,7 @@ function inferFindingSystem(finding: RawFinding | undefined): string | null {
 }
 
 function withArticle(nounPhrase: string): string {
-  return /^[aeiou]/i.test(nounPhrase)
-    ? `an ${nounPhrase}`
-    : `a ${nounPhrase}`;
+  return /^[aeiou]/i.test(nounPhrase) ? `an ${nounPhrase}` : `a ${nounPhrase}`;
 }
 
 export function vmmsNeedYouText(
@@ -384,5 +385,11 @@ export function pickAndSortNeedYou(
         NEED_YOU_RANK[a.kind] - NEED_YOU_RANK[b.kind] ||
         a.plate.localeCompare(b.plate),
     )
-    .map(({ vehicleId: _v, sinceDate: _s, ...row }) => row);
+    .map((entry) => {
+      // vehicleId and sinceDate only sort the list; the answer leaves them out
+      const { vehicleId, sinceDate, ...row } = entry;
+      void vehicleId;
+      void sinceDate;
+      return row;
+    });
 }
