@@ -8,7 +8,6 @@ import {
   auditCatalog,
   auditData,
   auditKindFilter,
-  auditRoleFilter,
   categoryOf,
   closedTicketTextEvent,
   costEvent,
@@ -464,6 +463,19 @@ describe('auditCatalog (spec 0021, AC-11, AC-12)', () => {
     expect(catalog.find((c) => c.category === 'COSTS')?.types).toEqual([
       'COST_UPDATE',
     ]);
+    expect(catalog.find((c) => c.category === 'CHECKLIST')?.types).toEqual([
+      'STEP_CHECKED',
+      'STEP_UNCHECKED',
+      'STEP_ADDED',
+      'STEP_REMOVED',
+      'STEP_EDITED',
+      'STEP_MOVED',
+      'TIME_AUTO_STOPPED',
+      'TIME_STOPPED',
+      'TIME_CORRECTED',
+      'TIME_ADDED',
+      'TIME_REMOVED',
+    ]);
     expect(catalog.flatMap((c) => c.types).sort()).toEqual(
       [...AUDIT_ACTIONS].sort(),
     );
@@ -636,15 +648,6 @@ describe('audit filters (spec 0021, AC-9, AC-12)', () => {
   it('is null with no categories and no types', () => {
     expect(auditKindFilter()).toBeNull();
     expect(auditKindFilter([], [])).toBeNull();
-  });
-
-  it('matches SYSTEM on no user id and no email, other roles on the stored role', () => {
-    expect(auditRoleFilter('SYSTEM')).toEqual({
-      actorUserId: null,
-      actorEmail: null,
-    });
-    expect(auditRoleFilter('MECHANIC')).toEqual({ actorRole: 'MECHANIC' });
-    expect(auditRoleFilter(undefined)).toBeNull();
   });
 
   it('hides cost events only from a caller without ticket.costs.view (AC-12)', () => {

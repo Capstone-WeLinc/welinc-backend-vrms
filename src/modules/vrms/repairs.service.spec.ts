@@ -1,21 +1,9 @@
-import {
-  BadRequestException,
-  ExecutionContext,
-  ForbiddenException,
-} from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
+import { BadRequestException } from '@nestjs/common';
 import { Prisma, RepairStatus } from '@prisma/client';
 import { UserRole } from '../../auth/built-in-roles.testing';
 import { buildAbility } from '../../auth/permissions/ability.factory';
-import {
-  defaultAbility,
-  FakePermissions,
-} from '../../auth/permissions/permissions.fake';
-import type { GarageAccess } from '../../auth/permissions/garage-access.service';
-import { PermissionsGuard } from '../../auth/permissions/permissions.guard';
-import type { PermissionsService } from '../../auth/permissions/permissions.service';
+import { defaultAbility } from '../../auth/permissions/permissions.fake';
 import { PrismaService } from '../../shared/prisma.service';
-import { RepairsController } from './repairs.controller';
 import { RepairsService } from './repairs.service';
 import { hiddenAuditEvents } from './audit-events';
 import { plainToInstance } from 'class-transformer';
@@ -373,41 +361,6 @@ describe('RepairsService.findHistory', () => {
   });
 });
 
-describe('audit routes', () => {
-  const guard = new PermissionsGuard(
-    new Reflector(),
-    new FakePermissions() as unknown as PermissionsService,
-    new FakeSettings(),
-    { forPerson: () => Promise.resolve(null) } as unknown as GarageAccess,
-  );
-  const context = (handler: (...args: never[]) => unknown, user: JwtUser) =>
-    ({
-      getHandler: () => handler,
-      getClass: () => RepairsController,
-      switchToHttp: () => ({
-        getRequest: () => ({
-          user,
-          headers: {},
-          method: 'GET',
-          path: '/vrms/repairs/audit-logs',
-        }),
-      }),
-    }) as unknown as ExecutionContext;
-
-  it.each(['findAuditEvents', 'findAuditActors'] as const)(
-    '%s needs audit.view, which only Admin holds by default (a mechanic gets 403)',
-    async (name) => {
-      const handler = RepairsController.prototype[name];
-      await expect(guard.canActivate(context(handler, admin))).resolves.toBe(
-        true,
-      );
-      await expect(
-        guard.canActivate(context(handler, mechanic)),
-      ).rejects.toBeInstanceOf(ForbiddenException);
-    },
-  );
-});
-
 function openTicket(costs: {
   partsCost: number | null;
   laborCost: number | null;
@@ -758,70 +711,63 @@ describe('RepairsService.findAuditEvents', () => {
     expect(args.where.AND).toEqual([{ repairTicketId: GARAGE }]);
   });
 
-  // Spec 0017, AC-16: one ticket's Activity and the global Audit logs both apply the fragment
-  it.each([
-    ['the ticket Activity', { ticketId: GARAGE }],
-    ['the global Audit logs', {}],
-  ])(
-    'hides receipt and document events in %s without ticket.costs.view',
-    async (_reader, query) => {
-      const prisma = {
-        // Spec 0029 (child 0005): no retirement waits
-        retirementRequest: {
-          findFirst: jest.fn().mockResolvedValue(null),
-          findUnique: jest.fn().mockResolvedValue(null),
-        },
-        auditLog: { findMany: jest.fn().mockResolvedValue([]) },
-      };
-      const service = new RepairsService(
-        prisma as unknown as PrismaService,
-        new FakeSettings(),
-        new FakeEmbeddings().asService(),
-        new FakeFleet().asClient(),
-        fakeNotifications(),
-      );
+  // Spec 0017, AC-16: one ticket's timeline applies the fragment
+  it('hides receipt and document events without ticket.costs.view', async () => {
+    const query = { ticketId: GARAGE };
+    const prisma = {
+      // Spec 0029 (child 0005): no retirement waits
+      retirementRequest: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      auditLog: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new RepairsService(
+      prisma as unknown as PrismaService,
+      new FakeSettings(),
+      new FakeEmbeddings().asService(),
+      new FakeFleet().asClient(),
+      fakeNotifications(),
+    );
 
-      await service.findAuditEvents(query, asMechanic);
-      await service.findAuditEvents(query, asAdmin);
-      const [[hiding], [showing]] = prisma.auditLog.findMany.mock.calls as [
-        { where: { AND: Prisma.AuditLogWhereInput[] } },
-      ][];
+    await service.findAuditEvents(query, asMechanic);
+    await service.findAuditEvents(query, asAdmin);
+    const [[hiding], [showing]] = prisma.auditLog.findMany.mock.calls as [
+      { where: { AND: Prisma.AuditLogWhereInput[] } },
+    ][];
 
-      expect(hiding.where.AND).toContainEqual(hiddenAuditEvents(false));
-      // Spec 0021, AC-12: COST_UPDATE rows are hidden beside the documents
-      expect(hiddenAuditEvents(false)).toEqual({
-        AND: [
-          {
-            NOT: {
-              action: { in: ['ATTACHMENT_ADDED', 'ATTACHMENT_REMOVED'] },
-              OR: [
-                {
-                  changes: {
-                    array_contains: [{ field: 'kind', after: 'RECEIPT' }],
-                  },
+    expect(hiding.where.AND).toContainEqual(hiddenAuditEvents(false));
+    // Spec 0021, AC-12: COST_UPDATE rows are hidden beside the documents
+    expect(hiddenAuditEvents(false)).toEqual({
+      AND: [
+        {
+          NOT: {
+            action: { in: ['ATTACHMENT_ADDED', 'ATTACHMENT_REMOVED'] },
+            OR: [
+              {
+                changes: {
+                  array_contains: [{ field: 'kind', after: 'RECEIPT' }],
                 },
-                {
-                  changes: {
-                    array_contains: [
-                      { field: 'kind', after: 'OTHER_DOCUMENT' },
-                    ],
-                  },
+              },
+              {
+                changes: {
+                  array_contains: [{ field: 'kind', after: 'OTHER_DOCUMENT' }],
                 },
-              ],
-            },
+              },
+            ],
           },
-          { action: { not: 'COST_UPDATE' } },
-        ],
-      });
-      expect(showing.where.AND).not.toContainEqual(hiddenAuditEvents(false));
-      expect(hiddenAuditEvents(true)).toBeNull();
-    },
-  );
+        },
+        { action: { not: 'COST_UPDATE' } },
+      ],
+    });
+    expect(showing.where.AND).not.toContainEqual(hiddenAuditEvents(false));
+    expect(hiddenAuditEvents(true)).toBeNull();
+  });
 
   // Spec 0021, AC-9 to AC-12
-  describe('categories, types and role (spec 0021)', () => {
+  describe('categories (spec 0021)', () => {
     const run = async (
-      query: Record<string, unknown>,
+      query: { categories: ('CHECKLIST' | 'COSTS')[] },
       ability: typeof asAdmin = asAdmin,
     ) => {
       const prisma = {
@@ -839,23 +785,19 @@ describe('RepairsService.findAuditEvents', () => {
         new FakeFleet().asClient(),
         fakeNotifications(),
       );
-      await service.findAuditEvents(query, ability);
+      await service.findAuditEvents({ ticketId: GARAGE, ...query }, ability);
       const [args] = prisma.auditLog.findMany.mock.calls[0] as [
         { where: { AND: Prisma.AuditLogWhereInput[] } },
       ];
       return args.where.AND;
     };
 
-    it('expands categories and adds types as one union action list', async () => {
-      const and = await run({
-        categories: ['CHECKLIST'],
-        types: ['COST_UPDATE'],
-      });
+    it('expands categories into one action list', async () => {
+      const and = await run({ categories: ['CHECKLIST'] });
       expect(and).toEqual([
         {
           action: {
             in: [
-              'COST_UPDATE',
               'STEP_CHECKED',
               'STEP_UNCHECKED',
               'STEP_ADDED',
@@ -870,20 +812,7 @@ describe('RepairsService.findAuditEvents', () => {
             ],
           },
         },
-      ]);
-    });
-
-    it('merges the old type parameter into types', async () => {
-      const and = await run({ type: 'UNLOCK', types: ['LOCKED'] });
-      expect(and).toEqual([{ action: { in: ['LOCKED', 'UNLOCK'] } }]);
-    });
-
-    it('matches SYSTEM on no user id and no email, and other roles on actorRole', async () => {
-      expect(await run({ actorRole: 'SYSTEM' })).toEqual([
-        { actorUserId: null, actorEmail: null },
-      ]);
-      expect(await run({ actorRole: 'CHIEF_MECHANIC' })).toEqual([
-        { actorRole: 'CHIEF_MECHANIC' },
+        { repairTicketId: GARAGE },
       ]);
     });
 
@@ -891,62 +820,10 @@ describe('RepairsService.findAuditEvents', () => {
       const and = await run({ categories: ['COSTS'] }, asMechanic);
       expect(and).toEqual([
         { action: { in: ['COST_UPDATE'] } },
+        { repairTicketId: GARAGE },
         hiddenAuditEvents(false),
       ]);
     });
-
-    it('returns the catalog in AC-7 order, without COSTS for a caller who cannot view costs', () => {
-      const service = new RepairsService(
-        {} as PrismaService,
-        new FakeSettings(),
-        new FakeEmbeddings().asService(),
-        new FakeFleet().asClient(),
-        fakeNotifications(),
-      );
-      const full = service.findAuditCatalog(asAdmin);
-      expect(full.map((c) => c.category)).toEqual([
-        'STATUS',
-        'ASSIGNMENT',
-        'EDITS',
-        'COSTS',
-        'FILES',
-        'CHECKLIST',
-        'KNOWLEDGE',
-        'REPORTS',
-      ]);
-      expect(full.find((c) => c.category === 'CHECKLIST')?.types).toEqual([
-        'STEP_CHECKED',
-        'STEP_UNCHECKED',
-        'STEP_ADDED',
-        'STEP_REMOVED',
-        'STEP_EDITED',
-        'STEP_MOVED',
-        'TIME_AUTO_STOPPED',
-        'TIME_STOPPED',
-        'TIME_CORRECTED',
-        'TIME_ADDED',
-        'TIME_REMOVED',
-      ]);
-      expect(
-        service.findAuditCatalog(asMechanic).map((c) => c.category),
-      ).not.toContain('COSTS');
-    });
-  });
-
-  it('matches the Person filter on the welinc-auth id in actorUserId (spec 0009, AC-10)', async () => {
-    const prisma = { auditLog: { findMany: jest.fn().mockResolvedValue([]) } };
-    const service = new RepairsService(
-      prisma as unknown as PrismaService,
-      new FakeSettings(),
-      new FakeEmbeddings().asService(),
-      new FakeFleet().asClient(),
-      fakeNotifications(),
-    );
-    await service.findAuditEvents({ actorId: GARAGE }, asAdmin);
-    const [args] = prisma.auditLog.findMany.mock.calls[0] as [
-      { where: Prisma.AuditLogWhereInput },
-    ];
-    expect(args.where.AND).toEqual([{ actorUserId: GARAGE }]);
   });
 });
 
@@ -1091,71 +968,6 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
         }),
       ).not.toHaveLength(0);
     });
-  });
-});
-
-describe('RepairsService.findAuditActors (AC-10)', () => {
-  function actorsSetup(
-    rows: { userId: string; actorName: string | null; email: string | null }[],
-  ) {
-    const queryRaw = jest.fn().mockResolvedValue(rows);
-    const prisma = { $queryRaw: queryRaw };
-    return {
-      queryRaw,
-      service: new RepairsService(
-        prisma as unknown as PrismaService,
-        new FakeSettings(),
-        new FakeEmbeddings().asService(),
-        new FakeFleet().asClient(),
-        fakeNotifications(),
-      ),
-    };
-  }
-
-  it('maps each row to an id, a name and an email', async () => {
-    const { service } = actorsSetup([
-      { userId: 'u1', actorName: 'Ana', email: 'ana@welinc.com' },
-    ]);
-
-    expect(await service.findAuditActors()).toEqual([
-      { id: 'u1', name: 'Ana', email: 'ana@welinc.com' },
-    ]);
-  });
-
-  it('falls back to the email when the name is null, and to an empty name when both are', async () => {
-    const { service } = actorsSetup([
-      { userId: 'u1', actorName: null, email: 'ana@welinc.com' },
-      { userId: 'u2', actorName: null, email: null },
-    ]);
-
-    const actors = await service.findAuditActors();
-
-    expect(actors.find((a) => a.id === 'u1')?.name).toBe('ana@welinc.com');
-    expect(actors.find((a) => a.id === 'u2')?.name).toBe('');
-  });
-
-  it('sorts the list by name', async () => {
-    const { service } = actorsSetup([
-      { userId: 'u1', actorName: 'Zed', email: null },
-      { userId: 'u2', actorName: 'Ana', email: null },
-      { userId: 'u3', actorName: 'Mia', email: null },
-    ]);
-
-    const actors = await service.findAuditActors();
-
-    expect(actors.map((a) => a.name)).toEqual(['Ana', 'Mia', 'Zed']);
-  });
-
-  it('asks for one newest row per user and leaves out null user ids', async () => {
-    const { service, queryRaw } = actorsSetup([]);
-
-    await service.findAuditActors();
-
-    const [strings] = queryRaw.mock.calls[0] as [string[]];
-    const sql = strings.join(' ').replace(/\s+/g, ' ');
-    expect(sql).toContain('DISTINCT ON (actor_user_id)');
-    expect(sql).toContain('WHERE actor_user_id IS NOT NULL');
-    expect(sql).toContain('ORDER BY actor_user_id, created_at DESC, id DESC');
   });
 });
 
