@@ -629,6 +629,7 @@ model AuditLog {
 
   @@index([repairTicketId, createdAt])
   @@index([createdAt(sort: Desc), id(sort: Desc)])
+  @@index([actorUserId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([actorEmail])
   @@index([action])
   @@map("audit_logs")
