@@ -93,6 +93,10 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.email.report_subscription_paused',
       'notifications.email.knowledge_flag_outcome',
       'notifications.email.timelog_auto_stopped',
+      'notifications.email.hold_requested',
+      'notifications.email.hold_confirmed',
+      'notifications.email.hold_rejected',
+      'notifications.email.hold_late',
       'notifications.push.ticket_assigned',
       'notifications.push.ticket_unassigned',
       'notifications.push.transfer_requested',
@@ -120,6 +124,10 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.push.report_subscription_paused',
       'notifications.push.knowledge_flag_outcome',
       'notifications.push.timelog_auto_stopped',
+      'notifications.push.hold_requested',
+      'notifications.push.hold_confirmed',
+      'notifications.push.hold_rejected',
+      'notifications.push.hold_late',
       'notifications.email_delay_minutes',
       'notifications.read_retention_days',
       'notifications.unread_retention_days',
@@ -134,6 +142,9 @@ describe('SETTINGS_CATALOG', () => {
       'timelog.entered_gap_flag_percent',
       // Spec 0047, AC-24
       'dashboard.signoff_wait_hours',
+      // Spec 0049, AC-15
+      'tickets.hold_confirm_hours',
+      'tickets.hold_max_days',
       'dashboard.phone_app_url',
     ]);
   });
@@ -156,6 +167,10 @@ describe('SETTINGS_CATALOG', () => {
       // Spec 0041, AC-37 and AC-38
       'notifications.email.report_ready',
       'notifications.email.report_subscription_paused',
+      // Spec 0049, AC-19
+      'notifications.email.hold_requested',
+      'notifications.email.hold_rejected',
+      'notifications.email.hold_late',
     ]);
   });
 
@@ -180,6 +195,10 @@ describe('SETTINGS_CATALOG', () => {
       'notifications.push.ticket_due_soon',
       'notifications.push.ticket_overdue',
       'notifications.push.timelog_auto_stopped',
+      'notifications.push.hold_requested',
+      'notifications.push.hold_confirmed',
+      'notifications.push.hold_rejected',
+      'notifications.push.hold_late',
     ]);
   });
 

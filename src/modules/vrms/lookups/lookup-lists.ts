@@ -7,12 +7,15 @@ export const CORPORATION_LIST = 'corporation';
 export const TRANSFER_REASON_LIST = 'transfer_reason';
 // Spec 0038: why a ticket went to an outside shop (the migration seeds them)
 export const OUTSOURCE_REASON_LIST = 'outsource_reason';
+// Spec 0049, AC-1: why a ticket is on hold (the migration seeds them, each with a fixed code)
+export const HOLD_REASON_LIST = 'hold_reason';
 
 export const LOOKUP_LISTS = {
   [VEHICLE_TYPE_LIST]: { title: 'Vehicle types' },
   [CORPORATION_LIST]: { title: 'Corporations' },
   [TRANSFER_REASON_LIST]: { title: 'Transfer reasons' },
   [OUTSOURCE_REASON_LIST]: { title: 'Outsource reasons' },
+  [HOLD_REASON_LIST]: { title: 'Hold reasons' },
 } as const;
 
 export type LookupList = keyof typeof LOOKUP_LISTS;

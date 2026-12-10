@@ -23,6 +23,7 @@ const KEYS = [
   'ticket.outsource',
   'ticket.outsource.costs',
   'ticket.outsource.approve',
+  'ticket.hold.approve',
   'ticket.checklist.edit',
   'ticket.files.add',
   'ticket.documents.add',
@@ -100,6 +101,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'ticket.due_date.edit',
       'ticket.outsource',
       'ticket.outsource.costs',
+      'ticket.hold.approve',
       'ticket.checklist.edit',
       'ticket.files.add',
       'ticket.documents.add',
@@ -130,7 +132,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'knowledge.view',
       'knowledge.suggest',
     ]);
-    expect(defaultKeys(['ADMIN']).size).toBe(40);
+    expect(defaultKeys(['ADMIN']).size).toBe(41);
     expect(defaultKeys(['ADMIN']).has('ticket.work')).toBe(false);
     expect(defaultKeys(['ADMIN']).has('garages.all')).toBe(true);
     expect(defaultKeys(['ADMIN']).has('team.garages.manage')).toBe(true);

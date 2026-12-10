@@ -41,6 +41,11 @@ export const NOTIFICATION_TYPES = [
   'knowledge.flag_outcome',
   // Spec 0039, AC-17: a running clock stopped itself
   'timelog.auto_stopped',
+  // Spec 0049, AC-19: holds
+  'hold.requested',
+  'hold.confirmed',
+  'hold.rejected',
+  'hold.late',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -136,6 +141,17 @@ const MANILA = new Intl.DateTimeFormat('en-US', {
   hour: 'numeric',
   minute: '2-digit',
 });
+
+const MANILA_DAY = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Manila',
+  weekday: 'short',
+});
+
+/** `Thu` in Asia/Manila: a hold's back or due day (spec 0049, AC-19). */
+export function manilaDay(value: Date | string | null | undefined): string {
+  if (!value) return 'no date';
+  return MANILA_DAY.format(typeof value === 'string' ? new Date(value) : value);
+}
 
 /** `Nov 28, 3:00 PM` in Asia/Manila (Wording). */
 export function manilaShort(value: Date | string | null | undefined): string {
@@ -608,6 +624,74 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
       message: `Your clock on ${s(d, 'plate')} stopped at ${s(d, 'stoppedAt')}`,
     }),
   },
+  // Spec 0049, AC-19: a hold waiting for confirmation, its answer, and a hold past its date.
+  // Who hears confirmed and rejected is worked out by the hold action (mechanicIds)
+  'hold.requested': {
+    label: 'A mechanic puts a ticket on hold',
+    group: 'Requests',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'permission', key: 'ticket.hold.approve' }],
+    bellLocked: 'none',
+    emailDefault: true,
+    pushDefault: true,
+    target: 'REPAIR_TICKET',
+    text: (d, actor) => ({
+      title: `Hold on ${s(d, 'repairNumber')} to confirm`,
+      message: `${actor} put ${s(d, 'plate')} on hold: ${s(d, 'holdReason')}, back ${manilaDay(d.expectedAt as string | null)}.`,
+    }),
+  },
+  'hold.confirmed': {
+    label: 'Your hold is confirmed',
+    group: 'Requests',
+    category: 'REPAIR',
+    severity: () => 'INFO',
+    recipients: [{ kind: 'changed' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: true,
+    target: 'REPAIR_TICKET',
+    text: (d) => ({
+      title: `Hold confirmed on ${s(d, 'repairNumber')}`,
+      message: `Your hold on ${s(d, 'plate')} is confirmed.`,
+    }),
+  },
+  'hold.rejected': {
+    label: 'A hold is rejected',
+    group: 'Requests',
+    category: 'REPAIR',
+    severity: () => 'WARNING',
+    recipients: [{ kind: 'changed' }],
+    bellLocked: 'none',
+    emailDefault: true,
+    pushDefault: true,
+    target: 'REPAIR_TICKET',
+    text: (d) => ({
+      title: `Hold rejected on ${s(d, 'repairNumber')}`,
+      message: `Hold on ${s(d, 'plate')} rejected: "${clip(d.reason)}"`,
+    }),
+  },
+  'hold.late': {
+    label: 'A hold is past its expected date',
+    group: 'Deadlines',
+    category: 'DEADLINE',
+    severity: () => 'WARNING',
+    recipients: [
+      { kind: 'assigned' },
+      { kind: 'permission', key: 'ticket.hold.approve' },
+    ],
+    bellLocked: 'none',
+    emailDefault: true,
+    pushDefault: true,
+    target: 'REPAIR_TICKET',
+    text: (d) => ({
+      title: `${s(d, 'repairNumber')} hold is past its date`,
+      message:
+        d.reasonCode === 'parts'
+          ? `Parts for ${s(d, 'plate')} were due ${manilaDay(d.expectedAt as string | null)}.`
+          : `${s(d, 'plate')} was due back from its hold ${manilaDay(d.expectedAt as string | null)}.`,
+    }),
+  },
 };
 
 // VRMS spec 0035, AC-37: made up values, for the settings preview
@@ -639,6 +723,9 @@ const EXAMPLE_DATA: NotificationData = {
   reportName: 'Overdue tickets',
   headline: '4 overdue',
   summary: 'Overdue: 4, Critical: 1. As of 2026-12-05',
+  holdReason: 'Waiting for parts',
+  reasonCode: 'parts',
+  expectedAt: '2026-12-03T06:00:00.000Z',
 };
 
 /** The type's own wording over sample data, so a preview never drifts from the real text. */

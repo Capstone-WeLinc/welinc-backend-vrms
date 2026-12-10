@@ -460,7 +460,7 @@ export async function seedRepairs(
     });
 
   // ── Edits a person makes after create, each writing the rows the API writes ──
-  type DueSource = 'PRIORITY' | 'ISSUE_TYPE' | 'MANUAL' | 'OUTSOURCE';
+  type DueSource = 'PRIORITY' | 'ISSUE_TYPE' | 'MANUAL' | 'OUTSOURCE' | 'HOLD';
   type Edit = { at: number; email: string };
   const editStamp = (edit: Edit) => ({
     editedAt: new Date(edit.at),

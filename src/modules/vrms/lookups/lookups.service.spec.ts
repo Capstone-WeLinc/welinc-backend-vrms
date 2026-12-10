@@ -133,4 +133,62 @@ describe('LookupsService', () => {
       setup().service.update('vehicle_type', 'v1', {}, admin),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  // Spec 0049, AC-1: coded values (hold reasons) are renamed, never retired
+  it('refuses to retire a value that has a code (409 LOOKUP_CODED)', async () => {
+    const { service, tx } = setup({
+      current: {
+        id: 'v1',
+        name: 'Waiting for parts',
+        isActive: true,
+        sortOrder: 10,
+        code: 'parts',
+      },
+    });
+    await expect(
+      service.update('hold_reason', 'v1', { isActive: false }, admin),
+    ).rejects.toMatchObject({
+      response: { code: 'LOOKUP_CODED' },
+      status: 409,
+    });
+    expect(tx.lookupValue.update).not.toHaveBeenCalled();
+  });
+
+  it('renames a coded value; the code stays as it is', async () => {
+    const { service, tx } = setup({
+      current: {
+        id: 'v1',
+        name: 'Waiting for parts',
+        isActive: true,
+        sortOrder: 10,
+        code: 'parts',
+      },
+    });
+    await service.update(
+      'hold_reason',
+      'v1',
+      { name: 'Parts on order' },
+      admin,
+    );
+    const data = tx.lookupValue.update.mock.calls[0][0].data as Record<
+      string,
+      unknown
+    >;
+    expect(data).toEqual({ name: 'Parts on order', nameKey: 'parts on order' });
+    expect(data).not.toHaveProperty('code');
+  });
+
+  it('retires an uncoded hold reason', async () => {
+    const { service, tx } = setup({
+      current: {
+        id: 'v9',
+        name: 'Waiting for paint',
+        isActive: true,
+        sortOrder: 50,
+        code: null,
+      },
+    });
+    await service.update('hold_reason', 'v9', { isActive: false }, admin);
+    expect(tx.lookupValue.update).toHaveBeenCalled();
+  });
 });

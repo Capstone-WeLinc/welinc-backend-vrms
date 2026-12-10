@@ -254,15 +254,17 @@ describe('PreferencesService', () => {
     // Spec 0033: the mechanics' override notice, and the verifiers' (Chief and Admin hold verify).
     // Spec 0034: a mechanic hears the answer to a transfer request; ticket.assign holders hear of one
     // Spec 0039: ticket.work holders also hear that their clock stopped itself
-    expect(await count(UserRole.MECHANIC)).toBe(15);
+    // Spec 0049, AC-19: the hold answers and Parts late reach mechanics; approvers also hear of a
+    // new hold
+    expect(await count(UserRole.MECHANIC)).toBe(18);
     // Spec 0038: the Chief sends and closes shop jobs (approved, returned); the Admin also approves
     // (approval needed) and, as a sender, hears of an outsourced ticket's deadline (due soon)
     // Spec 0041: reports.view holders also see the two report notices
     // Spec 0046: integration.respond adds the four notices from other systems, and every
     // ticket.assign holder (and every mechanic) hears of a move to another garage
-    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(26);
+    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(30);
     // Spec 0029 (child 0005): integration.respond adds the retirement request and VMMS's decision
-    expect(await count(UserRole.ADMIN)).toBe(16);
+    expect(await count(UserRole.ADMIN)).toBe(18);
     expect(await count('C_NOTHING')).toBe(0);
     const admin = await service.view({
       sub: user.sub,

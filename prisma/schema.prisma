@@ -139,6 +139,22 @@ enum DueAtSource {
   ISSUE_TYPE
   MANUAL
   OUTSOURCE // spec 0038: the shop's expected return date
+  HOLD // spec 0049, AC-11: the hold's expected date plus the work left, while On hold
+}
+
+// Spec 0049: a hold's decision by an approver, and why it ended
+enum HoldDecision {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+enum HoldEndCause {
+  RESUMED
+  REJECTED
+  OUTSOURCED
+  CANCELLED
+  OVERRIDE
 }
 
 enum RepairPriority {
@@ -431,6 +447,7 @@ model RepairTicket {
   notifications     Notification[]
   transferRequests  TransferRequest[]
   outsourcedJobs    OutsourcedJob[]
+  holds             TicketHold[]
   previousTicket    RepairTicket?       @relation("FollowUpTicket", fields: [previousTicketId], references: [id], onDelete: SetNull)
   followUpTickets   RepairTicket[]      @relation("FollowUpTicket")
   retirementRequest RetirementRequest?
@@ -438,7 +455,7 @@ model RepairTicket {
   aiJobs            AiJob[]
   aiSuggestions     AiIssueSuggestion[]
   // Spec 0039
-  timeEntries TimeEntry[]
+  timeEntries       TimeEntry[]
 
   @@index([repairStatus, createdAt])
   @@index([repairStatus, lastActivityAt])
@@ -1152,6 +1169,8 @@ model LookupValue {
   list      String   @db.VarChar(40)
   name      String   @db.VarChar(100)
   nameKey   String   @map("name_key") @db.VarChar(100) // trimmed and lowercased
+  // Spec 0049, AC-1: a fixed code the rules read (hold reasons); a rename never changes it
+  code      String?  @db.VarChar(20)
   isActive  Boolean  @default(true) @map("is_active")
   sortOrder Int      @default(0) @map("sort_order")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1161,8 +1180,10 @@ model LookupValue {
   changes          LookupValueChange[]
   transferRequests TransferRequest[]
   outsourcedJobs   OutsourcedJob[]
+  holds            TicketHold[]
 
   @@unique([list, nameKey])
+  @@unique([list, code])
   @@index([list, isActive])
   @@map("lookup_values")
 }
@@ -1795,4 +1816,58 @@ enum TimeEndReason {
   SHIFT_END
   OVERTIME_CAP
   CORRECTED
+}
+
+// Spec 0049: a ticket's hold. At most one open (ended_at IS NULL) per ticket, enforced by the
+// raw SQL partial index ticket_holds_one_open in 20261214000000_ticket_holds (Prisma can't see it).
+model TicketHold {
+  id                  String        @id @default(uuid()) @db.Uuid
+  repairTicketId      String        @map("repair_ticket_id") @db.Uuid
+  reasonId            String        @map("reason_id") @db.Uuid
+  reasonName          String        @map("reason_name") @db.VarChar(100) // copy at the start
+  note                String?       @db.Text
+  expectedAt          DateTime      @map("expected_at") @db.Timestamptz(6)
+  decision            HoldDecision  @default(PENDING)
+  requestedByUserId   String        @map("requested_by_user_id") @db.Uuid // welinc-auth id, no FK
+  requestedByName     String        @map("requested_by_name") @db.VarChar(100)
+  decidedByUserId     String?       @map("decided_by_user_id") @db.Uuid
+  decidedByName       String?       @map("decided_by_name") @db.VarChar(100)
+  decidedAt           DateTime?     @map("decided_at") @db.Timestamptz(6)
+  decisionReason      String?       @map("decision_reason") @db.Text
+  startedAt           DateTime      @map("started_at") @db.Timestamptz(6)
+  endedAt             DateTime?     @map("ended_at") @db.Timestamptz(6)
+  endCause            HoldEndCause? @map("end_cause")
+  endedByUserId       String?       @map("ended_by_user_id") @db.Uuid // null for System
+  endedByName         String?       @map("ended_by_name") @db.VarChar(100)
+  dueAtBefore         DateTime?     @map("due_at_before") @db.Timestamptz(6)
+  dueSourceBefore     DueAtSource?  @map("due_source_before")
+  dueAtRestored       DateTime?     @map("due_at_restored") @db.Timestamptz(6)
+  workLeftMinutes     Int           @default(0) @map("work_left_minutes")
+  partsLateNotifiedAt DateTime?     @map("parts_late_notified_at") @db.Timestamptz(6)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  repairTicket RepairTicket     @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
+  reason       LookupValue      @relation(fields: [reasonId], references: [id])
+  parts        TicketHoldPart[]
+
+  @@index([repairTicketId, startedAt])
+  @@index([decision, endedAt])
+  @@map("ticket_holds")
+}
+
+// Spec 0049, AC-18: a part a hold waits for; repairPartId has no FK on purpose (history stays)
+model TicketHoldPart {
+  id           String    @id @default(uuid()) @db.Uuid
+  holdId       String    @map("hold_id") @db.Uuid
+  name         String    @db.VarChar(100)
+  quantity     Int       @default(1)
+  supplier     String?   @db.VarChar(100)
+  repairPartId String?   @map("repair_part_id") @db.Uuid
+  addedAt      DateTime? @map("added_at") @db.Timestamptz(6)
+  dismissedAt  DateTime? @map("dismissed_at") @db.Timestamptz(6)
+
+  hold TicketHold @relation(fields: [holdId], references: [id], onDelete: Cascade)
+
+  @@index([holdId])
+  @@map("ticket_hold_parts")
 }

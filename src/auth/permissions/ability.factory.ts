@@ -5,6 +5,7 @@ import type {
   KnowledgeEntry,
   KnowledgeSuggestion,
   RepairTicket,
+  TicketHold,
   TransferRequest,
 } from '@prisma/client';
 import type { PermissionKey } from './catalog';
@@ -32,7 +33,9 @@ export type TicketAction =
   | 'outsourceCosts'
   | 'outsourceApprove'
   | 'manageTime'
-  | 'respond';
+  | 'respond'
+  // Spec 0049: place a hold as an approver, resume or change one on any ticket in reach
+  | 'approveHold';
 /** Spec 0034: a transfer request is withdrawn by its requester and decided by someone else. */
 export type TransferAction = 'withdraw' | 'decide';
 export type AppAction =
@@ -45,6 +48,7 @@ export type AppSubjects =
       IssueCategory: IssueCategory;
       KnowledgeSuggestion: KnowledgeSuggestion;
       TransferRequest: TransferRequest;
+      TicketHold: TicketHold;
     }>
   | 'Permission';
 
@@ -194,6 +198,12 @@ export function buildAbility(
       case 'ticket.time.manage':
         wide('manageTime');
         break;
+      case 'ticket.hold.approve':
+        // Spec 0049, AC-5 and AC-9: place, confirm or reject a hold on a ticket in the garages
+        // the caller handles (the own hold rule is below)
+        wide('approveHold');
+        can('decide', 'TicketHold');
+        break;
       case 'integration.respond':
         wide('respond');
         break;
@@ -224,6 +234,8 @@ export function buildAbility(
   cannot('verify', 'RepairTicket', mine);
   // Spec 0034, AC-10: nobody decides their own transfer request
   cannot('decide', 'TransferRequest', { requestedByUserId: userId });
+  // Spec 0049, AC-9: nobody decides their own hold
+  cannot('decide', 'TicketHold', { requestedByUserId: userId });
   if (!keys.has('ticket.costs.view')) {
     cannot('read', 'RepairTicket', [...COST_FIELDS]);
   }
