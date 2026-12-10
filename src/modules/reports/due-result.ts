@@ -23,6 +23,8 @@ export type DueInput = {
   createdAt: Date;
   dueAt: Date | null;
   closedAt: Date | null;
+  /** Spec 0049, AC-14: the open hold, read while On hold. */
+  holds?: readonly { expectedAt: Date }[];
 };
 
 /** Null for a CANCELLED ticket: blank in a report and never counted in on time %. */
@@ -32,6 +34,11 @@ export function dueResult(
   dueSoonHours: number,
 ): DueResult | null {
   if (ticket.repairStatus === 'CANCELLED') return null;
+  // Spec 0049, AC-14: On hold is Overdue only past its hold's expected date, never Due soon
+  const held = ticket.repairStatus === 'ON_HOLD';
+  if (held && (ticket.holds ?? []).some((h) => h.expectedAt < now)) {
+    return 'OVERDUE';
+  }
   if (!ticket.dueAt) return 'NO_DUE_DATE';
   if (isFinished(ticket.repairStatus)) {
     // A reclosed ticket carries its latest closedAt, so it is judged on that one
@@ -40,6 +47,7 @@ export function dueResult(
       ? 'ON_TIME'
       : 'LATE';
   }
+  if (held) return 'ON_TRACK';
   if (ticket.dueAt.getTime() < now.getTime()) return 'OVERDUE';
   const soon = dueSoonAt(ticket, dueSoonHours);
   if (soon && now.getTime() >= soon.getTime()) return 'DUE_SOON';

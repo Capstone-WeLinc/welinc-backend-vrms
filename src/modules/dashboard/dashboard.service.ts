@@ -21,7 +21,12 @@ import {
   readChanges,
   REJECTION_SCAN_ROWS,
 } from '../vrms/audit-events';
-import { isLate, LATE_OPEN_STATUSES, lateShopJob } from '../vrms/is-late';
+import {
+  isLate,
+  LATE_OPEN_STATUSES,
+  lateShopJob,
+  openHoldLateSelect,
+} from '../vrms/is-late';
 import { hasCosts } from '../vrms/repairs.service';
 import {
   atGarage,
@@ -282,6 +287,8 @@ export class DashboardService {
             where: { state: OutsourcedJobState.AT_SHOP },
             select: { state: true, expectedAt: true },
           },
+          // Spec 0049, AC-14: On hold is late by its open hold
+          holds: openHoldLateSelect,
         },
       });
 
@@ -356,6 +363,7 @@ export class DashboardService {
             where: { state: OutsourcedJobState.AT_SHOP },
             select: { state: true, expectedAt: true },
           },
+          holds: openHoldLateSelect,
         },
       }),
       this.prisma.mechanic.findMany({
@@ -1109,6 +1117,7 @@ export class DashboardService {
           statusChangedAt: true,
           sentBackAt: true,
           updatedAt: true,
+          holds: openHoldLateSelect,
           vehicle: {
             select: {
               id: true,

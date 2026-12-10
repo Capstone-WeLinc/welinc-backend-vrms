@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { OutsourcedJobState, RepairStatus } from '@prisma/client';
 import {
+  holdLate,
   isLate,
   LATE_OPEN_STATUSES,
   lateShopJob,
@@ -15,7 +16,7 @@ const PAST = new Date('2026-12-10T03:59:59.000Z');
 const FUTURE = new Date('2026-12-10T04:00:01.000Z');
 
 describe('isLate and lateTicketWhere (spec 0047, AC-8)', () => {
-  it.each(LATE_OPEN_STATUSES)(
+  it.each(LATE_OPEN_STATUSES.filter((s) => s !== RepairStatus.ON_HOLD))(
     'marks %s late when dueAt is strictly before now',
     (repairStatus) => {
       expect(isLate({ repairStatus, dueAt: PAST }, NOW)).toBe(true);
@@ -84,29 +85,73 @@ describe('isLate and lateTicketWhere (spec 0047, AC-8)', () => {
     ).toBe(false);
   });
 
-  it('builds matching Prisma wheres for late and not-late tickets', () => {
-    expect(lateTicketWhere(NOW)).toEqual({
-      repairStatus: { in: LATE_OPEN_STATUSES },
-      OR: [
-        { dueAt: { lt: NOW } },
+  // Spec 0049, AC-14: On hold is late only by its open hold's expected date
+  it('marks On hold late only when the open hold is past its expected date, whatever dueAt says', () => {
+    const held = (expectedAt: Date | null, dueAt: Date | null) => ({
+      repairStatus: RepairStatus.ON_HOLD,
+      dueAt,
+      holds: expectedAt ? [{ expectedAt }] : [],
+    });
+    expect(isLate(held(PAST, FUTURE), NOW)).toBe(true);
+    expect(isLate(held(FUTURE, PAST), NOW)).toBe(false);
+    expect(isLate(held(NOW, PAST), NOW)).toBe(false);
+    expect(isLate(held(null, PAST), NOW)).toBe(false);
+    expect(holdLate(held(PAST, null), NOW)).toBe(true);
+    // Another status never reads the hold
+    expect(
+      holdLate(
         {
+          repairStatus: RepairStatus.IN_PROGRESS,
+          holds: [{ expectedAt: PAST }],
+        },
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it('builds matching Prisma wheres for late and not-late tickets', () => {
+    const dueStatuses = LATE_OPEN_STATUSES.filter(
+      (s) => s !== RepairStatus.ON_HOLD,
+    );
+    expect(lateTicketWhere(NOW)).toEqual({
+      OR: [
+        {
+          repairStatus: { in: dueStatuses },
+          OR: [
+            { dueAt: { lt: NOW } },
+            {
+              outsourcedJobs: {
+                some: {
+                  state: OutsourcedJobState.AT_SHOP,
+                  expectedAt: { lt: NOW },
+                },
+              },
+            },
+          ],
+        },
+        {
+          repairStatus: RepairStatus.ON_HOLD,
+          holds: { some: { endedAt: null, expectedAt: { lt: NOW } } },
+        },
+      ],
+    });
+    expect(notLateTicketWhere(NOW)).toEqual({
+      OR: [
+        {
+          repairStatus: { not: RepairStatus.ON_HOLD },
+          OR: [{ dueAt: null }, { dueAt: { gte: NOW } }],
           outsourcedJobs: {
-            some: {
+            none: {
               state: OutsourcedJobState.AT_SHOP,
               expectedAt: { lt: NOW },
             },
           },
         },
-      ],
-    });
-    expect(notLateTicketWhere(NOW)).toEqual({
-      OR: [{ dueAt: null }, { dueAt: { gte: NOW } }],
-      outsourcedJobs: {
-        none: {
-          state: OutsourcedJobState.AT_SHOP,
-          expectedAt: { lt: NOW },
+        {
+          repairStatus: RepairStatus.ON_HOLD,
+          holds: { none: { endedAt: null, expectedAt: { lt: NOW } } },
         },
-      },
+      ],
     });
   });
 });

@@ -28,7 +28,31 @@ export type LateTicketInput = {
   repairStatus: RepairStatus;
   dueAt: Date | null;
   outsourcedJobs?: readonly LateShopJobInput[];
+  /**
+   * Spec 0049, AC-14: the open hold (`ended_at IS NULL`), loaded by every select that feeds
+   * isLate. An On hold ticket is late only by its expected date, never by dueAt.
+   */
+  holds?: readonly { expectedAt: Date }[];
 };
+
+/** Spec 0049, AC-14: the open hold filter every lateness read shares. */
+export const OPEN_HOLD = { endedAt: null } as const;
+
+/** The open hold as a select, for the rows that feed isLate. */
+export const openHoldLateSelect = {
+  where: OPEN_HOLD,
+  select: { expectedAt: true },
+  take: 1,
+} as const;
+
+/** Spec 0049, AC-14: an On hold ticket whose open hold is past its expected date. */
+export function holdLate(
+  ticket: Pick<LateTicketInput, 'repairStatus' | 'holds'>,
+  now: Date,
+): boolean {
+  if (ticket.repairStatus !== RepairStatus.ON_HOLD) return false;
+  return (ticket.holds ?? []).some((hold) => hold.expectedAt < now);
+}
 
 /** The active AT_SHOP outside job past its expected return date, or null. */
 export function lateShopJob<T extends LateShopJobInput>(
@@ -43,27 +67,50 @@ export function lateShopJob<T extends LateShopJobInput>(
   );
 }
 
-/** AC-8: open (not PENDING_APPROVAL) past dueAt, or an active AT_SHOP job past expectedAt. */
+/**
+ * AC-8: open (not PENDING_APPROVAL) past dueAt, or an active AT_SHOP job past expectedAt. Spec
+ * 0049, AC-14: On hold is late only when its open hold's expected date has passed.
+ */
 export function isLate(ticket: LateTicketInput, now: Date): boolean {
   if (!LATE_OPEN_STATUSES.includes(ticket.repairStatus)) return false;
+  if (ticket.repairStatus === RepairStatus.ON_HOLD)
+    return holdLate(ticket, now);
   if (ticket.dueAt !== null && ticket.dueAt < now) return true;
   return lateShopJob(ticket, now) !== null;
+}
+
+/** The late statuses that read dueAt (every one but On hold). */
+const DUE_LATE_STATUSES = LATE_OPEN_STATUSES.filter(
+  (status) => status !== RepairStatus.ON_HOLD,
+);
+
+/** Spec 0049, AC-14: On hold with its open hold past the expected date, as a where. */
+export function holdLateWhere(now: Date): Prisma.RepairTicketWhereInput {
+  return {
+    repairStatus: RepairStatus.ON_HOLD,
+    holds: { some: { ...OPEN_HOLD, expectedAt: { lt: now } } },
+  };
 }
 
 /** AC-8 as a Prisma where, matching isLate for GET /vrms/repairs?overdue=1. */
 export function lateTicketWhere(now: Date): Prisma.RepairTicketWhereInput {
   return {
-    repairStatus: { in: LATE_OPEN_STATUSES },
     OR: [
-      { dueAt: { lt: now } },
       {
-        outsourcedJobs: {
-          some: {
-            state: OutsourcedJobState.AT_SHOP,
-            expectedAt: { lt: now },
+        repairStatus: { in: DUE_LATE_STATUSES },
+        OR: [
+          { dueAt: { lt: now } },
+          {
+            outsourcedJobs: {
+              some: {
+                state: OutsourcedJobState.AT_SHOP,
+                expectedAt: { lt: now },
+              },
+            },
           },
-        },
+        ],
       },
+      holdLateWhere(now),
     ],
   };
 }
@@ -71,13 +118,22 @@ export function lateTicketWhere(now: Date): Prisma.RepairTicketWhereInput {
 /** Negation of isLate on open non-pending tickets, preserving nullable dueAt rows. */
 export function notLateTicketWhere(now: Date): Prisma.RepairTicketWhereInput {
   return {
-    OR: [{ dueAt: null }, { dueAt: { gte: now } }],
-    outsourcedJobs: {
-      none: {
-        state: OutsourcedJobState.AT_SHOP,
-        expectedAt: { lt: now },
+    OR: [
+      {
+        repairStatus: { not: RepairStatus.ON_HOLD },
+        OR: [{ dueAt: null }, { dueAt: { gte: now } }],
+        outsourcedJobs: {
+          none: {
+            state: OutsourcedJobState.AT_SHOP,
+            expectedAt: { lt: now },
+          },
+        },
       },
-    },
+      {
+        repairStatus: RepairStatus.ON_HOLD,
+        holds: { none: { ...OPEN_HOLD, expectedAt: { lt: now } } },
+      },
+    ],
   };
 }
 

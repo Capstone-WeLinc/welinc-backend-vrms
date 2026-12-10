@@ -6,6 +6,7 @@ import {
   column,
   daysBetween,
   DUE_SOURCE,
+  LATE_FROM,
   MECHANICS,
   PRIORITY_RANK,
   SHOP_NAME,
@@ -13,20 +14,21 @@ import {
   ticketWhere,
 } from './ticket-sql';
 
-// Spec 0041, AC-8 (FR-002): a snapshot of open tickets whose due date is before now.
+// Spec 0041, AC-8 (FR-002): a snapshot of open tickets whose due date is before now. Spec 0049,
+// AC-14: an On hold ticket counts from its open hold's expected date instead (LATE_FROM).
 
 function source(ctx: ReportContext): Prisma.Sql {
   const where = allOf([
     Prisma.sql`t.repair_status = ANY(${OPEN_STATUSES}::"RepairStatus"[])`,
-    Prisma.sql`t.due_at < ${ctx.now}::timestamptz`,
+    Prisma.sql`${LATE_FROM} < ${ctx.now}::timestamptz`,
     ...ticketWhere(ctx),
   ]);
   return Prisma.sql`SELECT t.id::text AS "_id", t.id::text AS "_ticket", v.plate_number AS "plate",
       t.repair_number AS "ticketId", g.name AS "garage", t.repair_status::text AS "status",
       t.priority::text AS "priority", ${PRIORITY_RANK} AS "_priority",
-      ${MECHANICS} AS "mechanics", t.due_at AS "dueDate",
-      ${daysBetween(Prisma.sql`t.due_at`, Prisma.sql`${ctx.now}::timestamptz`)} AS "daysOverdue",
-      EXTRACT(EPOCH FROM (${ctx.now}::timestamptz - t.due_at))::float8 AS "_overdue",
+      ${MECHANICS} AS "mechanics", ${LATE_FROM} AS "dueDate",
+      ${daysBetween(LATE_FROM, Prisma.sql`${ctx.now}::timestamptz`)} AS "daysOverdue",
+      EXTRACT(EPOCH FROM (${ctx.now}::timestamptz - ${LATE_FROM}))::float8 AS "_overdue",
       ${DUE_SOURCE} AS "dueSource", ${SHOP_NAME} AS "outsideShop"
     ${TICKET_FROM} WHERE ${where}`;
 }

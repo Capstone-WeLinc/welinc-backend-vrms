@@ -1,3 +1,4 @@
+import { dueResultSql } from './report-definitions/ticket-sql';
 import { PassThrough } from 'node:stream';
 import type { Response } from 'express';
 import { BadRequestException } from '@nestjs/common';
@@ -414,5 +415,28 @@ describe('Comeback and Fixed first time filters and columns (spec 0043, AC-14)',
     const filterChange = exportAudit.changes.find((c) => c.field === 'filters');
     expect(filterChange?.after).toContain('Comeback: Yes');
     expect(filterChange?.after).toContain('Fixed first time: No');
+  });
+
+  // Spec 0049, AC-14: On hold counts from its open hold's expected date in every due reader
+  it('reads the open hold for On hold in the due result and the Overdue tickets report', () => {
+    const overdue = REPORT_DEFINITIONS.find(
+      (d) => d.key === 'overdue-tickets',
+    )!;
+    const active = REPORT_DEFINITIONS.find((d) => d.key === 'active-repairs')!;
+    for (const def of [overdue, active]) {
+      const { sql } = def.source(
+        buildContext(def, {}, everything, ME, now, 24),
+      );
+      expect(sql).toContain('FROM ticket_holds h');
+      expect(sql).toContain('h.ended_at IS NULL');
+    }
+    const due = dueResultSql({ now, dueSoonHours: 24 }).sql;
+    // The hold branch comes before the due date ones, and On hold is never Due soon
+    expect(due.indexOf("'ON_HOLD' AND")).toBeLessThan(
+      due.indexOf("'NO_DUE_DATE'"),
+    );
+    expect(due.indexOf("'ON_HOLD' THEN 'ON_TRACK'")).toBeLessThan(
+      due.indexOf("THEN 'DUE_SOON'"),
+    );
   });
 });

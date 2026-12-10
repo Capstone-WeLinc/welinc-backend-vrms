@@ -84,9 +84,21 @@ export const DUE_SOURCE = Prisma.sql`CASE t.due_at_source WHEN 'MANUAL' THEN 'Se
   WHEN 'OUTSOURCE' THEN 'Shop return' WHEN 'PRIORITY' THEN 'Automatic'
   WHEN 'ISSUE_TYPE' THEN 'Automatic' END`;
 
+/** Spec 0049, AC-14: the expected date of `t`'s open hold (null when none). */
+export const OPEN_HOLD_EXPECTED = Prisma.sql`(SELECT h.expected_at FROM ticket_holds h
+  WHERE h.repair_ticket_id = t.id AND h.ended_at IS NULL LIMIT 1)`;
+
+/**
+ * Spec 0049, AC-14: the time `t` counts as late from: its open hold's expected date while On
+ * hold, its due date otherwise.
+ */
+export const LATE_FROM = Prisma.sql`CASE WHEN t.repair_status = 'ON_HOLD'
+  THEN ${OPEN_HOLD_EXPECTED} ELSE t.due_at END`;
+
 /**
  * The SQL form of due-result.ts over `t` (its labels): used where a report filters, sorts or
- * summarizes on the result, so paging and counts agree with the shown value.
+ * summarizes on the result, so paging and counts agree with the shown value. Spec 0049, AC-14:
+ * On hold is Overdue only past its open hold's expected date, and never Due soon.
  */
 export function dueResultSql(
   ctx: Pick<ReportContext, 'dueSoonHours' | 'now'>,
@@ -96,9 +108,12 @@ export function dueResultSql(
     GREATEST((t.due_at - t.created_at) / 2, interval '0'))`;
   return Prisma.sql`CASE
     WHEN t.repair_status = 'CANCELLED' THEN NULL
+    WHEN t.repair_status = 'ON_HOLD' AND ${OPEN_HOLD_EXPECTED} < ${ctx.now}::timestamptz
+      THEN 'OVERDUE'
     WHEN t.due_at IS NULL THEN 'NO_DUE_DATE'
     WHEN t.repair_status = 'CLOSED' THEN
       CASE WHEN t.closed_at <= t.due_at THEN 'ON_TIME' WHEN t.closed_at > t.due_at THEN 'LATE' END
+    WHEN t.repair_status = 'ON_HOLD' THEN 'ON_TRACK'
     WHEN t.due_at < ${ctx.now}::timestamptz THEN 'OVERDUE'
     WHEN ${ctx.now}::timestamptz >= ${soonAt} THEN 'DUE_SOON'
     ELSE 'ON_TRACK' END`;

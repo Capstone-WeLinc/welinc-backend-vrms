@@ -11,8 +11,10 @@ import { OPEN_STATUSES } from '../vrms/ticket-statuses';
  * Spec 0038, 0002 AC-21: a ticket in Pending approval, or whose shop job has its return date, is
  * back from the shop and waits on paperwork, not a deadline. Left out of the select and the claims.
  */
+// Spec 0049, AC-14: an On hold ticket is watched by its hold's expected date (hold.late below),
+// never by ticket.due_soon or ticket.overdue
 const ALERTED_STATUSES: string[] = OPEN_STATUSES.filter(
-  (s) => s !== 'PENDING_APPROVAL',
+  (s) => s !== 'PENDING_APPROVAL' && s !== 'ON_HOLD',
 );
 const NOT_BACK_FROM_SHOP = Prisma.sql`NOT EXISTS (
   SELECT 1 FROM outsourced_jobs j
@@ -117,7 +119,63 @@ export class DueAlertsJob {
       const kind = owedAlert(row, hours, now);
       if (kind && (await this.claim(row, kind))) sent++;
     }
+    sent += await this.holdsLate(now);
     if (sent) this.logger.log(`Sent ${sent} due date alerts`);
+    return sent;
+  }
+
+  /**
+   * Spec 0049, AC-19: once per hold, when its expected date passes (AC-14), the assigned
+   * mechanics and the approvers in the garage hear of it. The claim stamps
+   * `parts_late_notified_at`, which a date change clears, so a new date can alert once more.
+   */
+  private async holdsLate(now: Date): Promise<number> {
+    const holds = await this.prisma.$queryRaw<
+      {
+        id: string;
+        ticketId: string;
+        expectedAt: Date;
+        reasonCode: string | null;
+      }[]
+    >`
+      SELECT h.id, h.repair_ticket_id AS "ticketId", h.expected_at AS "expectedAt",
+             l.code AS "reasonCode"
+      FROM ticket_holds h
+      JOIN repair_tickets t ON t.id = h.repair_ticket_id
+      JOIN lookup_values l ON l.id = h.reason_id
+      WHERE h.ended_at IS NULL
+        AND t.repair_status = 'ON_HOLD'
+        AND h.expected_at < ${now}
+        AND h.parts_late_notified_at IS NULL
+      ORDER BY h.expected_at, h.id
+      LIMIT ${BATCH}
+    `;
+    let sent = 0;
+    for (const hold of holds) {
+      const claimed = await this.prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRaw<{ id: string }[]>`
+          UPDATE ticket_holds SET parts_late_notified_at = ${now}
+          WHERE id = ${hold.id}::uuid
+            AND ended_at IS NULL
+            AND parts_late_notified_at IS NULL
+            AND expected_at < ${now}
+          RETURNING id
+        `;
+        if (!rows.length) return false;
+        await this.notifications.notify(tx, { userId: null, name: 'VRMS' }, [
+          {
+            type: 'hold.late',
+            ticketId: hold.ticketId,
+            data: {
+              expectedAt: hold.expectedAt.toISOString(),
+              reasonCode: hold.reasonCode,
+            },
+          },
+        ]);
+        return true;
+      });
+      if (claimed) sent++;
+    }
     return sent;
   }
 

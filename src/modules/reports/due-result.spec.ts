@@ -25,6 +25,17 @@ describe('dueResult (spec 0041 due result table)', () => {
     expect(dueResult(ticket({ dueAt: null }), now, 24)).toBe('NO_DUE_DATE');
   });
 
+  // Spec 0049, AC-14: On hold reads its open hold's expected date, never dueAt
+  it('On hold is Overdue only past its hold date, and never Due soon', () => {
+    const held = (expectedAt: Date, dueAt: Date | null) =>
+      ticket({ repairStatus: 'ON_HOLD', dueAt, holds: [{ expectedAt }] });
+    expect(dueResult(held(at(-1), at(100)), now, 24)).toBe('OVERDUE');
+    expect(dueResult(held(at(-1), null), now, 24)).toBe('OVERDUE');
+    expect(dueResult(held(at(5), at(-10)), now, 24)).toBe('ON_TRACK');
+    expect(dueResult(held(at(5), at(2)), now, 24)).toBe('ON_TRACK');
+    expect(dueResult(held(at(5), null), now, 24)).toBe('NO_DUE_DATE');
+  });
+
   it('open with dueAt before now is Overdue', () => {
     expect(dueResult(ticket({ dueAt: at(-1) }), now, 24)).toBe('OVERDUE');
   });
