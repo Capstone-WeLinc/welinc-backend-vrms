@@ -30,6 +30,7 @@ suite('audit log list (spec 0045)', () => {
   const vehicles: string[] = [];
   const tickets: string[] = [];
   const rows: string[] = [];
+  const extraGarages: string[] = [];
   const ann: Person = {
     id: randomUUID(),
     name: `Ann ${tag}`,
@@ -161,7 +162,7 @@ suite('audit log list (spec 0045)', () => {
     await db.repairTicket.deleteMany({ where: { id: { in: tickets } } });
     await db.vehicle.deleteMany({ where: { id: { in: vehicles } } });
     await db.garage.deleteMany({
-      where: { id: { in: [garages.main, garages.other] } },
+      where: { id: { in: [garages.main, garages.other, ...extraGarages] } },
     });
     await db.$disconnect();
   });
@@ -477,6 +478,134 @@ suite('audit log list (spec 0045)', () => {
       expect(
         await ids({ ...people(), garageId: garages.other }, ability),
       ).toEqual([]);
+    });
+  });
+
+  describe('detail', () => {
+    const detail = (id: string, ability = everything()) =>
+      service.detail(id, ability);
+
+    it('answers a row inside a run as the run, items oldest first', async () => {
+      const t = await ticket();
+      const first = await tick(t.id, 0);
+      await tick(t.id, 1);
+      const last = await tick(t.id, 2);
+      const row = await detail(first);
+      expect(row).toMatchObject({
+        id: last,
+        count: 3,
+        title: '3 steps ticked',
+        fields: [],
+        about: null,
+        movedFrom: null,
+        nearby: [],
+      });
+      expect(row.items.map((i) => i.text)).toEqual([
+        '0. Torque',
+        '1. Torque',
+        '2. Torque',
+      ]);
+      expect(row.items[0].id).toBe(first);
+    });
+
+    it('shows up to 5 rows around the open one, filling from the other side', async () => {
+      const t = await ticket();
+      const made: string[] = [];
+      for (let i = 0; i < 8; i++) made.push(await log(t.id, 'LOCKED', i));
+      const near = async (i: number) =>
+        (await detail(made[i])).nearby.map((n) => made.indexOf(n.id));
+      expect(await near(4)).toEqual([6, 5, 4, 3, 2]);
+      expect(await near(7)).toEqual([7, 6, 5, 4, 3]);
+      expect(await near(0)).toEqual([4, 3, 2, 1, 0]);
+      expect(await near(6)).toEqual([7, 6, 5, 4, 3]);
+    });
+
+    it('names the newest move and whom a garage row is about', async () => {
+      const t = await ticket();
+      await log(t.id, 'GARAGE_CHANGE', 0, {
+        changes: [field('garage', 'First', 'Second')],
+      });
+      const open = await log(t.id, 'LOCKED', 1);
+      await log(t.id, 'GARAGE_CHANGE', 2, {
+        changes: [field('garage', 'Second', 'Third')],
+      });
+      expect((await detail(open)).movedFrom).toEqual({
+        garage: 'Second',
+        at: at(2).toISOString(),
+      });
+      const person = await log(null, 'PERSON_GARAGES_CHANGED', 3, {
+        changes: [
+          field('person', 'Cy', 'Cy'),
+          field('personGarages', null, 'A'),
+        ],
+      });
+      const home = await log(null, 'MECHANIC_GARAGE_CHANGED', 4, {
+        changes: [field('mechanic', 'Di', 'Di')],
+      });
+      expect(await detail(person)).toMatchObject({
+        about: 'Cy',
+        movedFrom: null,
+        nearby: [],
+      });
+      expect((await detail(home)).about).toBe('Di');
+    });
+
+    it('is 404 for a missing row, a hidden row and a row outside the garages', async () => {
+      const t = await ticket(garages.other);
+      const cost = await log(t.id, 'COST_UPDATE', 0);
+      const plain = await log(t.id, 'LOCKED', 1);
+      const code = { response: { code: 'AUDIT_EVENT_NOT_FOUND' } };
+      await expect(detail(randomUUID())).rejects.toMatchObject(code);
+      await expect(detail(cost, noCosts())).rejects.toMatchObject(code);
+      await expect(detail(plain, limited(garages.main))).rejects.toMatchObject(
+        code,
+      );
+      expect((await detail(plain, noCosts())).nearby).toEqual([]);
+      expect((await detail(plain)).nearby).toHaveLength(2);
+    });
+  });
+
+  describe('choices', () => {
+    it('offers the people, roles and trucks of the picked garage', async () => {
+      const garage = await db.garage.create({
+        data: { name: `AUD THIRD ${tag}` },
+      });
+      extraGarages.push(garage.id);
+      const eve: Person = {
+        id: randomUUID(),
+        name: `Eve ${tag}`,
+        role: 'C_EVE',
+      };
+      const gone: Person = {
+        id: randomUUID(),
+        name: 'Deleted user',
+        role: 'MECHANIC',
+      };
+      const t = await ticket(garage.id);
+      await log(t.id, 'LOCKED', 0, { by: eve });
+      await log(t.id, 'LOCKED', 1, { by: gone });
+      await log(t.id, 'LOCKED', 2, { by: system });
+
+      const found = await service.choices(garage.id, everything());
+      expect(found.people).toEqual([
+        { id: eve.id, name: eve.name, role: 'C_EVE' },
+      ]);
+      expect(found.roles).toEqual(['C_EVE', 'MECHANIC']);
+      expect(found.trucks).toEqual([
+        {
+          id: t.vehicleId,
+          plate: `A${t.n} ${tag}`,
+          model: 'Isuzu Forward',
+        },
+      ]);
+      expect(
+        (await service.choices(garage.id, limited(garages.main))).trucks,
+      ).toEqual([]);
+
+      const without = await service.choices(undefined, noCosts());
+      expect(without.changes.map((c) => c.category)).not.toContain('COSTS');
+      expect(without.fields.map((f) => f.key)).not.toContain('cost');
+      expect(without.worthChecking).toContain('UNLOCK');
     });
   });
 
