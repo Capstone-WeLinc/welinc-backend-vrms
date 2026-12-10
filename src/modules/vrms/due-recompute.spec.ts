@@ -131,6 +131,27 @@ describe('recomputeDueAt (spec 0030, AC-5, AC-9, AC-14)', () => {
     expect(setDueAt).toHaveBeenCalled();
   });
 
+  // Spec 0049, AC-12: a HOLD date, and any held ticket, is the hold's alone
+  it('skips a HOLD date and a held ticket whatever the options say', async () => {
+    for (const row of [
+      ticketRow({ dueAtSource: 'HOLD' }),
+      ticketRow({ repairStatus: 'ON_HOLD' }),
+      ticketRow({ repairStatus: 'ON_HOLD', dueAt: null, dueAtSource: null }),
+    ]) {
+      const { tx, settings } = setup(row);
+      await expect(
+        recomputeDueAt(tx, 't1', settings, {
+          trigger: 'PRIORITY',
+          actor,
+          now: NOW,
+          includeManual: true,
+          includeOutsource: true,
+        }),
+      ).resolves.toBe(false);
+    }
+    expect(setDueAt).not.toHaveBeenCalled();
+  });
+
   it('works out a hand set date when asked, for the reset and the backfill (AC-9)', async () => {
     const { tx, settings } = setup(ticketRow({ dueAtSource: 'MANUAL' }));
     await recomputeDueAt(tx, 't1', settings, {

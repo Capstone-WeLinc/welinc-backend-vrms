@@ -24,6 +24,7 @@ import { closeReviews, markedWork, resetOnResend } from './issue-reviews';
 import { isFinished, STATUS_LABELS } from './ticket-statuses';
 import { overrideMechanicProblem } from './status-override';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
+import { endHoldWithMove } from './holds/hold-writes';
 import { isTransferable } from './transfers/transfer-rules';
 import type { TicketMove } from './ticket-transitions';
 import {
@@ -228,6 +229,10 @@ export async function applyStatusMove(
       });
     }
   }
+
+  // Spec 0049, AC-4: leaving On hold other than by M8 ends the open hold under the row lock just
+  // taken; an override to an open status restores the due date before the BMS update below
+  await endHoldWithMove(tx, ticket, move, actor, now, options.auditAt ?? now);
 
   // Spec 0033, AC-11: Open means no mechanic and Assigned at least one, counted under the row lock
   // the update above took, so an assignment saved at the same moment can't slip past it

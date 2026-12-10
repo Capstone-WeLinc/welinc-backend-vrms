@@ -24,6 +24,44 @@ type Entry = {
 };
 
 const COVERAGE: Entry[] = [
+  // Spec 0049, AC-26: the hold routes, and the hold a move out of On hold ends. Their status and
+  // due date rows come from applyStatusMove and setDueAt (holds.db.spec.ts drives them whole)
+  {
+    method: 'start',
+    file: 'vrms/holds/holds.service.ts',
+    writes: ['HOLD_STARTED'],
+    provedBy: 'vrms/holds/holds.service.spec.ts',
+  },
+  {
+    method: 'confirm',
+    file: 'vrms/holds/holds.service.ts',
+    writes: ['HOLD_CONFIRMED'],
+    provedBy: 'vrms/holds/holds.service.spec.ts',
+  },
+  {
+    method: 'reject',
+    file: 'vrms/holds/holds.service.ts',
+    writes: ['HOLD_REJECTED'],
+    provedBy: 'vrms/holds/holds.service.spec.ts',
+  },
+  {
+    method: 'resume',
+    file: 'vrms/holds/holds.service.ts',
+    writes: ['HOLD_ENDED'],
+    provedBy: 'vrms/holds/holds.service.spec.ts',
+  },
+  {
+    method: 'changeDate',
+    file: 'vrms/holds/holds.service.ts',
+    writes: ['HOLD_DATE_CHANGED'],
+    provedBy: 'vrms/holds/holds.service.spec.ts',
+  },
+  {
+    method: 'endHoldWithMove',
+    file: 'vrms/holds/hold-writes.ts',
+    writes: ['HOLD_ENDED', 'TICKET_EDITED'],
+    provedBy: 'vrms/holds/hold-writes.spec.ts',
+  },
   {
     // Spec 0044, AC-34: a publish moves an untouched copy
     method: 'switchUntouchedCopies',

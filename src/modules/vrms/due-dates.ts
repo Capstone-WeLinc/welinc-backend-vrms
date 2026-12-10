@@ -405,6 +405,11 @@ export async function recomputeDueAt(
     settings,
   );
   if (isFinished(ticket.repairStatus)) return false;
+  // Spec 0049, AC-12: a held ticket's date is the hold's alone, whatever the options say (issue
+  // edits, the backfill and a reset all land here)
+  if (ticket.repairStatus === 'ON_HOLD' || ticket.dueAtSource === 'HOLD') {
+    return false;
+  }
   if (
     ticket.dueAtSource === 'MANUAL' &&
     ticket.dueAt &&

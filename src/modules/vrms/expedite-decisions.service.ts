@@ -6,7 +6,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { RepairStatus, type Prisma } from '@prisma/client';
+import { TICKET_ON_HOLD } from './holds/hold-rules';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import { queueExpediteAnswer } from '../integrations/bms/expedite-answers';
@@ -100,6 +101,10 @@ export class ExpediteDecisionsService {
     const ticket = await this.readableTicket(request.repairTicketId, ability);
     if (ticket.updatedAt.toISOString() !== dto.updatedAt) {
       throw new ConflictException(STALE);
+    }
+    // Spec 0049, AC-12: a date can't land on a held ticket; an accept with no date can
+    if (dto.dueAt && ticket.repairStatus === RepairStatus.ON_HOLD) {
+      throw new ConflictException(TICKET_ON_HOLD);
     }
     const note = `Expedite ${request.jobOrderNumber}`;
     let dueAt = dto.dueAt ? new Date(dto.dueAt) : ticket.dueAt;

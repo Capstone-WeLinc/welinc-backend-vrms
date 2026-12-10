@@ -125,6 +125,11 @@ function setup(
   const rows = photoRows(opts.photos?.before ?? 1, opts.photos?.after ?? 1);
   const tx = {
     ticketAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
+    // Spec 0049, AC-4: no open hold unless a test says so
+    ticketHold: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+    },
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),
