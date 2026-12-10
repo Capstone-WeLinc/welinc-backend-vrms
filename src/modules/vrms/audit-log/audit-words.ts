@@ -117,6 +117,7 @@ export const ACTION_TITLES: Record<AuditAction, string> = {
   SAVED_REPORT_SHARED: 'Saved report shared',
   SAVED_REPORT_UNSHARED: 'Saved report unshared',
   SAVED_REPORT_DELETED: 'Saved report deleted',
+  AUDIT_EXPORTED: 'Audit log exported',
 };
 
 /** An action outside the list (an old one) reads as its code in words. */

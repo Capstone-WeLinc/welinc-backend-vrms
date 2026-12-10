@@ -84,6 +84,9 @@ export const AUDIT_ACTIONS = [
   'PERSON_GARAGES_CHANGED',
   // Spec 0041, AC-25: a report file left the system (about no ticket)
   'REPORT_EXPORTED',
+  // Spec 0045, AC-15: the audit log's own CSV left the system (about no ticket). Not
+  // REPORT_EXPORTED, which the Reports page offers again under Recent exports
+  'AUDIT_EXPORTED',
   // Spec 0041, AC-30: saved reports (about no ticket)
   'SAVED_REPORT_CREATED',
   'SAVED_REPORT_UPDATED',
@@ -175,6 +178,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   STEP_MOVED: 'CHECKLIST',
   KNOWLEDGE_LINK: 'KNOWLEDGE',
   REPORT_EXPORTED: 'REPORTS',
+  AUDIT_EXPORTED: 'REPORTS',
   SAVED_REPORT_CREATED: 'REPORTS',
   SAVED_REPORT_UPDATED: 'REPORTS',
   SAVED_REPORT_SHARED: 'REPORTS',
@@ -326,6 +330,27 @@ export function reportExportedEvent(facts: {
 }): AuditEventData {
   return {
     action: 'REPORT_EXPORTED',
+    changes: Object.entries(facts).map(([field, value]) => ({
+      field,
+      before: null,
+      after: value === null ? null : String(value),
+    })),
+    note: null,
+  };
+}
+
+/**
+ * Spec 0045, AC-15: one attempt to export the audit log. `filters` names people by count, never
+ * by name: an erasure rewrites a name only when it is the whole value (suite spec 0012).
+ */
+export function auditExportedEvent(facts: {
+  filters: string;
+  rows: number | null;
+  fileName: string;
+  outcome: string;
+}): AuditEventData {
+  return {
+    action: 'AUDIT_EXPORTED',
     changes: Object.entries(facts).map(([field, value]) => ({
       field,
       before: null,

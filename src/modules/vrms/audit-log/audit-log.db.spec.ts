@@ -10,6 +10,7 @@ import {
 } from '../../../auth/permissions/permissions.fake';
 import type { PrismaService } from '../../../shared/prisma.service';
 import { hiddenAuditEvents, type AuditChange } from '../audit-events';
+import { AuditLogExportService } from './audit-log-export.service';
 import { AuditListQueryDto } from './audit-log.dto';
 import { hiddenSql } from './audit-log-sql';
 import { AuditLogService } from './audit-log.service';
@@ -562,6 +563,49 @@ suite('audit log list (spec 0045)', () => {
       );
       expect((await detail(plain, noCosts())).nearby).toEqual([]);
       expect((await detail(plain)).nearby).toHaveLength(2);
+    });
+  });
+
+  describe('export', () => {
+    it('writes one line per stored row, and logs the export', async () => {
+      const t = await ticket();
+      for (let i = 0; i < 9; i++) await tick(t.id, i);
+      await log(t.id, 'COST_UPDATE', 20);
+      const caller = {
+        ...admin,
+        email: 'audit@welinc.com',
+        name: 'Audit Admin',
+      };
+      const body: string[] = [];
+      const res = {
+        headersSent: false,
+        destroyed: false,
+        writableFinished: true,
+        writableNeedDrain: false,
+        on: () => res,
+        status: () => res,
+        setHeader: () => res,
+        write: (chunk: string) => body.push(chunk) > 0,
+        end: () => res,
+        destroy: () => res,
+      };
+      const filters = query({ vehicleId: t.vehicleId });
+      await new AuditLogExportService(db as unknown as PrismaService).export(
+        filters,
+        noCosts(),
+        caller as never,
+        res as never,
+      );
+      const logged = await db.auditLog.findMany({
+        where: { actorUserId: admin.sub, action: 'AUDIT_EXPORTED' },
+        select: { id: true },
+      });
+      rows.push(...logged.map((r) => r.id));
+
+      const lines = body.join('').trim().split('\r\n').slice(1);
+      expect(lines).toHaveLength(9);
+      expect(lines[0]).toContain('Step ticked,8. Torque');
+      expect(logged).toHaveLength(1);
     });
   });
 
