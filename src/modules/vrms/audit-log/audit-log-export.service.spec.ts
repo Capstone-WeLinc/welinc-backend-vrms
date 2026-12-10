@@ -67,7 +67,11 @@ function response() {
   return res;
 }
 
-function setup(count: number, onBatch: () => void = () => undefined) {
+function setup(
+  count: number,
+  onBatch: () => void = () => undefined,
+  filters: AuditFiltersDto = query,
+) {
   const create = jest.fn<Promise<unknown>, [{ data: Record<string, unknown> }]>(
     () => Promise.resolve({}),
   );
@@ -88,7 +92,7 @@ function setup(count: number, onBatch: () => void = () => undefined) {
   const service = new AuditLogExportService(prisma as unknown as PrismaService);
   const run = (res: ReturnType<typeof response>) =>
     service.export(
-      query,
+      filters,
       defaultAbility(user),
       user as never,
       res as unknown as Response,
@@ -135,6 +139,15 @@ describe('audit log export', () => {
         outcome: 'ok',
       },
     ]);
+  });
+
+  it('logs a search as Search used, never the typed text', async () => {
+    const { run, logged } = setup(1, undefined, { ...query, q: 'Juan Cruz' });
+    await run(response());
+
+    expect(logged()[0].filters).toBe(
+      '2026-12-02 to 2026-12-08; Search used; 2 people',
+    );
   });
 
   it('refuses more than 100,000 rows, and logs the attempt', async () => {

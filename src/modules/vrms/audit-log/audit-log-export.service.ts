@@ -205,14 +205,15 @@ export class AuditLogExportService {
     res.end();
   }
 
-  /** The filters as the "Audit log exported" row keeps them: people by count, never by name. */
+  /** The filters as the "Audit log exported" row keeps them: people by count and search as "Search used", never a name. */
   private async filtersInWords(
     query: AuditFiltersDto,
     lastDay: string,
   ): Promise<string> {
     const words = [`${query.from} to ${lastDay}`];
     const q = query.q?.trim();
-    if (q && q.length >= 2) words.push(`Search "${q}"`);
+    // The typed text is left out: it may hold a name that an account erasure can't find
+    if (q && q.length >= 2) words.push('Search used');
     if (query.people?.length) {
       const n = query.people.length;
       words.push(`${n} ${n === 1 ? 'person' : 'people'}`);
