@@ -43,6 +43,10 @@ import { TimeLogController } from './time-log/time-log.controller';
 import { TimeLogService } from './time-log/time-log.service';
 import { TimeLogStopJob } from './time-log/time-log-stop.job';
 import { TimeCorrectionsService } from './time-log/time-corrections.service';
+import { AuditLogController } from './audit-log/audit-log.controller';
+import { AuditLogService } from './audit-log/audit-log.service';
+import { AuditLogExportService } from './audit-log/audit-log-export.service';
+import { ReportThrottlerGuard } from '../reports/reports.guard';
 
 @Module({
   // IntegrationsModule: the VMMS fleet client for ticket create's fresh read (spec 0029, AC-5)
@@ -66,6 +70,7 @@ import { TimeCorrectionsService } from './time-log/time-corrections.service';
     OutsourcingController,
     OutsideShopsController,
     TimeLogController,
+    AuditLogController,
   ],
   providers: [
     IssueReviewsService,
@@ -96,6 +101,10 @@ import { TimeCorrectionsService } from './time-log/time-corrections.service';
     TimeLogService,
     TimeLogStopJob,
     TimeCorrectionsService,
+    AuditLogService,
+    AuditLogExportService,
+    // The throttler's options and storage are global (registered by the attachments module)
+    ReportThrottlerGuard,
   ],
 })
 export class VrmsModule {}

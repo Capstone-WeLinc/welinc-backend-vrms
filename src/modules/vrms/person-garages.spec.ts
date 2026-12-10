@@ -184,6 +184,11 @@ describe('PeopleCopy.setGarages (spec 0046, AC-7, AC-10)', () => {
           before: 'Marikina',
           after: 'Pulilan, Sta. Rosa',
         },
+        {
+          field: 'personGarageIds',
+          before: marikina.id,
+          after: `${pulilan.id},${staRosa.id}`,
+        },
       ],
       note: null,
     });
@@ -215,6 +220,11 @@ describe('PeopleCopy.setGarages (spec 0046, AC-7, AC-10)', () => {
         {
           field: 'personGarages',
           before: 'Marikina, Pulilan',
+          after: null,
+        },
+        {
+          field: 'personGarageIds',
+          before: `${marikina.id},${pulilan.id}`,
           after: null,
         },
       ],

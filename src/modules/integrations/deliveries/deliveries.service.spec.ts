@@ -51,6 +51,7 @@ function setup(
     auditLog: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     delivery: {
       findMany: jest.fn(),
       findUnique: jest.fn().mockResolvedValue({
@@ -166,6 +167,8 @@ describe('DeliveriesService.list (AC-22)', () => {
           attempts: 3,
           lastStatusCode: 403,
         }),
+      ])
+      .mockResolvedValueOnce([
         row({
           id: '00000000-0000-4000-8000-00000000d003',
           status: 'SENT',
@@ -178,16 +181,16 @@ describe('DeliveriesService.list (AC-22)', () => {
       ['PENDING', true],
     ]);
     expect(page.failedCount).toBe(2);
-    expect(page.nextCursor).toMatch(/^O\./);
+    expect(page.nextCursor).toMatch(/^P\./);
 
-    // The next page starts in the second part, after the cursor's row, and skips the failed part
-    prisma.delivery.findMany.mockReset().mockResolvedValueOnce([]);
+    // The next page starts in the second section, after the cursor's row, and skips the failed one
+    prisma.delivery.findMany.mockReset().mockResolvedValue([]);
     await service.list({ limit: 2, cursor: page.nextCursor! });
-    expect(prisma.delivery.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.delivery.findMany).toHaveBeenCalledTimes(2);
     const [[{ where }]] = prisma.delivery.findMany.mock.calls as [
       [{ where: { AND: unknown[] } }],
     ];
-    expect(where.AND).toContainEqual({ status: { not: 'FAILED' } });
+    expect(where.AND).toContainEqual({ status: { in: ['PENDING'] } });
   });
 
   it('leaves out email and push that did not fail, unless asked for', async () => {
@@ -214,5 +217,23 @@ describe('DeliveriesService.list (AC-22)', () => {
     await expect(
       setup().service.list({ cursor: 'nope' }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+});
+
+describe('DeliveriesService payload (spec 0045, AC-16)', () => {
+  it('leaves the peso amount out without ticket.costs.view', async () => {
+    const { service, prisma } = setup();
+    const found = (await prisma.delivery.findUnique()) as object;
+    prisma.delivery.findUnique.mockResolvedValue({
+      ...found,
+      payload: { reason: 'x', estimatedRepairCost: 900 },
+    });
+    expect((await service.detail('d1', false)).payload).toEqual({
+      reason: 'x',
+    });
+    expect((await service.detail('d1', true)).payload).toEqual({
+      reason: 'x',
+      estimatedRepairCost: 900,
+    });
   });
 });

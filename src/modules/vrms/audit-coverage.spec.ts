@@ -32,6 +32,13 @@ const COVERAGE: Entry[] = [
     provedBy: 'knowledge/knowledge-switch.spec.ts',
   },
   {
+    // Spec 0045, AC-15: about no ticket
+    method: 'export',
+    file: 'vrms/audit-log/audit-log-export.service.ts',
+    writes: ['AUDIT_EXPORTED'],
+    provedBy: 'vrms/audit-log/audit-log-export.service.spec.ts',
+  },
+  {
     // Spec 0041, AC-39: about no ticket
     method: 'handle',
     file: 'reports/report-subscriptions.job.ts',

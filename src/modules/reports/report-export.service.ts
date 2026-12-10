@@ -59,10 +59,10 @@ export function exportError(status: number, code: string, message: string) {
   return new HttpException({ statusCode: status, code, message }, status);
 }
 
-class Aborted extends Error {}
+export class Aborted extends Error {}
 
 /** Waits until the stream takes more, or the client is gone. */
-async function drain(out: Writable, res: Response) {
+export async function drain(out: Writable, res: Response) {
   if (!out.writableNeedDrain) return;
   await new Promise<void>((resolve) => {
     const done = () => {

@@ -84,6 +84,9 @@ export const AUDIT_ACTIONS = [
   'PERSON_GARAGES_CHANGED',
   // Spec 0041, AC-25: a report file left the system (about no ticket)
   'REPORT_EXPORTED',
+  // Spec 0045, AC-15: the audit log's own CSV left the system (about no ticket). Not
+  // REPORT_EXPORTED, which the Reports page offers again under Recent exports
+  'AUDIT_EXPORTED',
   // Spec 0041, AC-30: saved reports (about no ticket)
   'SAVED_REPORT_CREATED',
   'SAVED_REPORT_UPDATED',
@@ -175,6 +178,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   STEP_MOVED: 'CHECKLIST',
   KNOWLEDGE_LINK: 'KNOWLEDGE',
   REPORT_EXPORTED: 'REPORTS',
+  AUDIT_EXPORTED: 'REPORTS',
   SAVED_REPORT_CREATED: 'REPORTS',
   SAVED_REPORT_UPDATED: 'REPORTS',
   SAVED_REPORT_SHARED: 'REPORTS',
@@ -182,6 +186,21 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   SAVED_REPORT_DELETED: 'REPORTS',
   REPORT_SENT: 'REPORTS',
 };
+
+/**
+ * Spec 0045, AC-8: the "Worth checking" choice of the Change filter: overrides, unlocks and
+ * removals. The filter expands it to these actions.
+ */
+export const WORTH_CHECKING: readonly AuditAction[] = [
+  'STATUS_OVERRIDE',
+  'UNLOCK',
+  'ISSUE_REMOVED',
+  'ATTACHMENT_REMOVED',
+  'STEP_REMOVED',
+  'TIME_REMOVED',
+  'DELIVERY_DISMISSED',
+  'RETIREMENT_REQUESTED',
+];
 
 /** The category of a stored action, or null for one outside the catalog (AC-8). */
 export function categoryOf(action: string): AuditCategory | null {
@@ -320,6 +339,27 @@ export function reportExportedEvent(facts: {
   };
 }
 
+/**
+ * Spec 0045, AC-15: one attempt to export the audit log. `filters` names people by count, never
+ * by name: an erasure rewrites a name only when it is the whole value (suite spec 0012).
+ */
+export function auditExportedEvent(facts: {
+  filters: string;
+  rows: number | null;
+  fileName: string;
+  outcome: string;
+}): AuditEventData {
+  return {
+    action: 'AUDIT_EXPORTED',
+    changes: Object.entries(facts).map(([field, value]) => ({
+      field,
+      before: null,
+      after: value === null ? null : String(value),
+    })),
+    note: null,
+  };
+}
+
 /** Spec 0041, AC-39: one send of one subscription. */
 export function reportSentEvent(facts: {
   report: string;
@@ -388,21 +428,26 @@ export function mechanicGarageEvent(
 
 /**
  * Spec 0046, AC-10: whose garages were changed, and the joined garage names before and after.
+ * Spec 0045: `personGarageIds` holds the same garages as ids joined by commas. It is never
+ * shown; it lets the Audit log match a row to a garage that is renamed later.
  */
 export function personGaragesEvent(
   personName: string,
-  before: readonly string[],
-  after: readonly string[],
+  before: readonly { id: string; name: string }[],
+  after: readonly { id: string; name: string }[],
 ): AuditEventData {
+  const joined = (garages: readonly { id: string; name: string }[]) => ({
+    names: garages.length > 0 ? garages.map((g) => g.name).join(', ') : null,
+    ids: garages.length > 0 ? garages.map((g) => g.id).join(',') : null,
+  });
+  const was = joined(before);
+  const now = joined(after);
   return {
     action: 'PERSON_GARAGES_CHANGED',
     changes: [
       { field: 'person', before: personName, after: personName },
-      {
-        field: 'personGarages',
-        before: before.length > 0 ? before.join(', ') : null,
-        after: after.length > 0 ? after.join(', ') : null,
-      },
+      { field: 'personGarages', before: was.names, after: now.names },
+      { field: 'personGarageIds', before: was.ids, after: now.ids },
     ],
     note: null,
   };
