@@ -231,11 +231,7 @@ export class PeopleCopy {
       await tx.auditLog.create({
         data: auditData(
           user,
-          personGaragesEvent(
-            person.name,
-            before.map((g) => g.name),
-            after.map((g) => g.name),
-          ),
+          personGaragesEvent(person.name, before, after),
           new Date(),
         ),
       });

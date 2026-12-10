@@ -183,6 +183,21 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   REPORT_SENT: 'REPORTS',
 };
 
+/**
+ * Spec 0045, AC-8: the "Worth checking" choice of the Change filter: overrides, unlocks and
+ * removals. The filter expands it to these actions.
+ */
+export const WORTH_CHECKING: readonly AuditAction[] = [
+  'STATUS_OVERRIDE',
+  'UNLOCK',
+  'ISSUE_REMOVED',
+  'ATTACHMENT_REMOVED',
+  'STEP_REMOVED',
+  'TIME_REMOVED',
+  'DELIVERY_DISMISSED',
+  'RETIREMENT_REQUESTED',
+];
+
 /** The category of a stored action, or null for one outside the catalog (AC-8). */
 export function categoryOf(action: string): AuditCategory | null {
   // Own keys only: a stored name like "constructor" must not find an inherited member
@@ -388,21 +403,26 @@ export function mechanicGarageEvent(
 
 /**
  * Spec 0046, AC-10: whose garages were changed, and the joined garage names before and after.
+ * Spec 0045: `personGarageIds` holds the same garages as ids joined by commas. It is never
+ * shown; it lets the Audit log match a row to a garage that is renamed later.
  */
 export function personGaragesEvent(
   personName: string,
-  before: readonly string[],
-  after: readonly string[],
+  before: readonly { id: string; name: string }[],
+  after: readonly { id: string; name: string }[],
 ): AuditEventData {
+  const joined = (garages: readonly { id: string; name: string }[]) => ({
+    names: garages.length > 0 ? garages.map((g) => g.name).join(', ') : null,
+    ids: garages.length > 0 ? garages.map((g) => g.id).join(',') : null,
+  });
+  const was = joined(before);
+  const now = joined(after);
   return {
     action: 'PERSON_GARAGES_CHANGED',
     changes: [
       { field: 'person', before: personName, after: personName },
-      {
-        field: 'personGarages',
-        before: before.length > 0 ? before.join(', ') : null,
-        after: after.length > 0 ? after.join(', ') : null,
-      },
+      { field: 'personGarages', before: was.names, after: now.names },
+      { field: 'personGarageIds', before: was.ids, after: now.ids },
     ],
     note: null,
   };
