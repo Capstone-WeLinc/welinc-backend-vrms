@@ -133,7 +133,7 @@ export class TransferRequestsService {
         const locked = await tx.$executeRaw`
           UPDATE repair_tickets SET last_activity_at = ${now}
           WHERE id = ${ticket.id}::uuid
-            AND repair_status::text IN ('ASSIGNED', 'IN_PROGRESS')
+            AND repair_status::text IN (${Prisma.join([...TRANSFERABLE_STATUSES])})
         `;
         if (locked === 0) throw transferNotAllowed();
         const stillOn = await tx.ticketAssignment.count({

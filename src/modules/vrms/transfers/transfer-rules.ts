@@ -8,10 +8,11 @@ import { RepairStatus } from '@prisma/client';
 
 // Spec 0034: the pure rules of a transfer request, so they test without a database.
 
-/** AC-1: the statuses a request may be made in and may stay waiting in (On hold joins with feature 31). */
+/** AC-1: the statuses a request may be made in and may stay waiting in (spec 0049, AC-4a: On hold too). */
 export const TRANSFERABLE_STATUSES: readonly RepairStatus[] = [
   RepairStatus.ASSIGNED,
   RepairStatus.IN_PROGRESS,
+  RepairStatus.ON_HOLD,
 ];
 
 export function isTransferable(status: RepairStatus): boolean {

@@ -116,6 +116,11 @@ export type MoveOptions = {
    * out, a move still ends running clocks but starts none.
    */
   clock?: MoveClock;
+  /**
+   * Spec 0049, AC-25: the changeReason BMS gets for this move ("On hold, waiting for parts",
+   * "Work resumed", "Hold rejected"). Defaults to bmsChangeReason(move.to).
+   */
+  bmsReason?: string;
 };
 
 /** Spec 0033, AC-3: the open statuses whose issues lose their resolvedAt on the way in. */
@@ -378,7 +383,11 @@ export async function applyStatusMove(
 
   // 6. Spec 0029 (child 0003), AC-17 and AC-19: BMS hears of the move the same way. A finished
   // ticket then declines its waiting expedite requests, their answers queued after the update
-  await queueBmsRepairUpdate(tx, ticket.id, bmsChangeReason(move.to));
+  await queueBmsRepairUpdate(
+    tx,
+    ticket.id,
+    options.bmsReason ?? bmsChangeReason(move.to),
+  );
   if (move.to === RepairStatus.CLOSED || move.to === RepairStatus.CANCELLED) {
     await declineWaitingExpedites(
       tx,

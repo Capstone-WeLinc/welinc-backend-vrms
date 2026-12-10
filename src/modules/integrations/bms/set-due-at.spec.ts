@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { queueBmsRepairUpdate } from './bms-repair-updates';
 import { setDueAt } from './set-due-at';
+import { takeQueued } from '../../notifications/notify-queue';
 
 jest.mock('./bms-repair-updates', () => ({
   queueBmsRepairUpdate: jest.fn(() => Promise.resolve({ deliveryId: 'b-1' })),
@@ -144,5 +145,37 @@ describe('setDueAt', () => {
       where: { id: 't1' },
       data: { dueAt: null, dueAtSource: null },
     });
+  });
+
+  // covers: spec 0049 AC-25 (a hold's date moves without ticket.due_changed)
+  it('queues no ticket.due_changed with skipDueNotice, and one without it', async () => {
+    const quiet = tx();
+    await setDueAt(
+      quiet as unknown as Prisma.TransactionClient,
+      { id: 't1', dueAt: new Date('2026-12-01T09:00:00.000Z') },
+      {
+        dueAt: new Date('2026-12-03T09:00:00.000Z'),
+        source: 'HOLD',
+        reason: 'x',
+      },
+      admin,
+      AT,
+      { skipBmsUpdate: true, skipDueNotice: true },
+    );
+    expect(takeQueued(quiet)).toEqual([]);
+    expect(quiet.auditLog.create).toHaveBeenCalledTimes(1);
+    const loud = tx();
+    await setDueAt(
+      loud as unknown as Prisma.TransactionClient,
+      { id: 't1', dueAt: new Date('2026-12-01T09:00:00.000Z') },
+      {
+        dueAt: new Date('2026-12-03T09:00:00.000Z'),
+        source: 'HOLD',
+        reason: 'x',
+      },
+      admin,
+      AT,
+    );
+    expect(takeQueued(loud).map((e) => e.type)).toEqual(['ticket.due_changed']);
   });
 });

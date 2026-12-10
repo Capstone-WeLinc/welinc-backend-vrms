@@ -46,12 +46,12 @@ function ticket(
 }
 
 describe('transfer rules (spec 0034)', () => {
-  it('AC-1: only Assigned and In progress are transferable', () => {
+  it('AC-1: only Assigned, In progress and On hold (spec 0049, AC-4a) are transferable', () => {
     expect(isTransferable(RepairStatus.ASSIGNED)).toBe(true);
     expect(isTransferable(RepairStatus.IN_PROGRESS)).toBe(true);
+    expect(isTransferable(RepairStatus.ON_HOLD)).toBe(true);
     for (const s of [
       RepairStatus.OPEN,
-      RepairStatus.ON_HOLD,
       RepairStatus.FOR_VERIFICATION,
       RepairStatus.OUTSOURCED,
       RepairStatus.PENDING_APPROVAL,
