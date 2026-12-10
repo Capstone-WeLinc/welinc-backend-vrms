@@ -66,8 +66,17 @@ export type ToggleEntry = BaseEntry & {
   module?: ModuleName;
 };
 
+/** An http or https URL text value, optionally allowed to be empty (spec 0047, AC-24). */
+export type UrlEntry = BaseEntry & {
+  kind: 'value';
+  type: 'url';
+  default: string;
+  allowEmpty?: boolean;
+  module?: ModuleName;
+};
+
 export type SettingEntry =
-  ModuleEntry | ValueEntry | ToggleEntry | TimeOfDayEntry;
+  ModuleEntry | ValueEntry | ToggleEntry | TimeOfDayEntry | UrlEntry;
 
 /** `ticket.assigned` → `ticket_assigned`: setting keys keep one dot per level. */
 type Underscored<T extends string> = T extends `${infer A}.${infer B}`
@@ -108,7 +117,7 @@ function pushDefault<const T extends NotificationType>(type: T) {
     default: entry.pushDefault,
   } as const;
 }
-export type SettingValue = number | boolean;
+export type SettingValue = number | boolean | string;
 
 export const SETTINGS_CATALOG = [
   {
@@ -951,17 +960,45 @@ export const SETTINGS_CATALOG = [
     max: 100,
     unit: 'percent',
   },
+  // VRMS spec 0047, AC-24
+  {
+    key: 'dashboard.signoff_wait_hours',
+    kind: 'value',
+    group: 'Thresholds',
+    label: 'Sign off wait before Need you',
+    description:
+      'Hours a repair waits for sign off before it appears in Need you for users who work in every garage.',
+    type: 'int',
+    default: 24,
+    min: 1,
+    max: 168,
+    unit: 'hours',
+  },
+  {
+    key: 'dashboard.phone_app_url',
+    kind: 'value',
+    group: 'Dashboard',
+    label: 'Phone app download link',
+    description:
+      'Link encoded as a QR code on the mechanic dashboard; leave empty to hide the phone app card.',
+    type: 'url',
+    default:
+      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-garage.apk',
+    allowEmpty: true,
+  },
 ] as const satisfies readonly SettingEntry[];
 
 export type SettingKey = (typeof SETTINGS_CATALOG)[number]['key'];
 
-/** The typed value of a key: boolean for a module, number for an int. */
+/** The typed value of a key: boolean, string for a url, or number for an int/time. */
 export type SettingValueOf<K extends SettingKey> = Extract<
   (typeof SETTINGS_CATALOG)[number],
   { key: K }
 >['type'] extends 'boolean'
   ? boolean
-  : number;
+  : Extract<(typeof SETTINGS_CATALOG)[number], { key: K }>['type'] extends 'url'
+    ? string
+    : number;
 
 export function moduleKey(name: ModuleName): `module.${ModuleName}` {
   return `module.${name}`;
@@ -982,6 +1019,24 @@ export function valueProblem(
 ): string | null {
   if (entry.type === 'boolean') {
     return typeof value === 'boolean' ? null : 'must be true or false';
+  }
+  if (entry.type === 'url') {
+    if (typeof value !== 'string') return 'must be a string';
+    if (value === '') {
+      return entry.allowEmpty ? null : 'must not be empty';
+    }
+    if (value !== value.trim() || value.length > 500) {
+      return 'must be an http or https URL at most 500 characters';
+    }
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        return 'must be an http or https URL';
+      }
+      return null;
+    } catch {
+      return 'must be an http or https URL';
+    }
   }
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return 'must be a number';
