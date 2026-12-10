@@ -13,6 +13,7 @@ import {
 import { subject } from '@casl/ability';
 import { permittedFieldsOf } from '@casl/ability/extra';
 import {
+  HoldDecision,
   KnowledgeEntryStatus,
   Prisma,
   RepairStatus,
@@ -20,6 +21,16 @@ import {
 } from '@prisma/client';
 import { clearIssueReviews, NO_REVIEW } from './issue-reviews';
 import { applyStatusMove } from './apply-status-move';
+import {
+  COST_SAVE_STATUSES,
+  costsEditable,
+  detailHoldView,
+  listHoldView,
+  mayDecide,
+  openHoldInclude,
+  partsToAddWhere,
+  sortOnHold,
+} from './holds/hold-view';
 import {
   canRequestTransfer,
   transferView,
@@ -364,11 +375,6 @@ function tickedAt(
 
 /** The relations a ticket is loaded with, for formatTicket. */
 /** Where the cost save works on an open ticket (spec 0038, AC-6b adds the outside shop statuses). */
-const COST_SAVE_STATUSES: readonly RepairStatus[] = [
-  RepairStatus.FOR_VERIFICATION,
-  RepairStatus.OUTSOURCED,
-  RepairStatus.PENDING_APPROVAL,
-];
 
 export const ticketInclude = {
   // isActive: spec 0029, AC-35's "Truck removed in VMMS"; vmmsVehicleId: spec 0033, AC-10
@@ -428,6 +434,8 @@ export const ticketInclude = {
   repairParts: { orderBy: { createdAt: 'asc' } },
   // Spec 0034: the one waiting transfer request, for the banner and the list marker
   transferRequests: waitingTransferInclude,
+  // Spec 0049: the open hold, for the hold banner, list rows and lateness (AC-14, AC-20)
+  holds: openHoldInclude,
   // Spec 0038, 0004 AC-47: who closed the job awaiting approval, so approvers skip their own
   outsourcedJobs: {
     where: { state: 'AWAITING_APPROVAL' },
@@ -1067,6 +1075,22 @@ export class RepairsService {
     const paged = query.page !== undefined || query.limit !== undefined;
     const page = query.page ?? 1;
     const limit = query.limit ?? LIST_PAGE_SIZE;
+
+    // Spec 0049, AC-20: On hold sorts late first, then the oldest hold. The sort reads the open
+    // hold, which an orderBy can't, so the (small) view is sorted here and paged after
+    if (view === 'onhold') {
+      const all = await this.prisma.repairTicket.findMany({
+        where,
+        include: ticketInclude,
+      });
+      const rows = sortOnHold(all, now);
+      return {
+        data: (paged ? rows.slice((page - 1) * limit, page * limit) : rows).map(
+          (t) => this.formatTicket(t, ability),
+        ),
+        total: rows.length,
+      };
+    }
 
     const [total, tickets] = await Promise.all([
       this.prisma.repairTicket.count({ where }),
@@ -2421,6 +2445,8 @@ export class RepairsService {
       truckInFleet:
         ticket.vehicle.isActive && ticket.vehicle.deletedAt === null,
       vehicleOpenTicket,
+      // Spec 0049: the open hold in full, an ended hold still to decide, and parts to add
+      ...(await this.holdFields(ticket, ability)),
       // Spec 0034, AC-1 and AC-4: the banner's waiting request and the Request transfer button
       transferRequest: transferView(ticket, ability),
       canRequestTransfer: canRequestTransfer(ticket, ability),
@@ -2552,6 +2578,61 @@ export class RepairsService {
     };
   }
 
+  /**
+   * Spec 0049 (the API section): `hold`, the open hold with what the caller may do; `holdToDecide`,
+   * the newest ended hold nobody decided, for approvers (AC-17); `holdPartsToAdd`, the lines of
+   * resumed, outsourced or overridden holds not yet added, while the caller may edit costs (AC-18).
+   */
+  private async holdFields(ticket: TicketRow, ability: AppAbility) {
+    const now = new Date();
+    const userId = abilityUserId(ability);
+    const approver = ability.can(
+      'approveHold',
+      subject('RepairTicket', ticket),
+    );
+    const [ended, partsToAdd] = await Promise.all([
+      approver
+        ? this.prisma.ticketHold.findFirst({
+            where: {
+              repairTicketId: ticket.id,
+              endedAt: { not: null },
+              decision: HoldDecision.PENDING,
+            },
+            orderBy: { startedAt: 'desc' },
+            select: {
+              id: true,
+              reasonName: true,
+              startedAt: true,
+              endedAt: true,
+              requestedByName: true,
+              requestedByUserId: true,
+              decision: true,
+            },
+          })
+        : null,
+      costsEditable(ticket) &&
+      ability.can('editCosts', subject('RepairTicket', ticket))
+        ? this.prisma.ticketHoldPart.count({
+            where: partsToAddWhere(ticket.id),
+          })
+        : 0,
+    ]);
+    return {
+      hold: detailHoldView(ticket, userId, ability, now),
+      holdToDecide:
+        ended && mayDecide(ticket, ended, ability)
+          ? {
+              id: ended.id,
+              reasonName: ended.reasonName,
+              startedAt: ended.startedAt.toISOString(),
+              endedAt: ended.endedAt?.toISOString() ?? null,
+              requestedByName: ended.requestedByName,
+            }
+          : null,
+      holdPartsToAdd: partsToAdd,
+    };
+  }
+
   private formatTicket(
     ticket: TicketRow,
     ability: AppAbility,
@@ -2665,6 +2746,8 @@ export class RepairsService {
         working && !ticket.assignments.some((a) => a.mechanic.isActive),
       // Spec 0034, AC-4: the "Transfer requested" marker on list and dashboard rows
       transferPending: ticket.transferRequests.length > 0,
+      // Spec 0049, AC-20: the open hold's short form; the single ticket answer replaces it
+      hold: listHoldView(ticket, new Date()),
       // Spec 0038, 0004 AC-47: Pending approval rows only
       outsourceClosedByUserId:
         ticket.repairStatus === RepairStatus.PENDING_APPROVAL
@@ -2688,7 +2771,11 @@ export class RepairsService {
         // Spec 0023, AC-2: the Edit steps and Add steps controls
         editChecklist: ability.can('editChecklist', target),
         // Spec 0030, AC-8 and AC-14: the Change control on the Due row, open tickets only
-        editDueDate: open && ability.can('editDueDate', target),
+        // Spec 0049, AC-12: never while held (the routes answer 409 TICKET_ON_HOLD)
+        editDueDate:
+          open &&
+          ticket.repairStatus !== RepairStatus.ON_HOLD &&
+          ability.can('editDueDate', target),
         // Spec 0038, 0002 AC-15 and AC-29: Send to outside shop and Bring back in house
         outsource:
           SENDABLE_STATUSES.includes(ticket.repairStatus) &&

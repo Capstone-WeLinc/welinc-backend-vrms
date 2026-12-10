@@ -1,3 +1,4 @@
+import { lateTicketWhere, notLateTicketWhere } from './is-late';
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, RepairStatus } from '@prisma/client';
 import { UserRole } from '../../auth/built-in-roles.testing';
@@ -86,6 +87,9 @@ function setup() {
     },
     // Spec 0033, AC-5: the override closers of verifierless closed rows
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       findMany: jest
         .fn()
@@ -398,6 +402,9 @@ function listSetup() {
       findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(null),
     },
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       count: jest.fn().mockResolvedValue(1),
       findMany: jest
@@ -535,32 +542,8 @@ describe('RepairsService.findAll', () => {
     );
     const where = whereOf(prisma.repairTicket.findMany);
     expect(where.repairStatus).toBe(RepairStatus.CLOSED);
-    expect(where.AND).toEqual([
-      {},
-      {
-        repairStatus: {
-          in: [
-            RepairStatus.OPEN,
-            RepairStatus.ASSIGNED,
-            RepairStatus.IN_PROGRESS,
-            RepairStatus.ON_HOLD,
-            RepairStatus.FOR_VERIFICATION,
-            RepairStatus.OUTSOURCED,
-          ],
-        },
-        OR: [
-          { dueAt: { lt: NOW } },
-          {
-            outsourcedJobs: {
-              some: {
-                state: 'AT_SHOP',
-                expectedAt: { lt: NOW },
-              },
-            },
-          },
-        ],
-      },
-    ]);
+    // Spec 0049, AC-14: On hold is late by its open hold, the rest by dueAt or the shop's date
+    expect(where.AND).toEqual([{}, lateTicketWhere(NOW)]);
     jest.useRealTimers();
   });
 
@@ -873,6 +856,9 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
       $queryRaw: jest
         .fn()
         .mockResolvedValue([{ id: 'v1', status: 'AVAILABLE' }]),
+      // Spec 0049: no ended hold to decide, no hold parts to add
+      ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+      ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
       repairTicket: {
         findFirst: jest.fn().mockResolvedValue(null),
         aggregate: jest.fn().mockResolvedValue({ _max: { odometer: null } }),
@@ -1056,10 +1042,7 @@ describe('request limits', () => {
     expect(where.AND).toContainEqual({ garageId: { in: [GARAGE] } });
     expect(where.AND).toContainEqual({
       repairStatus: { in: [RepairStatus.OPEN, RepairStatus.ASSIGNED] },
-      OR: [{ dueAt: null }, { dueAt: { gte: NOW } }],
-      outsourcedJobs: {
-        none: { state: 'AT_SHOP', expectedAt: { lt: NOW } },
-      },
+      ...notLateTicketWhere(NOW),
     });
   });
 });

@@ -147,6 +147,9 @@ function setupLink(
       findFirst: jest.fn().mockResolvedValue(null),
       findUnique: jest.fn().mockResolvedValue(null),
     },
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       updateMany: jest
         .fn()
@@ -186,6 +189,9 @@ function setupLink(
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null),
     },
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       findUnique: jest.fn().mockResolvedValue({
         id: TICKET,
@@ -472,6 +478,9 @@ describe('RepairsService.create with a common issue', () => {
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn().mockResolvedValue(null),
       },
+      // Spec 0049: no ended hold to decide, no hold parts to add
+      ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+      ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
       repairTicket: {
         create: jest.fn().mockResolvedValue(fullTicket()),
         findFirst: jest.fn().mockResolvedValue(null),

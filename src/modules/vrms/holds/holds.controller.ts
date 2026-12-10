@@ -19,6 +19,7 @@ import {
   ApiUserToken,
 } from '../../../openapi/decorators';
 import {
+  AddHoldPartsDto,
   ChangeHoldDateDto,
   ConfirmHoldDto,
   RejectHoldDto,
@@ -26,6 +27,7 @@ import {
   StartHoldDto,
 } from '../dto/holds.dto';
 import { TicketDetailResponse } from '../repairs.response';
+import { HoldPartsService } from './hold-parts.service';
 import { HoldsService } from './holds.service';
 
 type AuthRequest = { user: AuthUser };
@@ -39,7 +41,10 @@ type AuthRequest = { user: AuthUser };
 @ApiGenericErrors()
 @Controller('vrms/repairs/:id')
 export class HoldsController {
-  constructor(private readonly holds: HoldsService) {}
+  constructor(
+    private readonly holds: HoldsService,
+    private readonly parts: HoldPartsService,
+  ) {}
 
   // AC-5: an assigned caller with ticket.work, or ticket.hold.approve; the service checks which
   @ApiCreatedResponse({ type: TicketDetailResponse })
@@ -124,5 +129,22 @@ export class HoldsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.holds.reject(id, holdId, dto, req.user, ability);
+  }
+
+  // AC-18: the parts of an ended hold become cost lines, under the costs save's rules
+  @ApiOkResponse({ type: TicketDetailResponse })
+  @ApiErrors(400, [null, 'VALIDATION_FAILED'])
+  @ApiErrors(404, [null])
+  @ApiErrors(409, [null, 'HOLD_PART_TAKEN'])
+  @RequirePermission('ticket.costs.edit')
+  @HttpCode(200)
+  @Post('hold-parts/add')
+  addParts(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AddHoldPartsDto,
+    @Req() req: AuthRequest,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.parts.add(id, dto, req.user, ability);
   }
 }

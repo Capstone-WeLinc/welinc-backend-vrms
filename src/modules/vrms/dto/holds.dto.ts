@@ -11,6 +11,7 @@ import {
   IsString,
   IsUUID,
   MaxLength,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -168,6 +169,8 @@ export class AddHoldPartLineDto {
 
   @ApiProperty({ minimum: 1, maximum: 999 })
   @IsInt()
+  @Min(1)
+  @Max(999)
   quantity: number;
 }
 

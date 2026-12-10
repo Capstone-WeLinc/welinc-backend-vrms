@@ -129,6 +129,9 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUniqueOrThrow: jest.fn().mockResolvedValue(row),
@@ -153,6 +156,9 @@ function setup(owner: string, status: RepairStatus = RepairStatus.ASSIGNED) {
     vehicleChange: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       findUnique: jest.fn().mockResolvedValue(row),
       findMany: jest.fn().mockResolvedValue([row]),

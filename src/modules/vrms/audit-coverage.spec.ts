@@ -32,6 +32,13 @@ const COVERAGE: Entry[] = [
     writes: ['HOLD_STARTED'],
     provedBy: 'vrms/holds/holds.service.spec.ts',
   },
+  // Spec 0049, AC-18: hold parts become cost lines under the costs save's rows
+  {
+    method: 'add',
+    file: 'vrms/holds/hold-parts.service.ts',
+    writes: ['COST_UPDATE', 'LOCKED'],
+    provedBy: 'vrms/holds/hold-parts.service.spec.ts',
+  },
   {
     method: 'confirm',
     file: 'vrms/holds/holds.service.ts',

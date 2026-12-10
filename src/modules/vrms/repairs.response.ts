@@ -327,6 +327,48 @@ export class TicketRetirementView {
   decidedAt!: string | null;
 }
 
+/** Spec 0049, AC-20: the open hold on a list row. */
+export class HoldShortView {
+  @ApiProperty() reasonName!: string;
+  @ApiProperty({ format: 'date-time' }) startedAt!: string;
+  @ApiProperty({ format: 'date-time' }) expectedAt!: string;
+  @ApiProperty({ enum: ['PENDING', 'CONFIRMED', 'REJECTED'] })
+  decision!: string;
+  @ApiProperty({ description: 'Past its expected date (AC-14)' })
+  late!: boolean;
+}
+
+export class HoldPartView {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() name!: string;
+  @ApiProperty() quantity!: number;
+  @ApiProperty({ type: String, nullable: true }) supplier!: string | null;
+}
+
+/** Spec 0049: the open hold on the single ticket answer, with what the caller may do. */
+export class HoldDetailView extends HoldShortView {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({ type: String, nullable: true }) reasonCode!: string | null;
+  @ApiProperty({ type: String, nullable: true }) note!: string | null;
+  @ApiProperty() requestedByName!: string;
+  @ApiProperty({ type: [HoldPartView] }) parts!: HoldPartView[];
+  @ApiProperty({ description: 'Confirm and Reject (AC-9)' })
+  canConfirm!: boolean;
+  @ApiProperty({ description: 'Resume (AC-10)' }) canResume!: boolean;
+  @ApiProperty({ description: 'Change date (AC-13)' })
+  canChangeDate!: boolean;
+}
+
+/** Spec 0049, AC-17: an ended hold nobody decided, for approvers. */
+export class HoldToDecideView {
+  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty() reasonName!: string;
+  @ApiProperty({ format: 'date-time' }) startedAt!: string;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true })
+  endedAt!: string | null;
+  @ApiProperty() requestedByName!: string;
+}
+
 export class TicketView {
   @ApiProperty()
   id!: string;
@@ -543,6 +585,13 @@ export class TicketView {
     description: 'A transfer request waits on it (spec 0034, AC-4)',
   })
   transferPending!: boolean;
+
+  @ApiProperty({
+    type: HoldShortView,
+    nullable: true,
+    description: 'The open hold, while On hold (spec 0049, AC-20)',
+  })
+  hold!: HoldShortView | null;
 
   @ApiProperty({
     type: String,
@@ -946,6 +995,27 @@ export class TicketDetailResponse extends TicketView {
     description: 'How many times this ticket went to an outside shop',
   })
   outsourceJobCount!: number;
+
+  @ApiProperty({
+    type: HoldDetailView,
+    nullable: true,
+    description: 'The open hold in full (spec 0049)',
+  })
+  declare hold: HoldDetailView | null;
+
+  @ApiProperty({
+    type: HoldToDecideView,
+    nullable: true,
+    description:
+      'The newest ended hold nobody confirmed or rejected, for approvers (spec 0049, AC-17)',
+  })
+  holdToDecide!: HoldToDecideView | null;
+
+  @ApiProperty({
+    description:
+      'Hold part lines waiting to be added to the costs, while the caller may edit them (spec 0049, AC-18)',
+  })
+  holdPartsToAdd!: number;
 }
 
 /** `POST /vrms/repairs`: the ticket, plus whether the truck came from the copy (spec 0029, AC-5). */

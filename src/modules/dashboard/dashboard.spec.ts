@@ -10,6 +10,9 @@ import {
   buildSectionsInParallel,
   formatAge,
   handoffNeedYouText,
+  holdToConfirmNeedYouText,
+  holdTooLongNeedYouText,
+  partsLateNeedYouText,
   isMechanicFree,
   manilaDayKey,
   manilaLastDays,
@@ -116,6 +119,8 @@ describe('selectSections (spec 0047, AC-3, AC-6)', () => {
     'ticket.outsource.approve',
     'ticket.verify',
     'ticket.assign',
+    // Spec 0049, AC-21: Hold to confirm
+    'ticket.hold.approve',
   ])('enables needYou whenever %s is granted', (key) => {
     const custom = abilityWith([key]);
     expect(
@@ -235,15 +240,19 @@ describe('Need you reason order, texts and deduplication (AC-12, AC-13)', () => 
     };
   }
 
-  it('enforces the exact 9-reason severity order per truck and uses the winning reason age', () => {
+  // Spec 0049, AC-21: three hold kinds join the order of spec 0047 AC-13
+  it('enforces the exact 12-reason severity order per truck and uses the winning reason age', () => {
     expect(NEED_YOU_ORDER).toEqual([
       'late',
+      'partsLate',
       'bms',
       'vmms',
       'shopQuote',
       'approval',
+      'holdTooLong',
       'costs',
       'signoff',
+      'holdToConfirm',
       'handoff',
       'noMechanic',
     ]);
@@ -268,6 +277,28 @@ describe('Need you reason order, texts and deduplication (AC-12, AC-13)', () => 
       candidate('v3', 'CCC 333', 'bms', 30),
     ]);
     expect(rows.map((r) => r.plate)).toEqual(['CCC 333', 'AAA 111', 'BBB 222']);
+  });
+
+  // Spec 0049, AC-21
+  it('formats the hold Need you texts', () => {
+    const tue = new Date('2026-12-08T02:00:00.000Z');
+    expect(partsLateNeedYouText('parts', tue)).toBe('Parts late, expected Tue');
+    expect(partsLateNeedYouText('tool', tue)).toBe(
+      'Late back from the hold, expected Tue',
+    );
+    expect(
+      holdTooLongNeedYouText(
+        'Waiting for parts',
+        hoursAgo(9 * 24 + 5),
+        baseTime,
+      ),
+    ).toBe('On hold 9 days, waiting for parts');
+    expect(
+      holdTooLongNeedYouText('Waiting for a tool', hoursAgo(30), baseTime),
+    ).toBe('On hold 1 day, waiting for a tool');
+    expect(holdToConfirmNeedYouText('Waiting for parts')).toBe(
+      'The mechanic put it on hold, waiting for parts',
+    );
   });
 
   it('formats Need you texts for BMS, VMMS, shop quotes, sign off, handoff and no mechanic', () => {
