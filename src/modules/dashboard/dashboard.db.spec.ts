@@ -927,7 +927,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
       ]);
 
       expect(myWork.appUrl).toBe(
-        'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest',
+        'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-fleet.apk',
       );
     }
 
@@ -944,7 +944,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
     }
     settings.set(
       'dashboard.phone_app_url',
-      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest',
+      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-fleet.apk',
     );
   });
 

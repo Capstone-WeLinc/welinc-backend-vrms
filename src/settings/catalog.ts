@@ -987,7 +987,7 @@ export const SETTINGS_CATALOG = [
       'Link encoded as a QR code on the mechanic dashboard; leave empty to hide the phone app card.',
     type: 'url',
     default:
-      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest',
+      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-fleet.apk',
     allowEmpty: true,
   },
 ] as const satisfies readonly SettingEntry[];

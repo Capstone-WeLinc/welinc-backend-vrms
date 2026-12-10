@@ -291,7 +291,7 @@ describe('valueProblem', () => {
     expect(url).toMatchObject({
       type: 'url',
       default:
-        'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest',
+        'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-fleet.apk',
       allowEmpty: true,
     });
     expect(valueProblem(url, '')).toBeNull();
