@@ -76,11 +76,7 @@ export type UrlEntry = BaseEntry & {
 };
 
 export type SettingEntry =
-  | ModuleEntry
-  | ValueEntry
-  | ToggleEntry
-  | TimeOfDayEntry
-  | UrlEntry;
+  ModuleEntry | ValueEntry | ToggleEntry | TimeOfDayEntry | UrlEntry;
 
 /** `ticket.assigned` → `ticket_assigned`: setting keys keep one dot per level. */
 type Underscored<T extends string> = T extends `${infer A}.${infer B}`
@@ -987,7 +983,7 @@ export const SETTINGS_CATALOG = [
       'Link encoded as a QR code on the mechanic dashboard; leave empty to hide the phone app card.',
     type: 'url',
     default:
-      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-fleet.apk',
+      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-garage.apk',
     allowEmpty: true,
   },
 ] as const satisfies readonly SettingEntry[];
@@ -1000,10 +996,7 @@ export type SettingValueOf<K extends SettingKey> = Extract<
   { key: K }
 >['type'] extends 'boolean'
   ? boolean
-  : Extract<
-        (typeof SETTINGS_CATALOG)[number],
-        { key: K }
-      >['type'] extends 'url'
+  : Extract<(typeof SETTINGS_CATALOG)[number], { key: K }>['type'] extends 'url'
     ? string
     : number;
 

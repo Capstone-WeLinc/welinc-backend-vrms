@@ -90,7 +90,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
       settings,
       new FakeEmbeddings() as never,
       new FakeFleet() as never,
-      fakeNotifications() as never,
+      fakeNotifications(),
     );
 
     garages.alpha = (
@@ -337,7 +337,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
               },
             },
           ],
-          },
+        },
       },
       include: { issues: true },
     });
@@ -452,7 +452,9 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
         statusChangedAt: hoursAgo(3),
         dueAt: hoursAhead(24),
         assignments: { create: [{ mechanicId: mechanics.techBorrowed }] },
-        issues: { create: [{ description: `[Suspension] Spring: Waiting part` }] },
+        issues: {
+          create: [{ description: `[Suspension] Spring: Waiting part` }],
+        },
       },
     });
     created.tickets.push(tOnHold.id);
@@ -470,7 +472,9 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
         statusChangedAt: hoursAgo(2),
         dueAt: hoursAhead(20),
         assignments: { create: [{ mechanicId: mechanics.techRunning }] },
-        issues: { create: [{ description: `[Electrical] Lamp: Replaced bulb` }] },
+        issues: {
+          create: [{ description: `[Electrical] Lamp: Replaced bulb` }],
+        },
       },
     });
     created.tickets.push(tSignoffRecent.id);
@@ -727,13 +731,9 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
     const needYou = res.sections.needYou!;
     expect('error' in needYou).toBe(false);
     if (!('error' in needYou)) {
-      const ourRows = needYou.rows.filter((r) =>
-        r.plate.startsWith(`D${tag}`),
-      );
+      const ourRows = needYou.rows.filter((r) => r.plate.startsWith(`D${tag}`));
       // tSignoffRecent (2 h < 24 h) is excluded for garages.all; tSignoffOld (30 h) is included
-      expect(
-        ourRows.find((r) => r.plate === `D${tag}06`),
-      ).toBeUndefined();
+      expect(ourRows.find((r) => r.plate === `D${tag}06`)).toBeUndefined();
       expect(ourRows.find((r) => r.plate === `D${tag}07`)).toMatchObject({
         kind: 'signoff',
         text: `Borrowed-Tech finished, waiting for sign off`,
@@ -806,7 +806,9 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
     expect('error' in team).toBe(false);
     if (!('error' in team)) {
       // Order: 'on' (Tech-One), 'trucks' (Borrowed-Tech), 'free' (Lead-Alpha "you", Tech-Two)
-      expect(team.people.map((p) => [p.mechanicId, p.state, p.fromGarage, p.you])).toEqual([
+      expect(
+        team.people.map((p) => [p.mechanicId, p.state, p.fromGarage, p.you]),
+      ).toEqual([
         [mechanics.techRunning, 'on', null, false],
         [mechanics.techBorrowed, 'trucks', `DASH BETA ${tag}`, false],
         [mechanics.chiefAlpha, 'free', null, true],
@@ -825,9 +827,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
     expect('error' in needYou).toBe(false);
     if (!('error' in needYou)) {
       // Chief sees the 2 h signoff immediately ("ready to sign off") and never sees Beta's shop quote or money
-      expect(
-        needYou.rows.find((r) => r.plate === `D${tag}06`),
-      ).toMatchObject({
+      expect(needYou.rows.find((r) => r.plate === `D${tag}06`)).toMatchObject({
         kind: 'signoff',
         text: 'Tech-One finished, ready to sign off',
       });
@@ -850,9 +850,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
     ).rejects.toThrow(ForbiddenException);
     await expect(
       dashboard.getDashboard(users.chiefAlpha, chiefAbility, garages.beta, now),
-    ).rejects.toMatchObject({
-      response: expect.objectContaining({ code: 'OTHER_GARAGE' }),
-    });
+    ).rejects.toMatchObject({ response: { code: 'OTHER_GARAGE' } });
   });
 
   it('builds Mechanic myWork with running clock, sent-back reason, week hours, guides by model and appUrl', async () => {
@@ -927,7 +925,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
       ]);
 
       expect(myWork.appUrl).toBe(
-        'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-fleet.apk',
+        'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-garage.apk',
       );
     }
 
@@ -944,7 +942,7 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
     }
     settings.set(
       'dashboard.phone_app_url',
-      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-fleet.apk',
+      'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest/download/welinc-garage.apk',
     );
   });
 
@@ -981,9 +979,9 @@ suite('DashboardService against PostgreSQL (spec 0047)', () => {
       ),
     ]);
 
-    const adminBar = (adminDash.sections.pulse as PulseGaragesSection).garages.find(
-      (g) => g.id === garages.alpha,
-    )!;
+    const adminBar = (
+      adminDash.sections.pulse as PulseGaragesSection
+    ).garages.find((g) => g.id === garages.alpha)!;
     const chiefPulse = chiefDash.sections.pulse as PulseGarageSection;
 
     const listTotal = async (opts: {
