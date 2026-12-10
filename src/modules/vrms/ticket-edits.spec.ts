@@ -1085,18 +1085,29 @@ describe('TicketEditsService due date (spec 0030, AC-8, AC-9, AC-14, AC-15)', ()
     expect(audit.data.note).toBe(reason);
   });
 
-  it('refuses a past date or one over 90 days out (AC-8)', async () => {
+  it('refuses a past date with DUE_DATE_OUT_OF_RANGE and allows dates over 90 days out (spec 0048, AC-25)', async () => {
     const { service } = setup(ticketRow(auto));
-    for (const dueAt of [inHours(-1), inHours(24 * 91)]) {
-      await expect(
-        service.changeDueDate(
-          't1',
-          { lastUpdatedAt: AT, dueAt, reason },
-          admin,
-          defaultAbility(admin),
-        ),
-      ).rejects.toMatchObject({ response: { code: 'DUE_DATE_OUT_OF_RANGE' } });
-    }
+    await expect(
+      service.changeDueDate(
+        't1',
+        { lastUpdatedAt: AT, dueAt: inHours(-1), reason },
+        admin,
+        defaultAbility(admin),
+      ),
+    ).rejects.toMatchObject({ response: { code: 'DUE_DATE_OUT_OF_RANGE' } });
+
+    const far = setup(ticketRow(auto));
+    const farDue = inHours(24 * 120);
+    await far.service.changeDueDate(
+      't1',
+      { lastUpdatedAt: AT, dueAt: farDue, reason },
+      admin,
+      defaultAbility(admin),
+    );
+    expect(far.tx.repairTicket.update).toHaveBeenCalledWith({
+      where: { id: 't1' },
+      data: { dueAt: new Date(farDue), dueAtSource: 'MANUAL' },
+    });
   });
 
   it('writes nothing for the same date', async () => {

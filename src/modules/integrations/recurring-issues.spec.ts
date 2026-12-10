@@ -14,8 +14,8 @@ function closed(n: number, ...categories: { id: string; name: string }[]) {
   };
 }
 
-describe('recurringIssuesOf (spec 0036, AC-14)', () => {
-  it('shows a category at the repeat count, with its newest ticket', () => {
+describe('recurringIssuesOf (spec 0036 AC-14, spec 0048 AC-8)', () => {
+  it('shows a category at the repeat count, with its newest ticket and id', () => {
     const out = recurringIssuesOf(
       [closed(1, brakes), closed(3, brakes, cooling), closed(2, brakes)],
       3,
@@ -25,9 +25,51 @@ describe('recurringIssuesOf (spec 0036, AC-14)', () => {
         categoryId: 'c1',
         categoryName: 'Brakes',
         count: 3,
+        lastTicketId: 't3',
         lastRepairNumber: 'REP-3',
         lastClosedAt: new Date('2026-11-03T00:00:00Z'),
+        lastMechanics: [],
       },
+    ]);
+  });
+
+  it('prefers people with time entries on the last ticket over assignments (spec 0048, AC-8)', () => {
+    const t3 = {
+      ...closed(3, brakes),
+      timeEntries: [
+        { mechanic: { id: 'm1', name: 'Tech A' } },
+        { mechanic: { id: 'm1', name: 'Tech A' } },
+        { mechanic: { id: 'm2', name: 'Tech B' } },
+      ],
+      assignments: [{ mechanic: { id: 'm3', name: 'Tech C' } }],
+    };
+    const out = recurringIssuesOf(
+      [closed(1, brakes), closed(2, brakes), t3],
+      3,
+    );
+    expect(out[0].lastTicketId).toBe('t3');
+    expect(out[0].lastMechanics).toEqual([
+      { id: 'm1', name: 'Tech A' },
+      { id: 'm2', name: 'Tech B' },
+    ]);
+  });
+
+  it('falls back to assignments when the last ticket has no time entries', () => {
+    const t3 = {
+      ...closed(3, brakes),
+      timeEntries: [],
+      assignments: [
+        { mechanic: { id: 'm3', name: 'Tech C' } },
+        { mechanic: { id: 'm4', name: 'Tech D' } },
+      ],
+    };
+    const out = recurringIssuesOf(
+      [closed(1, brakes), closed(2, brakes), t3],
+      3,
+    );
+    expect(out[0].lastMechanics).toEqual([
+      { id: 'm3', name: 'Tech C' },
+      { id: 'm4', name: 'Tech D' },
     ]);
   });
 

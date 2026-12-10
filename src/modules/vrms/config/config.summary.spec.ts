@@ -116,7 +116,8 @@ describe('ConfigService.vehicleSummary', () => {
   const vehicle = {
     id: 'v1',
     plateNumber: 'ABC1234',
-    model: 'Isuzu',
+    make: 'Isuzu',
+    model: 'ELF',
     status: 'AVAILABLE',
     odometer: 5120,
     vehicleType: { id: 't1', name: '6 wheeler' },
@@ -125,8 +126,12 @@ describe('ConfigService.vehicleSummary', () => {
     over: {
       vehicle?: unknown;
       driver?: unknown;
+      openTicket?: unknown;
       waiting?: boolean;
       closed?: unknown[];
+      recent?: unknown[];
+      common?: unknown[];
+      knowledgeOn?: boolean;
     } = {},
   ) {
     const prisma = {
@@ -146,87 +151,209 @@ describe('ConfigService.vehicleSummary', () => {
         findFirst: jest
           .fn()
           .mockResolvedValueOnce({ driver: over.driver })
-          .mockResolvedValueOnce(null),
-        // Spec 0036, AC-14: the truck's closed tickets in the window
-        findMany: jest.fn().mockResolvedValue(over.closed ?? []),
+          .mockResolvedValueOnce(over.openTicket ?? null),
+        // First findMany: recurringIssues; second findMany: recentRepairs
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce(over.closed ?? [])
+          .mockResolvedValueOnce(over.recent ?? []),
       },
       retirementRequest: {
         findFirst: jest
           .fn()
           .mockResolvedValue(over.waiting ? { id: 'r1' } : null),
       },
+      $queryRaw: jest.fn().mockResolvedValue(over.common ?? []),
     };
-    return new ConfigService(
-      prisma as unknown as PrismaService,
-      new FakeSettings(),
+    const settings = new FakeSettings(
+      over.knowledgeOn === false ? { 'module.knowledge': false } : {},
     );
+    return {
+      prisma,
+      service: new ConfigService(prisma as unknown as PrismaService, settings),
+    };
   }
 
   it('answers 404 for an unknown or inactive truck', async () => {
     await expect(
-      setup({ vehicle: null }).vehicleSummary('v1'),
+      setup({ vehicle: null }).service.vehicleSummary('v1'),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('returns the facts with the last driver when still active', async () => {
     const driver = {
       id: 'd1',
-      name: 'Ana',
+      name: 'Driver A',
       licenseNumber: 'A01-23-456789',
       isActive: true,
       deletedAt: null,
     };
-    const out = await setup({ driver }).vehicleSummary('v1');
+    const { service, prisma } = setup({ driver });
+    const out = await service.vehicleSummary('v1');
     expect(out.lastOdometer).toBe(5000);
     expect(out.lastDriver).toEqual({
       id: 'd1',
-      name: 'Ana',
+      name: 'Driver A',
       licenseNumber: 'A01-23-456789',
     });
     expect(out.openTicket).toBeNull();
+    expect(out.recentRepairs).toEqual([]);
+    expect(out.commonIssues).toEqual([]);
     expect(out.type).toEqual({ id: 't1', name: '6 wheeler' });
     // Spec 0029 (child 0005), AC-31 and AC-28
     expect(out.vmmsOdometer).toBe(5120);
     expect(out.retirementPending).toBe(false);
+    // recentRepairs excludes null closedAt so Postgres DESC never puts nulls first
+    expect(prisma.repairTicket.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: {
+          vehicleId: 'v1',
+          repairStatus: 'CLOSED',
+          closedAt: { not: null },
+        },
+      }),
+    );
   });
 
   it('says when the truck waits on VMMS to decide its retirement (child 0005, AC-28)', async () => {
     expect(
-      (await setup({ waiting: true }).vehicleSummary('v1')).retirementPending,
+      (await setup({ waiting: true }).service.vehicleSummary('v1'))
+        .retirementPending,
     ).toBe(true);
   });
 
-  it('lists a category that reached the repeat count in the window (spec 0036, AC-14)', async () => {
+  it('lists a category that reached the repeat count in the window with lastTicketId and lastMechanics (spec 0036 AC-14, spec 0048 AC-8)', async () => {
     const brakes = { id: 'c1', name: 'Brakes' };
     const closed = [1, 2, 3].map((n) => ({
       id: `t${n}`,
       repairNumber: `REP-${n}`,
       closedAt: new Date(`2026-11-0${n}T00:00:00Z`),
       issues: [{ category: brakes }],
+      timeEntries:
+        n === 3 ? [{ mechanic: { id: 'm1', name: 'Tech One' } }] : [],
+      assignments: [{ mechanic: { id: 'm2', name: 'Tech Two' } }],
     }));
-    const out = await setup({ closed }).vehicleSummary('v1');
+    const out = await setup({ closed }).service.vehicleSummary('v1');
     expect(out.repeatWindowDays).toBe(90);
     expect(out.recurringIssues).toEqual([
       {
         categoryId: 'c1',
         categoryName: 'Brakes',
         count: 3,
+        lastTicketId: 't3',
         lastRepairNumber: 'REP-3',
         lastClosedAt: new Date('2026-11-03T00:00:00Z'),
+        lastMechanics: [{ id: 'm1', name: 'Tech One' }],
       },
     ]);
+  });
+
+  it('returns widened openTicket, recentRepairs and commonIssues (spec 0048, AC-3, AC-4, AC-7)', async () => {
+    const openTicket = {
+      id: 't-open',
+      repairNumber: 'REP-99',
+      repairStatus: 'IN_PROGRESS',
+      priority: 'HIGH',
+      dueAt: new Date('2026-12-12T04:00:00.000Z'),
+      issues: [
+        { category: { name: 'Brakes' } },
+        { category: { name: 'Cooling' } },
+      ],
+      assignments: [{ mechanic: { name: 'Tech One' } }],
+    };
+    const recent = [
+      {
+        closedAt: new Date('2026-11-20T05:00:00.000Z'),
+        repairNumber: 'REP-50',
+        issues: [
+          {
+            description: '[Brakes] Pad wear: grinding',
+            categoryId: 'c1',
+            knowledgeEntry: { name: 'Brake caliper rebuild' },
+          },
+          {
+            description: '[Brakes] Second brake issue',
+            categoryId: 'c1',
+            knowledgeEntry: null,
+          },
+        ],
+        assignments: [{ mechanic: { name: 'Tech One' } }],
+      },
+      {
+        closedAt: new Date('2026-11-10T05:00:00.000Z'),
+        repairNumber: 'REP-49',
+        issues: [
+          {
+            description: '[Cooling] Radiator leak: dripping under hood',
+            categoryId: 'c2',
+            knowledgeEntry: null,
+          },
+        ],
+        assignments: [],
+      },
+    ];
+    const common = [
+      {
+        knowledgeEntryId: 'k1',
+        name: 'Brake caliper rebuild',
+        categoryId: 'c1',
+        count: 4,
+      },
+    ];
+    const out = await setup({
+      openTicket,
+      recent,
+      common,
+    }).service.vehicleSummary('v1');
+    expect(out.openTicket).toEqual({
+      id: 't-open',
+      repairNumber: 'REP-99',
+      repairStatus: 'IN_PROGRESS',
+      priority: 'HIGH',
+      dueAt: '2026-12-12T04:00:00.000Z',
+      issues: ['Brakes', 'Cooling'],
+      mechanics: ['Tech One'],
+    });
+    expect(out.recentRepairs).toEqual([
+      {
+        closedAt: '2026-11-20T05:00:00.000Z',
+        repairNumber: 'REP-50',
+        work: 'Brake caliper rebuild',
+        categoryIds: ['c1'],
+        mechanics: ['Tech One'],
+      },
+      {
+        closedAt: '2026-11-10T05:00:00.000Z',
+        repairNumber: 'REP-49',
+        work: 'Radiator leak',
+        categoryIds: ['c2'],
+        mechanics: [],
+      },
+    ]);
+    expect(out.commonIssues).toEqual(common);
+  });
+
+  it('returns empty commonIssues when the knowledge module is off', async () => {
+    const out = await setup({
+      knowledgeOn: false,
+      common: [
+        { knowledgeEntryId: 'k1', name: 'X', categoryId: 'c1', count: 3 },
+      ],
+    }).service.vehicleSummary('v1');
+    expect(out.commonIssues).toEqual([]);
   });
 
   it('drops the last driver when they are now inactive', async () => {
     const driver = {
       id: 'd1',
-      name: 'Ana',
+      name: 'Driver A',
       licenseNumber: 'x',
       isActive: false,
       deletedAt: null,
     };
     expect(
-      (await setup({ driver }).vehicleSummary('v1')).lastDriver,
+      (await setup({ driver }).service.vehicleSummary('v1')).lastDriver,
     ).toBeNull();
   });
 });

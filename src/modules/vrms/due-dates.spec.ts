@@ -1,5 +1,7 @@
+import type { RepairPriority } from '@prisma/client';
 import type { EntryStats } from '../knowledge/knowledge-stats';
 import {
+  assertManualDueAt,
   computeDueAt,
   dueReason,
   dueSoonAt,
@@ -9,6 +11,7 @@ import {
   type DueIssueInput,
   type DueSettings,
 } from './due-dates';
+import dueVectors from './due-vectors.json';
 
 // Spec 0030: the pure calculator, its reason text and the Due soon time.
 
@@ -300,5 +303,71 @@ describe('dueSoonAt (AC-11)', () => {
     expect(
       dueSoonAt({ dueAt: null, createdAt: created, repairStatus: 'OPEN' }, 24),
     ).toBeNull();
+  });
+});
+
+type DueVector = {
+  name: string;
+  now: string;
+  priority: RepairPriority;
+  priorityHours: Record<RepairPriority, number>;
+  issueHours: number[];
+  expected: {
+    dueAt: string;
+    source: 'PRIORITY' | 'ISSUE_TYPE';
+    issueHours: number;
+  };
+};
+
+describe('shared due-vectors.json (spec 0048, AC-9)', () => {
+  const vectors = dueVectors as DueVector[];
+
+  it('has at least 12 vectors', () => {
+    expect(vectors.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it.each(vectors)('$name', (v) => {
+    const now = new Date(v.now);
+    const issues = v.issueHours.map((h, idx) =>
+      issue({ id: `v-${idx}`, categoryFixHours: h }),
+    );
+    const result = computeDueAt(
+      { priority: v.priority, createdAt: now },
+      issues,
+      { priorityHours: v.priorityHours, knowledgeOn: true },
+      noStats,
+      now,
+    );
+    expect(result.dueAt.toISOString()).toBe(v.expected.dueAt);
+    expect(result.source).toBe(v.expected.source);
+    expect(result.issueHours).toBe(v.expected.issueHours);
+    expect(result.escalated).toBe(false);
+  });
+});
+
+describe('assertManualDueAt (spec 0048, AC-23, AC-25)', () => {
+  const now = new Date('2026-12-10T06:00:00.000Z');
+
+  it('accepts any time strictly after now, including over 90 days away', () => {
+    expect(() =>
+      assertManualDueAt(new Date(now.getTime() + 1000), now),
+    ).not.toThrow();
+    expect(() =>
+      assertManualDueAt(new Date(now.getTime() + 180 * 24 * HOUR), now),
+    ).not.toThrow();
+  });
+
+  it('rejects now or any time in the past with DUE_DATE_OUT_OF_RANGE', () => {
+    for (const bad of [now, new Date(now.getTime() - 1000)]) {
+      expect(() => assertManualDueAt(bad, now)).toThrow();
+      try {
+        assertManualDueAt(bad, now);
+      } catch (err) {
+        expect(err).toMatchObject({
+          status: 400,
+          response: { code: 'DUE_DATE_OUT_OF_RANGE' },
+        });
+      }
+    }
   });
 });

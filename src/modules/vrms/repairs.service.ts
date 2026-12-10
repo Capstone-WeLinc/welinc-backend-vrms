@@ -25,7 +25,13 @@ import {
   transferView,
   waitingTransferInclude,
 } from './transfers/transfer-views';
-import { dueSoonAt, recomputeDueAt, type RecomputeOptions } from './due-dates';
+import {
+  applyManualDueAt,
+  assertManualDueAt,
+  dueSoonAt,
+  recomputeDueAt,
+  type RecomputeOptions,
+} from './due-dates';
 import {
   livePhotoCounts,
   PhotoCounts,
@@ -511,6 +517,16 @@ export class RepairsService {
       });
     }
 
+    // Spec 0048, AC-23: custom due date needs ticket.due_date.edit and must be after now
+    let customDueAt: Date | null = null;
+    if (dto.dueAt != null) {
+      if (!atGarage(ability, 'editDueDate', garage.id)) {
+        throw new ForbiddenException(DENIED);
+      }
+      customDueAt = new Date(dto.dueAt);
+      assertManualDueAt(customDueAt, new Date());
+    }
+
     // Spec 0007, AC-26: each issue's category must be active, and a picked entry Active
     const { categories, entries } = await this.issueSources(dto);
 
@@ -532,18 +548,31 @@ export class RepairsService {
     }
     if (dto.driverId) await activeDriver(this.prisma, dto.driverId);
 
-    // Mechanics are optional now (spec 0016, AC-1); any given must be active (spec 0010, AC-12)
+    // Mechanics are optional (spec 0016, AC-1). Spec 0048, AC-24: assigning on create needs
+    // ticket.assign and every mechanic must be active, assignable and in the ticket's garage.
     const mechanicIds = [...new Set((dto.mechanics ?? []).map((m) => m.id))];
     // Names for the MECHANIC_ASSIGNED row, in the order they were picked (spec 0021, AC-5b)
     let mechanicNames: string[] = [];
     if (mechanicIds.length > 0) {
+      if (!atGarage(ability, 'assign', garage.id)) {
+        throw new ForbiddenException(DENIED);
+      }
       const active = await this.prisma.mechanic.findMany({
-        // Suite spec 0018 child 0002, AC-33: only people who hold ticket.assignable
-        where: { id: { in: mechanicIds }, isActive: true, assignable: true },
+        where: {
+          id: { in: mechanicIds },
+          isActive: true,
+          assignable: true,
+          garageId: garage.id,
+        },
         select: { id: true, name: true },
       });
       if (active.length !== mechanicIds.length) {
-        throw new BadRequestException('In house mechanic not found');
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'MECHANIC_NOT_ASSIGNABLE',
+          message:
+            'One or more chosen mechanics cannot be assigned at this garage.',
+        });
       }
       const nameOf = new Map(active.map((m) => [m.id, m.name]));
       mechanicNames = mechanicIds.map((mid) => nameOf.get(mid)!);
@@ -568,6 +597,7 @@ export class RepairsService {
             entries,
             referral,
             fresh,
+            customDueAt,
           }),
         );
       } catch (error) {
@@ -649,6 +679,8 @@ export class RepairsService {
       referral: { id: string; workOrderNumber: string } | null;
       /** The truck as VMMS has it now; null when VMMS can't be reached (AC-5). */
       fresh: FleetVehicle | null;
+      /** Spec 0048, AC-23: hand set due date on create, or null for automatic (spec 0030). */
+      customDueAt: Date | null;
     },
   ) {
     const {
@@ -815,15 +847,27 @@ export class RepairsService {
     if (ticket.repairStatus !== RepairStatus.OPEN) {
       await queueVmmsRepairEvent(tx, ticket.id, 'STATUS_UPDATED');
     }
-    // Spec 0030, AC-1: every new ticket gets its due date, anchored on the stored createdAt.
-    // Before create's own BMS update, which reads dueAt when it is queued, so BMS hears once.
-    await recomputeDueAt(tx, ticket.id, this.settings, {
-      trigger: 'CREATE',
-      actor: user,
-      now,
-      at: dueRowAt,
-      skipBmsUpdate: true,
-    });
+    // Spec 0030, AC-1 / Spec 0048, AC-23: custom date writes MANUAL through the shared helper;
+    // otherwise the automatic rule sets it. Before create's own BMS update, which reads dueAt
+    // when it is queued, so BMS hears once.
+    if (input.customDueAt) {
+      await applyManualDueAt(
+        tx,
+        { id: ticket.id, dueAt: null, dueAtSource: null },
+        { dueAt: input.customDueAt, source: 'MANUAL', reason: null },
+        user,
+        dueRowAt,
+        { skipBmsUpdate: true },
+      );
+    } else {
+      await recomputeDueAt(tx, ticket.id, this.settings, {
+        trigger: 'CREATE',
+        actor: user,
+        now,
+        at: dueRowAt,
+        skipBmsUpdate: true,
+      });
+    }
     // Spec 0044 AC-38: what the form showed, then the picked fix settles the rest
     for (const [index, issue] of dto.issues.entries()) {
       if (issue.offers?.length) {

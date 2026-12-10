@@ -1018,7 +1018,7 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
     };
   }
 
-  it('answers 400 for an unknown or inactive id', async () => {
+  it('answers 400 MECHANIC_NOT_ASSIGNABLE for an unknown, inactive, non-assignable or other-garage id', async () => {
     const { service, prisma } = createSetup(0);
 
     const run = service.create(
@@ -1028,7 +1028,9 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
     );
 
     await expect(run).rejects.toBeInstanceOf(BadRequestException);
-    await expect(run).rejects.toThrow('In house mechanic not found');
+    await expect(run).rejects.toMatchObject({
+      response: { code: 'MECHANIC_NOT_ASSIGNABLE' },
+    });
     expect(prisma.vehicle.update).not.toHaveBeenCalled();
   });
 
@@ -1045,7 +1047,7 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
     expect(prisma.driver.create).not.toHaveBeenCalled();
   });
 
-  it('looks mechanics up by id and active only, never by name', async () => {
+  it('looks mechanics up by id, active, assignable and ticket garage only, never by name', async () => {
     const { service, prisma } = createSetup(0);
 
     await service
@@ -1053,7 +1055,12 @@ describe('RepairsService.create mechanics (spec 0009 AC-27, spec 0010 AC-12)', (
       .catch(() => {});
 
     expect(prisma.mechanic.findMany).toHaveBeenCalledWith({
-      where: { id: { in: [MECH_ID] }, isActive: true, assignable: true },
+      where: {
+        id: { in: [MECH_ID] },
+        isActive: true,
+        assignable: true,
+        garageId: 'g1',
+      },
       select: { id: true, name: true },
     });
   });

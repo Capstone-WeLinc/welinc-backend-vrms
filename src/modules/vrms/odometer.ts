@@ -8,6 +8,13 @@ import { Prisma, RepairStatus } from '@prisma/client';
 
 type Reader = Pick<Prisma.TransactionClient, 'repairTicket' | 'vehicle'>;
 
+function resolveOdometerFloor(
+  maxTicketOdometer: number | null,
+  vehicleOdometer: number,
+): number {
+  return maxTicketOdometer !== null ? maxTicketOdometer : vehicleOdometer;
+}
+
 /**
  * The lowest reading a new ticket may carry: the highest odometer on the truck's non cancelled
  * tickets whenever it has any, and the vehicle's own reading only when it has none. The create
@@ -26,7 +33,53 @@ export async function vehicleOdometerFloor(
     where: { id: vehicleId },
     select: { odometer: true },
   });
-  return vehicle.odometer;
+  return resolveOdometerFloor(top._max.odometer, vehicle.odometer);
+}
+
+/**
+ * Batched form of `vehicleOdometerFloor` for many trucks at once (spec 0048): highest odometer on
+ * each truck's non-cancelled tickets, falling back to `vehicle.odometer` when it has none, or null
+ * when no vehicle row exists for that id.
+ */
+export async function vehicleOdometerFloors(
+  db: Reader,
+  vehicleIds: readonly string[],
+): Promise<Map<string, number | null>> {
+  const out = new Map<string, number | null>();
+  if (vehicleIds.length === 0) return out;
+  const uniqueIds = [...new Set(vehicleIds)];
+  const [ticketMaxRows, vehicles] = await Promise.all([
+    db.repairTicket.groupBy({
+      by: ['vehicleId'],
+      where: {
+        vehicleId: { in: uniqueIds },
+        repairStatus: { not: RepairStatus.CANCELLED },
+      },
+      _max: { odometer: true },
+    }),
+    db.vehicle.findMany({
+      where: { id: { in: uniqueIds } },
+      select: { id: true, odometer: true },
+    }),
+  ]);
+  const maxByVehicle = new Map<string, number | null>(
+    ticketMaxRows.map((row) => [row.vehicleId, row._max.odometer]),
+  );
+  const vehicleOdoById = new Map<string, number>(
+    vehicles.map((v) => [v.id, v.odometer]),
+  );
+  for (const id of uniqueIds) {
+    const ticketMax = maxByVehicle.get(id) ?? null;
+    const vehicleOdo = vehicleOdoById.get(id);
+    if (ticketMax !== null) {
+      out.set(id, ticketMax);
+    } else if (vehicleOdo !== undefined) {
+      out.set(id, resolveOdometerFloor(null, vehicleOdo));
+    } else {
+      out.set(id, null);
+    }
+  }
+  return out;
 }
 
 /** Spec 0019, AC-5: the readings a corrected ticket must sit between. */

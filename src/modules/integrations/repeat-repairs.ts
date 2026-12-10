@@ -156,22 +156,43 @@ export function repeatRepairPayload(input: {
   };
 }
 
-/** Spec 0036, AC-14: one category of a truck that already meets the recurring rule. */
+/** Spec 0048, AC-8: a mechanic who worked on the earlier ticket that came back. */
+export type RecurringMechanic = { id: string; name: string };
+
+/** Spec 0036, AC-14 (extended by spec 0048, AC-8): one category of a truck that meets the recurring rule. */
 export type RecurringIssue = {
   categoryId: string;
   categoryName: string;
   count: number;
+  lastTicketId: string;
   lastRepairNumber: string;
   lastClosedAt: Date;
+  lastMechanics: RecurringMechanic[];
 };
 
-/** The truck's closed tickets in the window, with their issue categories and names. */
+/** The truck's closed tickets in the window, with their issue categories, names and mechanics. */
 type ClosedWithNames = {
   id: string;
   repairNumber: string;
   closedAt: Date | null;
   issues: { category: { id: string; name: string } | null }[];
+  timeEntries?: { mechanic: RecurringMechanic }[];
+  assignments?: { mechanic: RecurringMechanic }[];
 };
+
+function uniqueMechanics(
+  rows: { mechanic: RecurringMechanic }[] | undefined,
+): RecurringMechanic[] {
+  if (!rows?.length) return [];
+  const seen = new Set<string>();
+  const out: RecurringMechanic[] = [];
+  for (const row of rows) {
+    if (seen.has(row.mechanic.id)) continue;
+    seen.add(row.mechanic.id);
+    out.push({ id: row.mechanic.id, name: row.mechanic.name });
+  }
+  return out;
+}
 
 /**
  * Spec 0036, AC-14: the categories of a truck's closed tickets in the window that reach the
@@ -183,8 +204,10 @@ export function recurringIssuesOf(
   count: number,
 ): RecurringIssue[] {
   const names = new Map<string, string>();
+  const byTicketId = new Map<string, ClosedWithNames>();
   const inWindow: ClosedInWindow[] = closed.flatMap((t) => {
     if (!t.closedAt) return [];
+    byTicketId.set(t.id, t);
     const categoryIds = t.issues.flatMap((i) => {
       if (!i.category) return [];
       names.set(i.category.id, i.category.name);
@@ -203,12 +226,18 @@ export function recurringIssuesOf(
   return [...hits]
     .map(([categoryId, tickets]) => {
       const last = tickets[tickets.length - 1];
+      const source = byTicketId.get(last.id);
+      const fromTime = uniqueMechanics(source?.timeEntries);
+      const lastMechanics =
+        fromTime.length > 0 ? fromTime : uniqueMechanics(source?.assignments);
       return {
         categoryId,
         categoryName: names.get(categoryId) ?? '',
         count: tickets.length,
+        lastTicketId: last.id,
         lastRepairNumber: last.repairNumber,
         lastClosedAt: last.closedAt,
+        lastMechanics,
       };
     })
     .sort(
@@ -235,6 +264,15 @@ export async function vehicleRecurringIssues(
       repairNumber: true,
       closedAt: true,
       issues: { select: { category: { select: { id: true, name: true } } } },
+      timeEntries: {
+        where: { removedAt: null },
+        orderBy: { startedAt: 'asc' },
+        select: { mechanic: { select: { id: true, name: true } } },
+      },
+      assignments: {
+        orderBy: { assignedAt: 'asc' },
+        select: { mechanic: { select: { id: true, name: true } } },
+      },
     },
   });
   return recurringIssuesOf(rows, rule.count);

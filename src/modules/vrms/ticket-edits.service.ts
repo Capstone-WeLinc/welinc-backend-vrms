@@ -57,8 +57,7 @@ import { correctedOdometerProblem, ticketOdometerBounds } from './odometer';
 import { matchRepeat } from '../knowledge/repeat-matcher';
 import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { SettingsService } from '../../settings/settings.service';
-import { setDueAt } from '../integrations/bms/set-due-at';
-import { MAX_MANUAL_DAYS, previewDueAt } from './due-dates';
+import { applyManualDueAt, assertManualDueAt, previewDueAt } from './due-dates';
 import { isFinished } from './ticket-statuses';
 import type { ChangeDueDateDto, ResetDueDateDto } from './dto/due-date.dto';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
@@ -797,15 +796,8 @@ export class TicketEditsService {
     const ticket = await this.loadForDueDate(id, ability, dto.lastUpdatedAt);
     const now = new Date();
     const dueAt = new Date(dto.dueAt);
-    // AC-8: later than now, at most 90 days out
-    const latest = now.getTime() + MAX_MANUAL_DAYS * 24 * 3_600_000;
-    if (dueAt.getTime() <= now.getTime() || dueAt.getTime() > latest) {
-      throw new BadRequestException({
-        statusCode: 400,
-        code: 'DUE_DATE_OUT_OF_RANGE',
-        message: `Pick a time after now and at most ${MAX_MANUAL_DAYS} days away.`,
-      });
-    }
+    // Spec 0048, AC-25: any time after now (90 day cap removed)
+    assertManualDueAt(dueAt, now);
     // The same date answers 200 and writes nothing
     if (ticket.dueAt?.getTime() === dueAt.getTime()) {
       return this.repairs.present(ticket, ability);
@@ -825,7 +817,7 @@ export class TicketEditsService {
           data: { expectedAt: dueAt },
         });
       }
-      await setDueAt(
+      await applyManualDueAt(
         tx,
         ticket,
         {

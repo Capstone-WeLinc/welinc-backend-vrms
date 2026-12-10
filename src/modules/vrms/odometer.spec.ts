@@ -8,6 +8,7 @@ import {
   odometerProblem,
   ticketOdometerBounds,
   vehicleOdometerFloor,
+  vehicleOdometerFloors,
 } from './odometer';
 
 // Spec 0016, AC-7: the floor and the jump rule.
@@ -54,6 +55,56 @@ describe('vehicleOdometerFloor', () => {
   it('keeps a stored 0 ticket reading as the floor instead of falling back', async () => {
     const db = reader(0, 5000);
     await expect(vehicleOdometerFloor(db as never, 'v1')).resolves.toBe(0);
+  });
+});
+
+describe('vehicleOdometerFloors (batched, spec 0048)', () => {
+  it('returns an empty map without querying when given no ids', async () => {
+    const db = {
+      repairTicket: { groupBy: jest.fn() },
+      vehicle: { findMany: jest.fn() },
+    };
+    const out = await vehicleOdometerFloors(db as never, []);
+    expect(out.size).toBe(0);
+    expect(db.repairTicket.groupBy).not.toHaveBeenCalled();
+    expect(db.vehicle.findMany).not.toHaveBeenCalled();
+  });
+
+  it('uses max non-cancelled ticket odometer, keeps 0, falls back to vehicle odometer, and returns null for missing ids', async () => {
+    const db = {
+      repairTicket: {
+        groupBy: jest.fn().mockResolvedValue([
+          { vehicleId: 'v1', _max: { odometer: 45210 } },
+          { vehicleId: 'v2', _max: { odometer: 0 } },
+        ]),
+      },
+      vehicle: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'v1', odometer: 90000 },
+          { id: 'v2', odometer: 5000 },
+          { id: 'v3', odometer: 12000 },
+        ]),
+      },
+    };
+    const out = await vehicleOdometerFloors(db as never, [
+      'v1',
+      'v2',
+      'v3',
+      'v-missing',
+      'v1',
+    ]);
+    expect(db.repairTicket.groupBy).toHaveBeenCalledWith({
+      by: ['vehicleId'],
+      where: {
+        vehicleId: { in: ['v1', 'v2', 'v3', 'v-missing'] },
+        repairStatus: { not: RepairStatus.CANCELLED },
+      },
+      _max: { odometer: true },
+    });
+    expect(out.get('v1')).toBe(45210);
+    expect(out.get('v2')).toBe(0);
+    expect(out.get('v3')).toBe(12000);
+    expect(out.get('v-missing')).toBeNull();
   });
 });
 
