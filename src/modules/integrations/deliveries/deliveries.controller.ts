@@ -16,6 +16,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Length,
   Max,
   Min,
@@ -28,7 +29,10 @@ import {
   ApiUserToken,
 } from '../../../openapi/decorators';
 import { DeliveriesService } from './deliveries.service';
-import type { AppAbility } from '../../../auth/permissions/ability.factory';
+import {
+  canViewCosts,
+  type AppAbility,
+} from '../../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
 import { assertEveryGarage } from '../../vrms/ticket-access';
 
@@ -66,6 +70,10 @@ export class DeliveryListQueryDto {
     | 'REPEAT_REPAIR'
     | 'REGISTER_REQUEST'
     | 'NOTIFICATION_PUSH';
+
+  @IsOptional()
+  @IsUUID()
+  garageId?: string;
 
   @IsOptional()
   @IsString()
@@ -116,7 +124,7 @@ export class DeliveriesController {
     @CurrentAbility() ability: AppAbility,
   ) {
     assertEveryGarage(ability);
-    return this.deliveries.detail(id);
+    return this.deliveries.detail(id, canViewCosts(ability));
   }
 
   @ApiErrors(404, ['DELIVERY_NOT_FOUND'])
@@ -130,7 +138,7 @@ export class DeliveriesController {
     @CurrentAbility() ability: AppAbility,
   ) {
     assertEveryGarage(ability);
-    return this.deliveries.retry(id, req.user);
+    return this.deliveries.retry(id, req.user, canViewCosts(ability));
   }
 
   @ApiErrors(400, [null])
@@ -146,6 +154,11 @@ export class DeliveriesController {
     @CurrentAbility() ability: AppAbility,
   ) {
     assertEveryGarage(ability);
-    return this.deliveries.dismiss(id, dto.reason, req.user);
+    return this.deliveries.dismiss(
+      id,
+      dto.reason,
+      req.user,
+      canViewCosts(ability),
+    );
   }
 }

@@ -5,11 +5,11 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import type {
-  DeliveryKind,
-  DeliveryStatus,
-  DeliveryTarget,
+import {
   Prisma,
+  type DeliveryKind,
+  type DeliveryStatus,
+  type DeliveryTarget,
 } from '@prisma/client';
 import { PrismaService } from '../../../shared/prisma.service';
 import {
@@ -20,6 +20,7 @@ import {
   encodeCursor,
   olderThan,
 } from '../../vrms/audit-events';
+import { makeModel } from '../../vrms/vehicle-model';
 import { CHANGE_REASON, queueBmsRepairUpdate } from '../bms/bms-repair-updates';
 import { publish, queueMessage } from '../../notifications/notify-channel';
 
@@ -33,9 +34,15 @@ export type DeliveryListQuery = {
   status?: DeliveryStatus;
   target?: DeliveryTarget;
   kind?: DeliveryKind;
+  /** Spec 0045, AC-27: the top bar's garage; rows with no ticket drop out. */
+  garageId?: string;
   cursor?: string;
   limit?: number;
 };
+
+const VEHICLE = {
+  select: { id: true, plateNumber: true, make: true, model: true },
+} satisfies Prisma.VehicleDefaultArgs;
 
 const ROW_SELECT = {
   id: true,
@@ -46,13 +53,40 @@ const ROW_SELECT = {
   attempts: true,
   lastStatusCode: true,
   lastError: true,
-  repairTicket: { select: { id: true, repairNumber: true } },
-  referral: { select: { id: true, workOrderNumber: true } },
+  repairTicket: {
+    select: { id: true, repairNumber: true, vehicle: VEHICLE },
+  },
+  referral: { select: { id: true, workOrderNumber: true, vehicle: VEHICLE } },
+  retirementRequest: { select: { vehicle: VEHICLE } },
+  registerRequest: {
+    select: { plateNumber: true, model: true, vehicle: VEHICLE },
+  },
 } satisfies Prisma.DeliverySelect;
 
 type Row = Prisma.DeliveryGetPayload<{ select: typeof ROW_SELECT }>;
 
-function present(row: Row) {
+/**
+ * Spec 0045, AC-18: the truck a message is about: the ticket's, else the referral's, the
+ * retirement request's or the register request's (which may not have a truck yet).
+ */
+function truckOf(row: Row) {
+  const vehicle =
+    row.repairTicket?.vehicle ??
+    row.referral?.vehicle ??
+    row.retirementRequest?.vehicle ??
+    row.registerRequest?.vehicle;
+  if (vehicle) {
+    return {
+      id: vehicle.id,
+      plate: vehicle.plateNumber,
+      model: makeModel(vehicle.make, vehicle.model),
+    };
+  }
+  const asked = row.registerRequest;
+  return asked ? { id: null, plate: asked.plateNumber, model: '' } : null;
+}
+
+function present(row: Row, waitingBehind: boolean) {
   return {
     id: row.id,
     createdAt: row.createdAt.toISOString(),
@@ -62,29 +96,57 @@ function present(row: Row) {
     attempts: row.attempts,
     lastStatusCode: row.lastStatusCode,
     lastError: row.lastError,
-    ticket: row.repairTicket,
-    referral: row.referral,
+    ticket: row.repairTicket
+      ? {
+          id: row.repairTicket.id,
+          repairNumber: row.repairTicket.repairNumber,
+        }
+      : null,
+    referral: row.referral
+      ? {
+          id: row.referral.id,
+          workOrderNumber: row.referral.workOrderNumber,
+        }
+      : null,
+    truck: truckOf(row),
+    waitingBehind,
     warning: row.status === 'PENDING' && row.attempts >= WARN_AFTER_ATTEMPTS,
   };
 }
 
-/**
- * Failed rows come first, then the rest, each newest first. The cursor names its part ("F" or
- * "O") and the last row, so a page can end in either.
- */
-function encodeListCursor(
-  failed: boolean,
-  row: { createdAt: Date; id: string },
-) {
-  return `${failed ? 'F' : 'O'}.${encodeCursor(row)}`;
+/** A payload without its peso amount, for a caller without ticket.costs.view (AC-16). */
+function maskPayload(payload: Prisma.JsonValue, viewCosts: boolean) {
+  if (
+    viewCosts ||
+    !payload ||
+    typeof payload !== 'object' ||
+    Array.isArray(payload)
+  ) {
+    return payload;
+  }
+  const rest = { ...payload };
+  delete rest.estimatedRepairCost;
+  return rest;
+}
+
+/** The list's sections, in order: failed, still sending, then sent and dismissed. */
+const PARTS = [
+  { code: 'F', statuses: ['FAILED'] },
+  { code: 'P', statuses: ['PENDING'] },
+  { code: 'O', statuses: ['SENT', 'DISMISSED'] },
+] satisfies { code: string; statuses: DeliveryStatus[] }[];
+
+/** The cursor names its section and the last row, so a page can end in any of them. */
+function encodeListCursor(part: number, row: { createdAt: Date; id: string }) {
+  return `${PARTS[part].code}.${encodeCursor(row)}`;
 }
 
 function decodeListCursor(cursor: string) {
-  const part = cursor.slice(0, 1);
-  if ((part !== 'F' && part !== 'O') || cursor[1] !== '.') {
+  const part = PARTS.findIndex((p) => p.code === cursor.slice(0, 1));
+  if (part < 0 || cursor[1] !== '.') {
     throw new BadRequestException('Invalid cursor');
   }
-  return { failed: part === 'F', at: decodeCursor(cursor.slice(2)) };
+  return { part, at: decodeCursor(cursor.slice(2)) };
 }
 
 @Injectable()
@@ -96,6 +158,9 @@ export class DeliveriesService {
   async list(query: DeliveryListQuery) {
     const limit = Math.min(Math.max(query.limit ?? 25, 1), 100);
     const cursor = query.cursor ? decodeListCursor(query.cursor) : null;
+    const ofGarage: Prisma.DeliveryWhereInput = query.garageId
+      ? { repairTicket: { is: { garageId: query.garageId } } }
+      : {};
     const base: Prisma.DeliveryWhereInput = {
       ...(query.status && { status: query.status }),
       ...(query.target && { target: query.target }),
@@ -110,61 +175,72 @@ export class DeliveriesService {
           },
         }),
     };
-    const order: Prisma.DeliveryOrderByWithRelationInput[] = [
-      { createdAt: 'desc' },
-      { id: 'desc' },
-    ];
 
-    const rows: { row: Row; failed: boolean }[] = [];
-    // The failed part, unless the cursor is already past it
-    if (!cursor || cursor.failed) {
-      const failed = await this.prisma.delivery.findMany({
+    const rows: { row: Row; part: number }[] = [];
+    // Sections before the cursor's are already past
+    for (let part = cursor?.part ?? 0; part < PARTS.length; part++) {
+      if (rows.length > limit) break;
+      const found = await this.prisma.delivery.findMany({
         where: {
           AND: [
             base,
-            { status: 'FAILED' },
-            ...(cursor ? [olderThan(cursor.at)] : []),
+            { status: { in: PARTS[part].statuses } },
+            ofGarage,
+            ...(cursor && cursor.part === part ? [olderThan(cursor.at)] : []),
           ],
         },
-        orderBy: order,
-        take: limit + 1,
-        select: ROW_SELECT,
-      });
-      rows.push(...failed.map((row) => ({ row, failed: true })));
-    }
-    if (rows.length <= limit) {
-      const others = await this.prisma.delivery.findMany({
-        where: {
-          AND: [
-            base,
-            { status: { not: 'FAILED' } },
-            ...(cursor && !cursor.failed ? [olderThan(cursor.at)] : []),
-          ],
-        },
-        orderBy: order,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit + 1 - rows.length,
         select: ROW_SELECT,
       });
-      rows.push(...others.map((row) => ({ row, failed: false })));
+      rows.push(...found.map((row) => ({ row, part })));
     }
 
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
+    const held = await this.heldBack(page.map((r) => r.row));
     const failedCount = await this.prisma.delivery.count({
-      where: { status: 'FAILED' },
+      where: { status: 'FAILED', ...ofGarage },
     });
     return {
-      items: page.map((r) => present(r.row)),
+      items: page.map((r) => present(r.row, held.has(r.row.id))),
       nextCursor:
         rows.length > limit && last
-          ? encodeListCursor(last.failed, last.row)
+          ? encodeListCursor(last.part, last.row)
           : null,
       failedCount,
     };
   }
 
+  /**
+   * Spec 0045, AC-19: the PENDING rows held back by a failed one. A row is held when an older
+   * row (`seq`) of the same target and ticket failed, when the row it waits for failed, or when
+   * that row is itself held back.
+   */
+  private async heldBack(rows: Row[]): Promise<Set<string>> {
+    const ids = rows.filter((r) => r.status === 'PENDING').map((r) => r.id);
+    if (ids.length === 0) return new Set();
+    const held = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH RECURSIVE chain AS (
+        SELECT d.id AS root, d.id, d.seq, d.target, d.repair_ticket_id, d.waits_for_id, d.status
+        FROM deliveries d
+        WHERE d.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        UNION
+        SELECT c.root, w.id, w.seq, w.target, w.repair_ticket_id, w.waits_for_id, w.status
+        FROM chain c JOIN deliveries w ON w.id = c.waits_for_id
+        WHERE c.status = 'PENDING'
+      )
+      SELECT DISTINCT c.root AS id FROM chain c
+      WHERE (c.id <> c.root AND c.status = 'FAILED')
+        OR (c.status = 'PENDING' AND EXISTS (
+          SELECT 1 FROM deliveries f
+          WHERE f.status = 'FAILED' AND f.target = c.target
+            AND f.repair_ticket_id = c.repair_ticket_id AND f.seq < c.seq))`;
+    return new Set(held.map((row) => row.id));
+  }
+
   /** The side panel: the row, its payload and every attempt fact. */
-  async detail(id: string) {
+  async detail(id: string, viewCosts = false) {
     const row = await this.prisma.delivery.findUnique({
       where: { id },
       select: {
@@ -179,9 +255,10 @@ export class DeliveriesService {
       },
     });
     if (!row) throw notFound();
+    const held = await this.heldBack([row]);
     return {
-      ...present(row),
-      payload: row.payload,
+      ...present(row, held.has(row.id)),
+      payload: maskPayload(row.payload, viewCosts),
       firstAttemptAt: row.firstAttemptAt?.toISOString() ?? null,
       lastAttemptAt: row.lastAttemptAt?.toISOString() ?? null,
       nextAttemptAt: row.nextAttemptAt.toISOString(),
@@ -192,7 +269,7 @@ export class DeliveriesService {
   }
 
   /** A failed row starts a fresh retry window, sent on the worker's next tick. */
-  async retry(id: string, user: Actor) {
+  async retry(id: string, user: Actor, viewCosts = false) {
     await this.decide(id, user, 'DELIVERY_RETRIED', null, (now) => ({
       status: 'PENDING',
       attempts: 0,
@@ -201,14 +278,14 @@ export class DeliveriesService {
       lastAttemptAt: null,
       manualRetryCount: { increment: 1 },
     }));
-    return this.detail(id);
+    return this.detail(id, viewCosts);
   }
 
   /**
    * A failed row is set aside with a reason, which unblocks the later rows for its ticket. No
    * version number is used up, since versions are assigned at send.
    */
-  async dismiss(id: string, reason: string, user: Actor) {
+  async dismiss(id: string, reason: string, user: Actor, viewCosts = false) {
     await this.decide(
       id,
       user,
@@ -227,7 +304,7 @@ export class DeliveriesService {
         }
       },
     );
-    return this.detail(id);
+    return this.detail(id, viewCosts);
   }
 
   private async decide(
