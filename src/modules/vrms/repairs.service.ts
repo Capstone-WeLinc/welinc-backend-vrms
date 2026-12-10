@@ -93,6 +93,7 @@ import {
   isFinished,
   OPEN_STATUSES,
 } from './ticket-statuses';
+import { lateTicketWhere, stageWhere } from './is-late';
 import {
   assertTicketAction,
   assertTicketReadable,
@@ -293,7 +294,7 @@ function mayMake(
  * Spec 0015, AC-5: a ticket has costs when any cost column is set or a part is listed. Reads the
  * stored values, not what the caller may see.
  */
-function hasCosts(
+export function hasCosts(
   ticket: Pick<RepairTicket, 'partsCost' | 'laborCost' | 'totalCost'> & {
     repairParts?: unknown[];
   },
@@ -956,9 +957,22 @@ export class RepairsService {
 
   // ── List repair tickets ──────────────────────────────────────────────────
 
-  async findAll(query: FindRepairsQueryDto, ability: AppAbility, sub = '') {
-    const { search, status, garageId, overdue, truckRemoved, mechanicId } =
-      query;
+  async findAll(
+    query: FindRepairsQueryDto,
+    ability: AppAbility,
+    sub = '',
+    now = new Date(),
+  ) {
+    const {
+      search,
+      status,
+      stage,
+      garageId,
+      overdue,
+      truckRemoved,
+      mechanicId,
+    } = query;
+    const stageFilter = stage === undefined ? undefined : stageWhere(stage, now);
     // Spec 0027, AC-4: a preset narrows the list; checked before the scope so a bad one always answers
     const view =
       query.view === undefined
@@ -996,12 +1010,8 @@ export class RepairsService {
         ? [pickedTicketWhere(ability, garageId)]
         : []),
       ...(view ? [viewWhere(view, sub)] : []),
-      ...(overdue
-        ? [
-            { repairStatus: { in: OPEN_STATUSES } },
-            { dueAt: { lt: new Date() } },
-          ]
-        : []),
+      ...(stageFilter ? [stageFilter] : []),
+      ...(overdue ? [lateTicketWhere(now)] : []),
       // Spec 0029, AC-35: like overdue, only ever open tickets
       ...(truckRemoved
         ? [

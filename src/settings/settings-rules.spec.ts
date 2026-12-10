@@ -287,3 +287,29 @@ describe('time of day settings (spec 0039)', () => {
     expect(() => save('timelog.shift_start', 1020)).toThrow('end after');
   });
 });
+
+describe('URL text settings (spec 0047, AC-24)', () => {
+  it('saves an empty string or an https URL and refuses non-URLs', () => {
+    const emptyPlan = planSave(
+      [{ key: 'dashboard.phone_app_url', value: '' }],
+      undefined,
+      none,
+    );
+    expect(emptyPlan.changes).toEqual([
+      expect.objectContaining({
+        key: 'dashboard.phone_app_url',
+        after: '',
+        write: { value: '' },
+      }),
+    ]);
+    refused(
+      () =>
+        planSave(
+          [{ key: 'dashboard.phone_app_url', value: 'ftp://bad' }],
+          undefined,
+          none,
+        ),
+      'must be an http or https URL',
+    );
+  });
+});

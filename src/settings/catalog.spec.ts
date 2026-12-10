@@ -132,6 +132,9 @@ describe('SETTINGS_CATALOG', () => {
       'timelog.backdate_max_minutes',
       'timelog.usual_time_flag_percent',
       'timelog.entered_gap_flag_percent',
+      // Spec 0047, AC-24
+      'dashboard.signoff_wait_hours',
+      'dashboard.phone_app_url',
     ]);
   });
 
@@ -269,5 +272,34 @@ describe('valueProblem', () => {
     expect(valueProblem(bool, false)).toBeNull();
     expect(valueProblem(bool, 1)).toBe('must be true or false');
     expect(valueProblem(bool, 'true')).toBe('must be true or false');
+  });
+
+  it('validates dashboard.signoff_wait_hours and dashboard.phone_app_url (spec 0047, AC-24)', () => {
+    const wait = settingEntry('dashboard.signoff_wait_hours')!;
+    expect(wait).toMatchObject({
+      group: 'Thresholds',
+      type: 'int',
+      default: 24,
+      min: 1,
+      max: 168,
+    });
+    expect(valueProblem(wait, 1)).toBeNull();
+    expect(valueProblem(wait, 168)).toBeNull();
+    expect(valueProblem(wait, 0)).toBe('must be between 1 and 168');
+
+    const url = settingEntry('dashboard.phone_app_url')!;
+    expect(url).toMatchObject({
+      type: 'url',
+      default:
+        'https://github.com/Capstone-WeLinc/welinc-mobile-vrms_vmms/releases/latest',
+      allowEmpty: true,
+    });
+    expect(valueProblem(url, '')).toBeNull();
+    expect(valueProblem(url, url.default)).toBeNull();
+    expect(valueProblem(url, 'javascript:alert(1)')).toBe(
+      'must be an http or https URL',
+    );
+    expect(valueProblem(url, 'not a url')).toBe('must be an http or https URL');
+    expect(valueProblem(url, 42)).toBe('must be a string');
   });
 });

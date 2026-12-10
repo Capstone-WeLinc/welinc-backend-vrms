@@ -573,7 +573,7 @@ describe('RepairsService.findAll', () => {
     });
   });
 
-  it('keeps only open tickets past their due date for overdue, whatever the status', async () => {
+  it('keeps only open non-pending tickets past due or past shop expectedAt for overdue (spec 0047, AC-8)', async () => {
     jest.useFakeTimers().setSystemTime(NOW);
     const { prisma, service } = listSetup();
     await service.findAll(
@@ -593,11 +593,20 @@ describe('RepairsService.findAll', () => {
             RepairStatus.ON_HOLD,
             RepairStatus.FOR_VERIFICATION,
             RepairStatus.OUTSOURCED,
-            RepairStatus.PENDING_APPROVAL,
           ],
         },
+        OR: [
+          { dueAt: { lt: NOW } },
+          {
+            outsourcedJobs: {
+              some: {
+                state: 'AT_SHOP',
+                expectedAt: { lt: NOW },
+              },
+            },
+          },
+        ],
       },
-      { dueAt: { lt: NOW } },
     ]);
     jest.useRealTimers();
   });
@@ -1183,6 +1192,7 @@ describe('request limits', () => {
 
   it.each([
     [{ overdue: 'yes' }, 'overdue'],
+    [{ stage: 'unknown' }, 'stage'],
     [{ garageId: 'not-a-uuid' }, 'garageId'],
     [{ status: 'DONE' }, 'status'],
     [{ page: '0' }, 'page'],
@@ -1203,9 +1213,34 @@ describe('request limits', () => {
     expect(errors.map((e) => e.property)).toEqual(['truckRemoved']);
   });
 
-  it('reads overdue=true as a boolean', () => {
+  it('reads overdue=true and overdue=1 as booleans', () => {
     expect(
       plainToInstance(FindRepairsQueryDto, { overdue: 'true' }).overdue,
     ).toBe(true);
+    expect(
+      plainToInstance(FindRepairsQueryDto, { overdue: '1' }).overdue,
+    ).toBe(true);
+    expect(
+      plainToInstance(FindRepairsQueryDto, { overdue: '0' }).overdue,
+    ).toBe(false);
+  });
+
+  it('applies stage= alongside garageId on findAll (spec 0047)', async () => {
+    const { prisma, service } = listSetup();
+    await service.findAll(
+      { garageId: GARAGE, stage: 'waiting' },
+      asAdmin,
+      'u1',
+      NOW,
+    );
+    const where = whereOf(prisma.repairTicket.findMany);
+    expect(where.AND).toContainEqual({ garageId: { in: [GARAGE] } });
+    expect(where.AND).toContainEqual({
+      repairStatus: { in: [RepairStatus.OPEN, RepairStatus.ASSIGNED] },
+      OR: [{ dueAt: null }, { dueAt: { gte: NOW } }],
+      outsourcedJobs: {
+        none: { state: 'AT_SHOP', expectedAt: { lt: NOW } },
+      },
+    });
   });
 });

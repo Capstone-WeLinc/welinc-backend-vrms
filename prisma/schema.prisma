@@ -447,6 +447,8 @@ model RepairTicket {
   @@index([vehicleId])
   @@index([closedAt]) // spec 0041: report periods on closed date
   @@index([garageId, createdAt]) // spec 0041: garage filter with a created period
+  @@index([garageId, repairStatus]) // spec 0047: dashboard pulse and need you by garage
+  @@index([garageId, verifiedAt]) // spec 0047: dashboard chart finished by garage
   @@map("repair_tickets")
 }
 

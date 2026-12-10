@@ -193,6 +193,7 @@ describe('Route decorators (AC-7)', () => {
       'DELETE /vrms/repairs/:id/attachments/:attachmentId',
       'PATCH /vrms/repairs/:id/attachments/:attachmentId',
       'POST /vrms/repairs/:id/attachments',
+      'GET /vrms/dashboard',
       'GET /vrms/session/status',
     ]);
   });
