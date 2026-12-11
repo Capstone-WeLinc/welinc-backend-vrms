@@ -117,6 +117,7 @@ const ROW = {
   statusChangedAt: ISO,
   closedAt: null,
   cancellationReason: null,
+  isUnlocked: false,
   remarks: null,
   issues: [ISSUE],
   mechanics: [{ id: ID, name: 'Pedro Santos' }],
@@ -151,7 +152,6 @@ const COSTED = {
   laborCost: 800,
   totalCost: 2300,
   isLumpSum: false,
-  isUnlocked: false,
   unlockReason: null,
   driverIsVerified: true,
   repairParts: [

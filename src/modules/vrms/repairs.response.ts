@@ -548,6 +548,11 @@ export class TicketView {
   @ApiProperty({ type: String, nullable: true })
   cancellationReason!: string | null;
 
+  @ApiProperty({
+    description: 'Whether a finished ticket is unlocked for editing',
+  })
+  isUnlocked!: boolean;
+
   @ApiProperty({ type: String, nullable: true })
   remarks!: string | null;
 
@@ -615,11 +620,6 @@ export class TicketView {
     description: 'Only for a caller who may read the total cost',
   })
   isLumpSum?: boolean;
-
-  @ApiPropertyOptional({
-    description: 'Only for a caller who may read the total cost',
-  })
-  isUnlocked?: boolean;
 
   @ApiPropertyOptional({
     type: String,

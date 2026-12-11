@@ -398,6 +398,7 @@ describe('cost fields (AC-11)', () => {
       partsCost: null,
       laborCost: null,
       totalCost: null,
+      isUnlocked: false,
     });
     expect(asMechanic).not.toHaveProperty('repairParts');
     expect(asAdmin).toMatchObject({
@@ -405,6 +406,33 @@ describe('cost fields (AC-11)', () => {
       laborCost: 1000,
       totalCost: 4000,
     });
+  });
+
+  it('sends isUnlocked on detail and list rows to a mechanic without exposing cost fields', async () => {
+    const made = setup('mechanic', RepairStatus.CLOSED);
+    const unlocked = {
+      ...ticketOf('mechanic', RepairStatus.CLOSED),
+      isUnlocked: true,
+      unlockReason: 'Correct driver details',
+    };
+    made.prisma.repairTicket.findUnique.mockResolvedValue(unlocked);
+    made.prisma.repairTicket.findMany.mockResolvedValue([unlocked]);
+
+    const detail = await made.service.findOne(TICKET, defaultAbility(mechanic));
+    const list = await made.service.findAll({}, defaultAbility(mechanic));
+
+    for (const view of [detail, list.data[0]]) {
+      expect(view).toMatchObject({
+        isUnlocked: true,
+        partsCost: null,
+        laborCost: null,
+        totalCost: null,
+      });
+      expect(view).not.toHaveProperty('isLumpSum');
+      expect(view).not.toHaveProperty('unlockReason');
+      expect(view).not.toHaveProperty('driverIsVerified');
+      expect(view).not.toHaveProperty('repairParts');
+    }
   });
 
   it('saves cost fields a chief sends with a status move (they encode costs by default)', async () => {
