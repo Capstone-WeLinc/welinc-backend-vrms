@@ -298,7 +298,7 @@ describe('valueProblem', () => {
   it('validates dashboard.signoff_wait_hours and dashboard.phone_app_url (spec 0047, AC-24)', () => {
     const wait = settingEntry('dashboard.signoff_wait_hours')!;
     expect(wait).toMatchObject({
-      group: 'Thresholds',
+      group: 'Tickets',
       type: 'int',
       default: 24,
       min: 1,
