@@ -806,6 +806,7 @@ export const SETTINGS_CATALOG = [
   emailDefault('hold.confirmed'),
   emailDefault('hold.rejected'),
   emailDefault('hold.late'),
+  emailDefault('person.account_deleted'),
   pushDefault('ticket.assigned'),
   pushDefault('ticket.unassigned'),
   pushDefault('transfer.requested'),
@@ -837,6 +838,7 @@ export const SETTINGS_CATALOG = [
   pushDefault('hold.confirmed'),
   pushDefault('hold.rejected'),
   pushDefault('hold.late'),
+  pushDefault('person.account_deleted'),
   {
     // VRMS spec 0031, AC-22
     key: 'notifications.email_delay_minutes',

@@ -604,6 +604,16 @@ export function currentJob(
   return best ? job(best.ticket, best.at) : null;
 }
 
+/**
+ * What a release did: tickets left, tickets back to Open, and per garage how many and one of
+ * them (the deleted account notification names the count and links a ticket).
+ */
+export type ReleaseResult = {
+  released: number;
+  reopened: number;
+  garages: Record<string, { count: number; ticketId: string }>;
+};
+
 /** Why a person's tickets go back, read from a directory snapshot, first match wins (AC-24). */
 export function leaveReason(user: DirectoryUser): ReleaseReason | null {
   if (user.deleted) return 'DELETED';
@@ -623,14 +633,14 @@ export async function releaseLeaver(
   tx: Prisma.TransactionClient,
   user: DirectoryUser,
   now = new Date(),
-): Promise<{ released: number; reopened: number }> {
+): Promise<ReleaseResult> {
   const reason = leaveReason(user);
-  if (!reason) return { released: 0, reopened: 0 };
+  if (!reason) return { released: 0, reopened: 0, garages: {} };
   const row = await tx.mechanic.findUnique({
     where: { authUserId: user.id },
     select: { id: true },
   });
-  if (!row) return { released: 0, reopened: 0 };
+  if (!row) return { released: 0, reopened: 0, garages: {} };
   return releaseInTx(tx, row.id, reason, SYSTEM_ACTOR, now);
 }
 
@@ -645,7 +655,7 @@ export async function releaseInTx(
   reason: ReleaseReason,
   actor: RowActor,
   now: Date,
-): Promise<{ released: number; reopened: number }> {
+): Promise<ReleaseResult> {
   const person = await tx.mechanic.findUniqueOrThrow({
     where: { id: mechanicId },
     select: { id: true, name: true },
@@ -660,12 +670,14 @@ export async function releaseInTx(
       repairStatus: true,
       updatedAt: true,
       vehicleId: true,
+      garageId: true,
       _count: { select: { assignments: true } },
     },
   });
 
   let released = 0;
   let reopened = 0;
+  const garages: ReleaseResult['garages'] = {};
   for (const t of tickets) {
     // Spec 0034: the ticket row first, the order a transfer decision locks in, so the request
     // closed below can't deadlock with one
@@ -710,6 +722,8 @@ export async function releaseInTx(
     }
     released++;
     if (goesBack) reopened++;
+    const garage = (garages[t.garageId] ??= { count: 0, ticketId: t.id });
+    garage.count += 1;
   }
-  return { released, reopened };
+  return { released, reopened, garages };
 }

@@ -18,7 +18,11 @@ export type TimelineFile = {
   removed: boolean;
 };
 
-export type TimelineEvent = AuditEvent & { file?: TimelineFile };
+export type TimelineEvent = AuditEvent & {
+  file?: TimelineFile;
+  /** The actor deleted their own account since (welinc-auth): the web shows "Deleted account". */
+  actorDeleted?: true;
+};
 
 export type TicketTimeline = {
   data: TimelineEvent[];
@@ -103,11 +107,32 @@ export class TicketTimelineService {
     ]);
 
     return {
-      data: await this.withFiles(page.data),
+      data: await this.withDeletedActors(await this.withFiles(page.data)),
       nextCursor: page.nextCursor,
       lastSeenAt: view?.lastSeenAt.toISOString() ?? null,
       isRepeatRepair: ticket.isRepeatRepair,
     };
+  }
+
+  /** Marks events whose actor has deleted their account (the directory copy says so). */
+  private async withDeletedActors(
+    events: TimelineEvent[],
+  ): Promise<TimelineEvent[]> {
+    const ids = [
+      ...new Set(events.flatMap((e) => (e.actor?.id ? [e.actor.id] : []))),
+    ];
+    if (ids.length === 0) return events;
+    const rows = await this.prisma.vrmsPerson.findMany({
+      where: { authUserId: { in: ids }, deleted: true },
+      select: { authUserId: true },
+    });
+    if (rows.length === 0) return events;
+    const deleted = new Set(rows.map((r) => r.authUserId));
+    return events.map((e) =>
+      e.actor?.id && deleted.has(e.actor.id)
+        ? { ...e, actorDeleted: true as const }
+        : e,
+    );
   }
 
   /** AC-3: each attachment event gains the file it names, read in one query. */

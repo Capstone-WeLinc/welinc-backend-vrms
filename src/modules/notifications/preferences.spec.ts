@@ -261,10 +261,10 @@ describe('PreferencesService', () => {
     // (approval needed) and, as a sender, hears of an outsourced ticket's deadline (due soon)
     // Spec 0041: reports.view holders also see the two report notices
     // Spec 0046: integration.respond adds the four notices from other systems, and every
-    // ticket.assign holder (and every mechanic) hears of a move to another garage
-    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(30);
+    // ticket.assign holder (and every mechanic) hears of a move to another garage and of someone deleting their account
+    expect(await count(UserRole.CHIEF_MECHANIC)).toBe(31);
     // Spec 0029 (child 0005): integration.respond adds the retirement request and VMMS's decision
-    expect(await count(UserRole.ADMIN)).toBe(18);
+    expect(await count(UserRole.ADMIN)).toBe(19);
     expect(await count('C_NOTHING')).toBe(0);
     const admin = await service.view({
       sub: user.sub,

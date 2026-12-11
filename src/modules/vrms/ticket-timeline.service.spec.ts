@@ -50,6 +50,7 @@ function setup(
     auditLog: { findMany: jest.fn().mockResolvedValue([]) },
     attachment: { findMany: jest.fn().mockResolvedValue([]) },
     ticketView: { findUnique: jest.fn().mockResolvedValue(null) },
+    vrmsPerson: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const repairs = new RepairsService(
     prisma as unknown as PrismaService,
@@ -76,6 +77,18 @@ function auditFilters(mock: jest.Mock): Prisma.AuditLogWhereInput[] {
 }
 
 describe('TicketTimelineService.timeline (spec 0036)', () => {
+  it('marks events by an actor who deleted their account', async () => {
+    const { service, prisma } = setup();
+    prisma.auditLog.findMany.mockResolvedValue([row('e1', 'STATUS_CHANGED')]);
+    prisma.vrmsPerson.findMany.mockResolvedValue([{ authUserId: 'a' }]);
+    const answer = await service.timeline(TICKET, {}, asAdmin, 'u');
+    expect(answer.data[0]).toMatchObject({ actorDeleted: true });
+    expect(prisma.vrmsPerson.findMany).toHaveBeenCalledWith({
+      where: { authUserId: { in: ['a'] }, deleted: true },
+      select: { authUserId: true },
+    });
+  });
+
   it('answers 404 to a mechanic not on the ticket, checking the ticket within their scope', async () => {
     const { service, prisma } = setup(null);
     await expect(service.timeline(TICKET, {}, asMechanic, 'u')).rejects.toThrow(

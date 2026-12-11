@@ -384,6 +384,11 @@ export function noMechanicNeedYouText(
     : `No mechanic, came in ${age} ago`;
 }
 
+/** A ticket whose work had started when its last mechanic left (a deleted account). */
+export function noMechanicStartedNeedYouText(): string {
+  return 'Work started, no mechanic now';
+}
+
 export type NeedYouCandidate = NeedYouRow & {
   vehicleId: string;
   sinceDate: Date;

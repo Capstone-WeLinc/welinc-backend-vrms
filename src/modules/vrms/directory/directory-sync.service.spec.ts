@@ -1,6 +1,7 @@
 import { HttpException, Logger } from '@nestjs/common';
 import type { PrismaService } from '../../../shared/prisma.service';
 import type { MechanicRoster } from '../mechanic-roster.service';
+import type { NotificationsService } from '../../notifications/notifications.service';
 import {
   DirectoryCursorError,
   DirectoryUnavailableError,
@@ -136,12 +137,14 @@ function setup(
       return Promise.resolve('updated');
     }),
   };
+  const notifications = { notify: jest.fn(() => Promise.resolve({})) };
   const sync = new DirectorySync(
     prisma as unknown as PrismaService,
     roster as unknown as MechanicRoster,
     directory as unknown as AuthDirectoryClient,
+    notifications as unknown as NotificationsService,
   );
-  return { sync, row, prisma, roster, applied };
+  return { sync, row, prisma, roster, applied, notifications };
 }
 
 describe('DirectorySync', () => {
@@ -221,6 +224,69 @@ describe('DirectorySync', () => {
       expect(row.cursor).toBe('safe');
       // each change in its own transaction with its cursor
       expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    });
+
+    // A person deleted their own account: their garage's Chief and Admin hear it once
+    it('tells the garage once when a change deletes someone who was in VRMS', async () => {
+      const deleted = { ...person('a'), deleted: true, isActive: false };
+      const changes = jest.fn().mockResolvedValueOnce({
+        changes: [
+          { ...change('c1', 'a'), user: deleted },
+          { ...change('c2', 'a'), user: deleted },
+        ],
+        next: 'safe',
+        hasMore: false,
+      } satisfies ChangesPage);
+      const { sync, prisma, notifications } = setup(
+        { cursor: 'c0' },
+        { changes },
+      );
+      // In the copy and not deleted before the first change; deleted already before the replay
+      const copy = {
+        roles: ['MECHANIC'],
+        temporaryRoles: [],
+        isActive: true,
+        erased: false,
+      };
+      prisma.vrmsPerson.findUnique
+        .mockResolvedValueOnce({ ...copy, deleted: false } as never)
+        .mockResolvedValueOnce({ ...copy, deleted: false } as never)
+        .mockResolvedValue({
+          ...copy,
+          isActive: false,
+          deleted: true,
+        } as never);
+      prisma.mechanic.findUnique.mockResolvedValue({
+        id: 'm1',
+        garageId: 'g1',
+      } as never);
+
+      await sync.tick();
+
+      expect(notifications.notify).toHaveBeenCalledTimes(1);
+      expect(notifications.notify).toHaveBeenCalledWith(
+        prisma,
+        { userId: null, name: 'VRMS' },
+        [
+          {
+            type: 'person.account_deleted',
+            garageId: 'g1',
+            data: { personName: 'Name a', count: 0 },
+          },
+        ],
+      );
+    });
+
+    it('tells nobody when the person was never in VRMS', async () => {
+      const deleted = { ...person('a'), deleted: true, isActive: false };
+      const changes = jest.fn().mockResolvedValueOnce({
+        changes: [{ ...change('c1', 'a'), user: deleted }],
+        next: 'safe',
+        hasMore: false,
+      } satisfies ChangesPage);
+      const { sync, notifications } = setup({ cursor: 'c0' }, { changes });
+      await sync.tick();
+      expect(notifications.notify).not.toHaveBeenCalled();
     });
 
     it('moves to a new next when the page has no changes', async () => {
