@@ -144,9 +144,14 @@ export class RepairsController {
   @Get('history')
   async findHistory(
     @Query() query: HistoryQueryDto,
+    @Req() req: AuthRequest,
     @CurrentAbility() ability: AppAbility,
   ) {
-    const result = await this.repairsService.findHistory(query, ability);
+    const result = await this.repairsService.findHistory(
+      query,
+      ability,
+      req.user.sub,
+    );
     return { ...result, data: await this.rowFacts.add(result.data) };
   }
 

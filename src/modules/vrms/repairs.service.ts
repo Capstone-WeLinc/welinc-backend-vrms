@@ -121,7 +121,14 @@ import {
 import type { RepeatRule } from '../integrations/repeat-repairs';
 import { assertNoRetirementWaiting } from '../integrations/retirement-requests';
 import { referralLabel } from '../integrations/referrals/referral-intake';
-import { followsPicker, isInRoster, readView, viewWhere } from './repair-views';
+import {
+  assignedTo,
+  followsPicker,
+  isInRoster,
+  readView,
+  viewWhere,
+} from './repair-views';
+import { repairSortOrder } from './repair-sort';
 import {
   belowVmmsProblem,
   closingOdometerProblem,
@@ -437,11 +444,12 @@ export const ticketInclude = {
   transferRequests: waitingTransferInclude,
   // Spec 0049: the open hold, for the hold banner, list rows and lateness (AC-14, AC-20)
   holds: openHoldInclude,
-  // Spec 0038, 0004 AC-47: who closed the job awaiting approval, so approvers skip their own
+  // The open shop job (at most one, index outsourced_jobs_one_open): its quote for list rows, and
+  // spec 0038, 0004 AC-47: who closed the job awaiting approval, so approvers skip their own
   outsourcedJobs: {
-    where: { state: 'AWAITING_APPROVAL' },
+    where: { state: { in: ['AT_SHOP', 'AWAITING_APPROVAL'] } },
     take: 1,
-    select: { closedByUserId: true },
+    select: { state: true, closedByUserId: true, authorizedAmount: true },
   },
 } satisfies Prisma.RepairTicketInclude;
 
@@ -1079,7 +1087,7 @@ export class RepairsService {
 
     // Spec 0049, AC-20: On hold sorts late first, then the oldest hold. The sort reads the open
     // hold, which an orderBy can't, so the (small) view is sorted here and paged after
-    if (view === 'onhold') {
+    if (view === 'onhold' && !query.sort) {
       const all = await this.prisma.repairTicket.findMany({
         where,
         include: ticketInclude,
@@ -1099,8 +1107,9 @@ export class RepairsService {
         where,
         include: ticketInclude,
         // Most urgent first; id last so pages never repeat or skip a row
-        orderBy:
-          status === RepairStatus.FOR_VERIFICATION || view === 'signoff'
+        orderBy: query.sort
+          ? repairSortOrder(query.sort, query.dir)
+          : status === RepairStatus.FOR_VERIFICATION || view === 'signoff'
             ? // Spec 0015, AC-9: oldest waiting first
               [{ statusChangedAt: 'asc' }, { id: 'asc' }]
             : [
@@ -1120,7 +1129,7 @@ export class RepairsService {
 
   // ── Repair history (closed + cancelled) ──────────────────────────────────
 
-  async findHistory(query: HistoryQueryDto, ability: AppAbility) {
+  async findHistory(query: HistoryQueryDto, ability: AppAbility, sub = '') {
     const { search, status, garageId, verifiedBy, page, limit } = query;
     const { from, to } = parseRange(query.from, query.to);
     const hideCosts = !visibleCostFields(ability).has('totalCost');
@@ -1135,8 +1144,9 @@ export class RepairsService {
     }
 
     // One where for rows, count and summary, so a tile never disagrees with the list
+    // `mechanic=me` sits inside the scope, never a way around it: the caller's own finished work
     const where: Prisma.RepairTicketWhereInput = {
-      AND: [scope],
+      AND: [scope, ...(query.mechanic === 'me' ? [assignedTo(sub)] : [])],
       repairStatus: status ?? { in: FINISHED_STATUSES },
     };
 
@@ -2751,6 +2761,13 @@ export class RepairsService {
       outsourceClosedByUserId:
         ticket.repairStatus === RepairStatus.PENDING_APPROVAL
           ? (ticket.outsourcedJobs[0]?.closedByUserId ?? null)
+          : null,
+      // The open shop job's authorized amount (the quote); money, so null without
+      // ticket.costs.view, and null with no open job or no amount yet
+      outsideQuote:
+        costs.has('totalCost') &&
+        ticket.outsourcedJobs?.[0]?.authorizedAmount != null
+          ? Number(ticket.outsourcedJobs[0].authorizedAmount)
           : null,
       // What the caller may do on this ticket, so the web app never guesses (spec 0011, AC-12a)
       can: {

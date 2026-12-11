@@ -187,6 +187,17 @@ describe('RepairsService.findHistory', () => {
     expect(prisma.repairTicket.findMany).not.toHaveBeenCalled();
   });
 
+  it('narrows to the caller’s own tickets with mechanic=me, inside the scope, for rows and summary alike', async () => {
+    const { prisma, service } = setup();
+    await service.findHistory({ mechanic: 'me' }, asAdmin, 'u-me');
+    const where = whereOf(prisma.repairTicket.findMany);
+    expect(where.AND).toEqual([
+      {},
+      { assignments: { some: { mechanic: { is: { authUserId: 'u-me' } } } } },
+    ]);
+    expect(whereOf(prisma.repairTicket.groupBy)).toBe(where);
+  });
+
   it('holds only finished tickets by default, never an open one like ON_HOLD (AC-4a)', async () => {
     const { prisma, service } = setup();
     await service.findHistory({}, asAdmin);
@@ -447,6 +458,114 @@ describe('RepairsService.findAll', () => {
     ]);
     expect(args).toMatchObject({ skip: 20, take: 20 });
     expect(whereOf(prisma.repairTicket.count)).toBe(args.where);
+  });
+
+  it.each([
+    ['opened', undefined, [{ createdAt: 'asc' }, { id: 'asc' }]],
+    ['opened', 'desc', [{ createdAt: 'desc' }, { id: 'desc' }]],
+    [
+      'due',
+      undefined,
+      [{ dueAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+    ],
+    [
+      'due',
+      'desc',
+      [{ dueAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+    ],
+    [
+      'priority',
+      undefined,
+      [{ priority: 'desc' }, { createdAt: 'asc' }, { id: 'desc' }],
+    ],
+  ] as const)(
+    'sorts by %s %s and keeps page and limit',
+    async (sort, dir, orderBy) => {
+      const { prisma, service } = listSetup();
+      await service.findAll({ sort, dir, page: 2, limit: 10 }, asAdmin);
+      expect(argsOf(prisma.repairTicket.findMany)).toMatchObject({
+        orderBy,
+        skip: 10,
+        take: 10,
+      });
+    },
+  );
+
+  it('lets a sort win over the Sign off and On hold built in orders', async () => {
+    for (const view of ['signoff', 'onhold']) {
+      const { prisma, service } = listSetup();
+      await service.findAll({ view, sort: 'due', page: 1, limit: 5 }, asAdmin);
+      expect(argsOf(prisma.repairTicket.findMany)).toMatchObject({
+        orderBy: [{ dueAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+        skip: 0,
+        take: 5,
+      });
+      expect(prisma.repairTicket.count).toHaveBeenCalled();
+    }
+  });
+
+  describe('outsideQuote', () => {
+    function quoteSetup(jobs: unknown[]) {
+      const set = listSetup();
+      set.prisma.repairTicket.findMany.mockResolvedValue([
+        {
+          ...openTicket({ partsCost: 0, laborCost: 0, totalCost: 0 }),
+          outsourcedJobs: jobs,
+        },
+      ]);
+      return set;
+    }
+    const job = {
+      state: 'AT_SHOP',
+      closedByUserId: null,
+      authorizedAmount: new Prisma.Decimal('12500.50'),
+    };
+
+    it('reads the open shop job in the list query itself, with no extra query', async () => {
+      const { prisma, service } = quoteSetup([job]);
+      const res = await service.findAll({}, asAdmin);
+      expect(res.data[0].outsideQuote).toBe(12500.5);
+      expect(
+        (
+          argsOf(prisma.repairTicket.findMany).include as Record<
+            string,
+            unknown
+          >
+        ).outsourcedJobs,
+      ).toEqual({
+        where: { state: { in: ['AT_SHOP', 'AWAITING_APPROVAL'] } },
+        take: 1,
+        select: { state: true, closedByUserId: true, authorizedAmount: true },
+      });
+    });
+
+    it('is null without ticket.costs.view, with no open job, or with no amount yet', async () => {
+      expect(
+        (await quoteSetup([job]).service.findAll({}, asMechanic)).data[0]
+          .outsideQuote,
+      ).toBeNull();
+      expect(
+        (await quoteSetup([]).service.findAll({}, asAdmin)).data[0]
+          .outsideQuote,
+      ).toBeNull();
+      expect(
+        (
+          await quoteSetup([
+            { ...job, authorizedAmount: null },
+          ]).service.findAll({}, asAdmin)
+        ).data[0].outsideQuote,
+      ).toBeNull();
+    });
+  });
+
+  it('ignores dir without a sort', async () => {
+    const { prisma, service } = listSetup();
+    await service.findAll({ dir: 'asc' }, asAdmin);
+    expect(argsOf(prisma.repairTicket.findMany).orderBy).toEqual([
+      { dueAt: { sort: 'asc', nulls: 'last' } },
+      { createdAt: 'desc' },
+      { id: 'desc' },
+    ]);
   });
 
   it('orders For verification by the time it last changed status, oldest first, then id (spec 0015, AC-9)', async () => {

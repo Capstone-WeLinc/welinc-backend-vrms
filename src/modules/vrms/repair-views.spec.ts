@@ -7,6 +7,7 @@ import { FakeSettings } from '../../settings/settings.fake';
 import { FakeEmbeddings } from '../ai/embedding.fake';
 import { FakeFleet } from '../integrations/fleet/vmms-fleet.fake';
 import { NavCountsService } from './nav-counts.service';
+import { ReferralsService } from '../integrations/referrals/referrals.service';
 import {
   readView,
   REPAIR_VIEWS,
@@ -48,6 +49,10 @@ function fakePrisma(inRoster: boolean) {
       findMany: jest.fn().mockResolvedValue([]),
     },
     knowledgeSuggestion: { count: jest.fn().mockResolvedValue(2) },
+    referral: {
+      count: jest.fn().mockResolvedValue(3),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     $transaction: jest.fn((queries: Promise<number>[]) => Promise.all(queries)),
   };
   return prisma;
@@ -181,7 +186,7 @@ describe('NavCountsService', () => {
       (call) => (call as [{ where: unknown }])[0].where,
     );
 
-  it('gives a chief in the roster open, signoff and mine, and the suggestions to review', async () => {
+  it('gives a chief in the roster open, signoff, on hold, at shops and mine, the suggestions and the waiting referrals', async () => {
     const prisma = fakePrisma(true);
     const counts = await new NavCountsService(
       prisma as unknown as PrismaService,
@@ -191,8 +196,10 @@ describe('NavCountsService', () => {
       open: 4,
       signoff: 4,
       onhold: 4,
+      atShop: 4,
       mine: 4,
       suggestions: 2,
+      referrals: 3,
     });
   });
 
@@ -205,13 +212,14 @@ describe('NavCountsService', () => {
       'g1',
     );
     const picked = { garageId: { in: ['g1'] } };
-    const [open, signoff, onhold, mine] = wheres(prisma) as {
+    const [open, signoff, onhold, atShop, mine] = wheres(prisma) as {
       AND: unknown[];
     }[];
     expect(open.AND).toContainEqual(picked);
     expect(signoff.AND).toContainEqual(picked);
     // Spec 0049, AC-20: On hold follows the picker too
     expect(onhold.AND).toContainEqual(picked);
+    expect(atShop.AND).toContainEqual(picked);
     expect(mine.AND).not.toContainEqual(picked);
   });
 
@@ -222,8 +230,10 @@ describe('NavCountsService', () => {
     ).counts('a', admin);
 
     expect(Object.keys(counts).sort()).toEqual([
+      'atShop',
       'onhold',
       'open',
+      'referrals',
       'signoff',
       'suggestions',
     ]);
@@ -237,6 +247,8 @@ describe('NavCountsService', () => {
 
     expect(counts).toEqual({ active: 4, sentBack: 4 });
     expect(prisma.knowledgeSuggestion.count).not.toHaveBeenCalled();
+    // No integration.respond: no referrals key, and no query for it
+    expect(prisma.referral.count).not.toHaveBeenCalled();
   });
 
   it('gives a user with no VRMS keys {}, never an error', async () => {
@@ -253,7 +265,7 @@ describe('NavCountsService', () => {
 
   it('counts each view with the where its list uses, so a count equals the list total', async () => {
     for (const [sub, ability, views] of [
-      ['c', chief, ['open', 'signoff', 'onhold', 'mine']],
+      ['c', chief, ['open', 'signoff', 'onhold', 'atShop', 'mine']],
       ['m', mechanic, ['active', 'sentBack']],
     ] as const) {
       const counts = fakePrisma(true);
@@ -275,5 +287,31 @@ describe('NavCountsService', () => {
         expect(wheres(counts)[index]).toEqual({ AND: listWhere.AND });
       }
     }
+  });
+
+  it('counts the waiting referrals with the where the Referrals list uses, picker included', async () => {
+    const counts = fakePrisma(true);
+    await new NavCountsService(counts as unknown as PrismaService).counts(
+      'c',
+      chief,
+      'g1',
+    );
+    const list = fakePrisma(true);
+    await new ReferralsService(list as unknown as PrismaService).list(
+      { garageId: 'g1' },
+      chief,
+    );
+    const countWhere = (
+      counts.referral.count.mock.calls[0] as [{ where: unknown }]
+    )[0].where;
+    // The list's own waitingCount is that same count
+    const listWaiting = (
+      list.referral.count.mock.calls[0] as [{ where: unknown }]
+    )[0].where;
+    expect(countWhere).toEqual(listWaiting);
+    expect(countWhere).toEqual({
+      vehicle: { garageId: { in: ['g1'] } },
+      status: 'WAITING',
+    });
   });
 });

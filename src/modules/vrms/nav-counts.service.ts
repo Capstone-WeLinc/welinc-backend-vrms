@@ -4,6 +4,7 @@ import { SuggestionStatus } from '@prisma/client';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import { pickedTicketWhere, readableTickets } from './ticket-access';
+import { referralScope } from '../integrations/referrals/referrals.service';
 import {
   followsPicker,
   isInRoster,
@@ -16,7 +17,10 @@ import {
 /** `GET /vrms/nav/counts` (spec 0027, AC-5): only the counts of sub pages the caller can see. */
 export type NavCounts = Partial<
   Record<
-    Exclude<RepairView, 'done'> | 'suggestions' | 'knowledgeReview',
+    | Exclude<RepairView, 'done'>
+    | 'suggestions'
+    | 'knowledgeReview'
+    | 'referrals',
     number
   >
 >;
@@ -28,9 +32,10 @@ export type NavCounts = Partial<
 function countedViews(caller: ViewCaller): Exclude<RepairView, 'done'>[] {
   if (caller.ability.can('ticket.view_all', 'Permission')) {
     // Spec 0049, AC-20: On hold sits under Waiting for sign off
+    // At outside shops: the same where as `view=atShop`
     return caller.inRoster
-      ? ['open', 'signoff', 'onhold', 'mine']
-      : ['open', 'signoff', 'onhold'];
+      ? ['open', 'signoff', 'onhold', 'atShop', 'mine']
+      : ['open', 'signoff', 'onhold', 'atShop'];
   }
   return caller.ability.can('ticket.view', 'Permission')
     ? ['active', 'sentBack']
@@ -66,6 +71,8 @@ export class NavCountsService {
       ? countedViews(caller).filter((view) => viewAllowed(view, caller))
       : [];
     const suggestions = ability.can('knowledge.edit', 'Permission');
+    // Referrals from VMMS waiting for a decision, scoped like `GET /vrms/referrals`
+    const referrals = ability.can('integration.respond', 'Permission');
 
     const results = await this.prisma.$transaction([
       ...views.map((view) =>
@@ -88,6 +95,16 @@ export class NavCountsService {
             }),
           ]
         : []),
+      ...(referrals
+        ? [
+            this.prisma.referral.count({
+              where: {
+                ...referralScope(ability, garageId),
+                status: 'WAITING',
+              },
+            }),
+          ]
+        : []),
     ]);
 
     const counts: NavCounts = {};
@@ -95,6 +112,8 @@ export class NavCountsService {
       counts[view] = results[index];
     });
     if (suggestions) counts.suggestions = results[views.length];
+    if (referrals)
+      counts.referrals = results[views.length + (suggestions ? 1 : 0)];
     // Spec 0044 AC-30: the To review count; `suggestions` stays until web-vrms moves over
     if (suggestions && this.review) {
       counts.knowledgeReview = (await this.review.count()).count;

@@ -18,6 +18,24 @@ export type ReferralListQuery = {
   garageId?: string;
 };
 
+/** A finding as one line: its label, plus the note when it has one. Null with no finding. */
+export function findingText(finding: StoredFinding | undefined): string | null {
+  if (!finding) return null;
+  return finding.note ? `${finding.label}: ${finding.note}` : finding.label;
+}
+
+/**
+ * The referrals the caller may see: trucks in their garages, narrowed by the top bar's pick. The
+ * list and the `referrals` nav count both read it, so the count always equals the list.
+ */
+export function referralScope(
+  ability: AppAbility,
+  picked: string | undefined,
+): Prisma.ReferralWhereInput {
+  const garageId = pickedGarageFilter(ability, picked);
+  return garageId ? { vehicle: { garageId } } : {};
+}
+
 @Injectable()
 export class ReferralsService {
   constructor(private readonly prisma: PrismaService) {}
@@ -26,10 +44,7 @@ export class ReferralsService {
   async list(query: ReferralListQuery, ability: AppAbility) {
     const status = query.status ?? 'WAITING';
     // Spec 0046, AC-12: the top bar's picked garage narrows it
-    const garageId = pickedGarageFilter(ability, query.garageId);
-    const mine: Prisma.ReferralWhereInput = garageId
-      ? { vehicle: { garageId } }
-      : {};
+    const mine = referralScope(ability, query.garageId);
     const limit = Math.min(Math.max(query.limit ?? 25, 1), 100);
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     const where: Prisma.ReferralWhereInput = {
@@ -58,6 +73,13 @@ export class ReferralsService {
           findings: true,
           status: true,
           repairTicket: { select: { id: true, repairNumber: true } },
+          vehicle: {
+            select: {
+              make: true,
+              model: true,
+              garage: { select: { id: true, name: true } },
+            },
+          },
         },
       }),
       this.prisma.referral.count({ where: { ...mine, status: 'WAITING' } }),
@@ -73,6 +95,12 @@ export class ReferralsService {
         // Child 0005, AC-30: the chip reads "From VMMS fuel anomaly"
         source: r.source,
         findingsCount: (r.findings as StoredFinding[]).length,
+        // The triage row: what the truck is, where it is, and the first thing VMMS found
+        firstFinding: findingText((r.findings as StoredFinding[])[0]),
+        // VMMS sends no severity on a finding yet, so there is nothing to rank
+        topSeverity: null,
+        vehicle: { make: r.vehicle.make, model: r.vehicle.model },
+        garage: r.vehicle.garage,
         status: r.status,
         repairTicket: r.repairTicket,
       })),

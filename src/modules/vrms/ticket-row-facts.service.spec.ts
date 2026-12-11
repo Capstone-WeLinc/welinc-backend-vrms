@@ -6,8 +6,16 @@ import { TicketRowFactsService } from './ticket-row-facts.service';
 
 // Spec 0035, AC-36
 
-const move = (repairTicketId: string, before: string, after: string) => ({
+const move = (
+  repairTicketId: string,
+  before: string,
+  after: string,
+  actorName: string | null = 'Ana Cruz',
+  action = 'STATUS_CHANGE',
+) => ({
   repairTicketId,
+  action,
+  actorName,
   changes: [{ field: 'repairStatus', before, after }],
 });
 const photo = (repairTicketId: string, name: string, thumb = true) => ({
@@ -51,15 +59,48 @@ describe('TicketRowFactsService', () => {
     ]);
     expect(a.sendBackCount).toBe(2);
     expect(b.sendBackCount).toBe(0);
-    // Overrides are never a send back
     expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           repairTicketId: { in: ['a', 'b'] },
-          action: 'STATUS_CHANGE',
+          action: { in: ['STATUS_CHANGE', 'STATUS_OVERRIDE'] },
         },
       }),
     );
+  });
+
+  it('never counts an override as a send back', async () => {
+    const { service } = setup([
+      move('a', 'FOR_VERIFICATION', 'IN_PROGRESS', 'Admin', 'STATUS_OVERRIDE'),
+    ]);
+    const [a] = await service.add([{ id: 'a', status: 'IN_PROGRESS' }]);
+    expect(a.sendBackCount).toBe(0);
+  });
+
+  it('names who last sent a waiting ticket for sign off, from the same one read', async () => {
+    const { prisma, service } = setup([
+      // Oldest first, as the query orders them
+      move('a', 'IN_PROGRESS', 'FOR_VERIFICATION', 'Ana Cruz'),
+      move('a', 'FOR_VERIFICATION', 'IN_PROGRESS', 'Chief'),
+      move('a', 'IN_PROGRESS', 'FOR_VERIFICATION', 'Ben Reyes'),
+      move('o', 'IN_PROGRESS', 'FOR_VERIFICATION', 'Admin', 'STATUS_OVERRIDE'),
+      move('b', 'IN_PROGRESS', 'FOR_VERIFICATION', 'Ana Cruz'),
+      move('b', 'FOR_VERIFICATION', 'IN_PROGRESS', 'Chief'),
+    ]);
+    const [a, o, b, none] = await service.add([
+      { id: 'a', status: 'FOR_VERIFICATION' },
+      { id: 'o', status: 'FOR_VERIFICATION' },
+      { id: 'b', status: 'IN_PROGRESS' },
+      { id: 'n', status: 'FOR_VERIFICATION' },
+    ]);
+    expect(a.sentForSignOffByName).toBe('Ben Reyes');
+    // An Admin override into For verification counts as the send
+    expect(o.sentForSignOffByName).toBe('Admin');
+    // Not waiting for sign off: null, whatever the history says
+    expect(b.sentForSignOffByName).toBeNull();
+    expect(none.sentForSignOffByName).toBeNull();
+    // One audit read for the whole page, never one per row
+    expect(prisma.auditLog.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('gives For verification rows the photo count and the newest thumbnail only', async () => {

@@ -31,6 +31,11 @@ export class HistoryQueryDto {
   @IsUUID()
   verifiedBy?: string;
 
+  // Only tickets the caller was assigned to (the mechanic's finished work); "me" is the one value
+  @IsOptional()
+  @IsIn(['me'])
+  mechanic?: 'me';
+
   // On closedAt: `from` inclusive, `to` exclusive
   @IsOptional()
   @IsISO8601({ strict: true })
