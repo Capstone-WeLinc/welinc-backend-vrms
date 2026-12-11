@@ -47,7 +47,11 @@ suite('Draft with AI', () => {
     );
     // The editor's create path is spec 0044's; here it only stores a draft entry
     const editor = {
-      create: async (dto: { name: string; categoryId: string }) => {
+      create: async (dto: {
+        name: string;
+        categoryId: string;
+        steps: string[];
+      }) => {
         if (taken-- > 0) {
           throw Object.assign(new Error('dup'), {
             getResponse: () => ({ code: 'DUPLICATE_NAME' }),
@@ -63,7 +67,10 @@ suite('Draft with AI', () => {
             suggestedPriority: 'HIGH',
             createdByEmail: user.email,
             updatedByEmail: user.email,
-            steps: { create: [{ position: 1, text: 'Step one' }] },
+            // Step sources match by step text, so keep the drafted steps
+            steps: {
+              create: dto.steps.map((text, i) => ({ position: i + 1, text })),
+            },
           },
         });
         created.push(e.id);
