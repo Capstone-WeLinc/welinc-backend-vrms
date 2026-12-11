@@ -23,7 +23,13 @@ import {
   SavedReportsService,
   type SavedFilters,
 } from './saved-reports.service';
-import { coversFor, nextSlot } from './subscription-schedule';
+import {
+  clockText,
+  coversFor,
+  nextSlot,
+  optionsOf,
+  type ScheduleOptions,
+} from './subscription-schedule';
 
 // Spec 0041, AC-35 and AC-40: a person's subscriptions. Every query is by the caller's own id.
 
@@ -86,6 +92,7 @@ export class SubscriptionsService {
       filters = this.checkFilters(def, dto.filters ?? {}, userId, ability, now);
     }
     this.checkFrequency(def, dto.frequency);
+    const choices = this.choices(dto.frequency, dto, null);
 
     const row = await this.prisma.$transaction(async (tx) => {
       // Two requests at once must not both pass the limit or the duplicate check
@@ -112,7 +119,8 @@ export class SubscriptionsService {
           ...(filters ? { filters } : {}),
           frequency: dto.frequency,
           skipWhenEmpty: dto.skipWhenEmpty ?? false,
-          nextRunAt: this.next(dto.frequency, now),
+          ...choices,
+          nextRunAt: this.next(dto.frequency, now, optionsOf(choices)),
         },
         include: { savedReport: true },
       });
@@ -142,15 +150,22 @@ export class SubscriptionsService {
         frequency: dto.frequency as Frequency,
       });
     }
+    const frequency = changes ? (dto.frequency as Frequency) : row.frequency;
+    // A new cadence drops days that belonged to the old one, unless new ones come with it
+    const choices = this.choices(frequency, dto, changes ? null : row);
+    const scheduleChanged =
+      changes ||
+      JSON.stringify(optionsOf(choices)) !== JSON.stringify(optionsOf(row));
     const updated = await this.prisma.reportSubscription.update({
       where: { id },
       data: {
         skipWhenEmpty: dto.skipWhenEmpty ?? row.skipWhenEmpty,
-        ...(changes
+        ...(scheduleChanged
           ? {
-              frequency: dto.frequency,
-              nextRunAt: this.next(dto.frequency as Frequency, now),
-              // A new cadence starts its own once per period guard
+              frequency,
+              ...choices,
+              nextRunAt: this.next(frequency, now, optionsOf(choices)),
+              // A new schedule starts its own once per period guard
               lastPeriodFrom: null,
               lastPeriodTo: null,
             }
@@ -176,12 +191,63 @@ export class SubscriptionsService {
     return row;
   }
 
-  private next(frequency: Frequency, now: Date) {
+  private next(frequency: Frequency, now: Date, options?: ScheduleOptions) {
     return nextSlot(
       frequency,
       this.settings.get('reports.subscription_hour'),
       now,
+      options,
     );
+  }
+
+  /**
+   * QA Dec 2026: the schedule's days and time as stored. Days go with DAILY (weekdays only) and
+   * WEEKLY, a day of the month with MONTHLY. What the request leaves out keeps `current`'s value,
+   * or the default when there is none.
+   */
+  private choices(
+    frequency: Frequency,
+    dto: {
+      days?: number[];
+      monthDay?: number | null;
+      sendTime?: string | null;
+    },
+    current: {
+      daysOfWeek: number[];
+      dayOfMonth: number | null;
+      sendMinute: number | null;
+    } | null,
+  ) {
+    const refuse = (message: string) =>
+      new BadRequestException({ code: 'BAD_SCHEDULE', message });
+    let daysOfWeek = current?.daysOfWeek ?? [];
+    if (dto.days !== undefined) {
+      if (dto.days.length && frequency !== 'DAILY' && frequency !== 'WEEKLY') {
+        throw refuse('Only daily and weekly reports pick days of the week.');
+      }
+      daysOfWeek = [...new Set(dto.days)].sort((a, b) => a - b);
+      // Every day, or Mondays for a weekly one, is the default
+      const everyDay = frequency === 'DAILY' && daysOfWeek.length === 7;
+      const mondays =
+        frequency === 'WEEKLY' &&
+        daysOfWeek.length === 1 &&
+        daysOfWeek[0] === 1;
+      if (everyDay || mondays) daysOfWeek = [];
+    }
+    let dayOfMonth = current?.dayOfMonth ?? null;
+    if (dto.monthDay !== undefined) {
+      if (dto.monthDay !== null && frequency !== 'MONTHLY') {
+        throw refuse('Only monthly reports pick a day of the month.');
+      }
+      dayOfMonth = dto.monthDay === 1 ? null : dto.monthDay;
+    }
+    let sendMinute = current?.sendMinute ?? null;
+    if (dto.sendTime !== undefined) {
+      sendMinute = dto.sendTime
+        ? Number(dto.sendTime.slice(0, 2)) * 60 + Number(dto.sendTime.slice(3))
+        : null;
+    }
+    return { daysOfWeek, dayOfMonth, sendMinute };
   }
 
   private checkFrequency(def: ReportDefinition, frequency: Frequency) {
@@ -269,7 +335,14 @@ export class SubscriptionsService {
       frequency: row.frequency,
       frequencies: def.frequencies,
       filters: words,
-      covers: coversFor(def.dateBasis, row.frequency),
+      covers: coversFor(def.dateBasis, row.frequency, optionsOf(row)),
+      // QA Dec 2026: the schedule's own days and time; sendTime is always the time it goes out
+      days: row.daysOfWeek,
+      monthDay: row.dayOfMonth,
+      sendTime: clockText(
+        row.sendMinute ?? this.settings.get('reports.subscription_hour') * 60,
+      ),
+      customTime: row.sendMinute !== null,
       skipWhenEmpty: row.skipWhenEmpty,
       nextRunAt: row.nextRunAt.toISOString(),
       pausedReason: row.pausedReason,

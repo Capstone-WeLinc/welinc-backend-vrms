@@ -11,57 +11,121 @@ function manilaParts(at: Date): [number, number, number] {
   return [wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate()];
 }
 
-/** The instant of `hour`:00 in Manila on a calendar day (days and months may overflow). */
-function at(y: number, m: number, d: number, hour = 0): Date {
-  return new Date(Date.UTC(y, m, d, hour) - OFFSET_MS);
+/** The instant of `minute` minutes after midnight in Manila on a calendar day (days and months may overflow). */
+function at(y: number, m: number, d: number, minute = 0): Date {
+  return new Date(Date.UTC(y, m, d, 0, minute) - OFFSET_MS);
 }
 
-/** The slot of the cadence step `k` steps from the one holding `now`'s day. */
-function slot(frequency: Frequency, hour: number, now: Date, k: number): Date {
+/** The Manila midnight that starts the day holding `when`. */
+function dayStart(when: Date): Date {
+  const [y, m, d] = manilaParts(when);
+  return at(y, m, d);
+}
+
+/** A day of the month for `MONTHLY`: 1 to 28, or the last day of whichever month it is. */
+export const LAST_DAY_OF_MONTH = -1;
+
+/**
+ * A schedule's own choices (spec 0041 follow up, QA Dec 2026). Each one left out keeps the
+ * cadence's default: every day; Mondays; the 1st; the `reports.subscription_hour` setting.
+ */
+export type ScheduleOptions = {
+  /** Days of the week, 0 Sunday to 6 Saturday, for DAILY (weekdays only) and WEEKLY (one or more). */
+  days?: readonly number[] | null;
+  /** MONTHLY: 1 to 28, or LAST_DAY_OF_MONTH. */
+  monthDay?: number | null;
+  /** Minutes after midnight, Manila time. */
+  minute?: number | null;
+};
+
+const lastDayOf = (y: number, m: number) =>
+  new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+const weekdayOf = (y: number, m: number, d: number) =>
+  new Date(Date.UTC(y, m, d)).getUTCDay();
+
+/** Every send of the schedule in a window around `now`, oldest first. */
+function slotsAround(
+  frequency: Frequency,
+  hour: number,
+  now: Date,
+  options: ScheduleOptions = {},
+): Date[] {
+  const minute = options.minute ?? hour * 60;
   const [y, m, d] = manilaParts(now);
+  const slots: Date[] = [];
   switch (frequency) {
     case 'DAILY':
-      return at(y, m, d + k, hour);
     case 'WEEKLY': {
-      const monday = d - ((new Date(Date.UTC(y, m, d)).getUTCDay() + 6) % 7);
-      return at(y, m, monday + 7 * k, hour);
+      const fallback = frequency === 'WEEKLY' ? [1] : [0, 1, 2, 3, 4, 5, 6];
+      const days = options.days?.length ? options.days : fallback;
+      // Two sends back and one ahead, with at most a week between sends
+      for (let k = -15; k <= 8; k++) {
+        if (days.includes(weekdayOf(y, m, d + k)))
+          slots.push(at(y, m, d + k, minute));
+      }
+      break;
     }
     case 'MONTHLY':
-      return at(y, m + k, 1, hour);
+      for (let k = -3; k <= 2; k++) {
+        const wanted = options.monthDay ?? 1;
+        const day = wanted === LAST_DAY_OF_MONTH ? lastDayOf(y, m + k) : wanted;
+        slots.push(at(y, m + k, day, minute));
+      }
+      break;
     case 'YEARLY':
-      return at(y + k, 0, 1, hour);
+      for (let k = -2; k <= 1; k++) slots.push(at(y + k, 0, 1, minute));
+      break;
   }
+  return slots;
 }
 
-/** The first slot strictly after `now`. */
-export function nextSlot(frequency: Frequency, hour: number, now: Date): Date {
-  const current = slot(frequency, hour, now, 0);
-  return current > now ? current : slot(frequency, hour, now, 1);
+/** The first send strictly after `now`. */
+export function nextSlot(
+  frequency: Frequency,
+  hour: number,
+  now: Date,
+  options?: ScheduleOptions,
+): Date {
+  const slots = slotsAround(frequency, hour, now, options);
+  return slots.find((slot) => slot > now) as Date;
 }
 
 /**
- * What a send at `now` covers: the cadence period before the latest slot that has passed, so
- * after downtime only the latest missed period is sent. Daily reports are snapshots; their
- * period is the slot's own day, which only serves the once per period guard.
+ * What a send at `now` covers: from the send before the latest one that has passed to that
+ * latest one, as whole Manila days, so after downtime only the latest missed period is sent.
+ * With the defaults that is the previous week (Monday to Monday), month or year. Daily reports
+ * are snapshots; their period is the slot's own day, which only serves the once per period guard.
  */
 export function coveredPeriod(
   frequency: Frequency,
   hour: number,
   now: Date,
+  options?: ScheduleOptions,
 ): { from: Date; to: Date } {
-  const current = slot(frequency, hour, now, 0);
-  const latest = current <= now ? current : slot(frequency, hour, now, -1);
-  const [y, m, d] = manilaParts(latest);
-  switch (frequency) {
-    case 'DAILY':
-      return { from: at(y, m, d), to: at(y, m, d + 1) };
-    case 'WEEKLY':
-      return { from: at(y, m, d - 7), to: at(y, m, d) };
-    case 'MONTHLY':
-      return { from: at(y, m - 1, 1), to: at(y, m, 1) };
-    case 'YEARLY':
-      return { from: at(y - 1, 0, 1), to: at(y, 0, 1) };
+  const past = slotsAround(frequency, hour, now, options).filter(
+    (slot) => slot <= now,
+  );
+  const latest = past[past.length - 1];
+  if (frequency === 'DAILY') {
+    const [y, m, d] = manilaParts(latest);
+    return { from: at(y, m, d), to: at(y, m, d + 1) };
   }
+  return { from: dayStart(past[past.length - 2]), to: dayStart(latest) };
+}
+
+/** True when a schedule differs from its cadence's default days (not the time). */
+export function hasCustomDays(
+  frequency: Frequency,
+  options: ScheduleOptions = {},
+): boolean {
+  if (frequency === 'WEEKLY')
+    return (
+      !!options.days?.length &&
+      !(options.days.length === 1 && options.days[0] === 1)
+    );
+  if (frequency === 'MONTHLY')
+    return options.monthDay != null && options.monthDay !== 1;
+  return false;
 }
 
 const MONTHS = [
@@ -131,6 +195,31 @@ export const COVERS: Record<Frequency, string | null> = {
 export function coversFor(
   dateBasis: string,
   frequency: Frequency,
+  options?: ScheduleOptions,
 ): string | null {
-  return dateBasis === 'none' ? null : COVERS[frequency];
+  if (dateBasis === 'none') return null;
+  // Mon and Thu, or the 15th: each send covers the days since the one before
+  return hasCustomDays(frequency, options)
+    ? 'Covers the days since the previous send'
+    : COVERS[frequency];
+}
+
+/** A stored subscription's choices as the schedule takes them. */
+export function optionsOf(row: {
+  daysOfWeek: number[];
+  dayOfMonth: number | null;
+  sendMinute: number | null;
+}): ScheduleOptions {
+  return {
+    days: row.daysOfWeek.length ? row.daysOfWeek : null,
+    monthDay: row.dayOfMonth,
+    minute: row.sendMinute,
+  };
+}
+
+/** "07:00" for minutes after midnight. */
+export function clockText(minute: number): string {
+  const hh = String(Math.floor(minute / 60)).padStart(2, '0');
+  const mm = String(minute % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
