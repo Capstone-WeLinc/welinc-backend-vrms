@@ -203,6 +203,7 @@ type Rows = {
 export type ShowcaseTicket = {
   ticketId: string;
   state: Slot['state'];
+  due?: Slot['due'];
   mechanicIds: string[];
 };
 
@@ -699,7 +700,7 @@ export async function seedRepairs(
 
   /** A showcase ticket's timeline: a state of AC-9, or one of the demo's variants of it. */
   const showcasePlan = (state: Slot['state']): Plan => {
-    if (state === 'DUE_TODAY' || state === 'DUE_LATER' || state === 'LATE') {
+    if (state === 'LATE') {
       return openPlan('ASSIGNED');
     }
     if (state !== 'SENT_BACK') return openPlan(state);
@@ -1082,10 +1083,10 @@ export async function seedRepairs(
       ? atGarage.find((c) => !c.demo && !crew.includes(c))
       : undefined;
     const taker =
-      giver && (slot?.state === 'DUE_LATER' || slot?.state === 'LATE')
-        ? crew.find((c) => c.email && !received.has(c.email))
-        : giver && slot?.state === 'DUE_TODAY'
-          ? crew.filter((c) => c.email && !received.has(c.email)).at(-1)
+      giver && slot?.due === 'TODAY'
+        ? crew.filter((c) => c.email && !received.has(c.email)).at(-1)
+        : giver && (slot?.state === 'IN_PROGRESS' || slot?.state === 'LATE')
+          ? crew.find((c) => c.email && !received.has(c.email))
           : undefined;
     if (taker) received.add(taker.email!);
 
@@ -1565,18 +1566,13 @@ export async function seedRepairs(
       made.add('dueMove');
     }
     // The showcase's due dates are set by hand, so each list has its late, today and later job
-    if (
-      slot &&
-      (slot.state === 'LATE' ||
-        slot.state === 'DUE_TODAY' ||
-        slot.state === 'DUE_LATER')
-    ) {
+    if (slot && (slot.state === 'LATE' || slot.due)) {
       const clock = ctx.clock ?? now;
       const dayStart = clock - manilaHour(clock) * HOUR;
       const target =
         slot.state === 'LATE'
           ? Math.max(createdAt + HOUR, now - between(3, 20) * HOUR)
-          : slot.state === 'DUE_TODAY'
+          : slot.due === 'TODAY'
             ? Math.min(
                 Math.max(dayStart + 17 * HOUR, clock + 2 * HOUR),
                 dayStart + DAY - 60_000,
@@ -1673,6 +1669,7 @@ export async function seedRepairs(
       showcase.push({
         ticketId,
         state: slot.state,
+        due: slot.due,
         mechanicIds: assigned.map((c) => c.id),
       });
     }

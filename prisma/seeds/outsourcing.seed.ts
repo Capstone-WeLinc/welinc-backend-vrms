@@ -1529,9 +1529,7 @@ export async function seedOutsourcing(
     100
   ).toFixed(1);
   const missing = [
-    'awaiting',
-    'atShopLate',
-    'atShopOnTime',
+    ...counts.open,
     'returnedApproved',
     'pulledBack',
     'cancelled',

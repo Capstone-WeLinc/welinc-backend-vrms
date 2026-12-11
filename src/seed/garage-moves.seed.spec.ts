@@ -49,6 +49,16 @@ const CATEGORY_ROWS = [
   fixHours: new Prisma.Decimal(4),
 }));
 
+/** Each garage's Assigned showcase ticket (its late job), which a lent mechanic joins */
+const HOSTS = GARAGES.map((name, i) => ({
+  id: `host-${i}`,
+  repairNumber: `REP-20261203-H00${i}`,
+  garageId: garageIdOf(name),
+  repairStatus: RepairStatus.ASSIGNED,
+  createdAt: new Date(FRIDAY_MORNING - 5 * 3_600_000),
+  statusChangedAt: new Date(FRIDAY_MORNING - 4 * 3_600_000),
+}));
+
 const DRIVER_ROWS = [{ id: 'driver-1' }, { id: 'driver-2' }];
 
 function makeVehicle(opts: {
@@ -148,6 +158,8 @@ function makeDb(read: {
   vehicles: Row[];
   mechanics: Row[];
   existingNumbers?: string[];
+  /** Tickets already in the database (the showcase's Assigned ones), with repairNumber */
+  existing?: Row[];
   drivers?: Row[];
 }) {
   const written: Record<string, Row[]> = {
@@ -169,11 +181,12 @@ function makeDb(read: {
     issueCategory: { findMany: jest.fn(() => Promise.resolve(CATEGORY_ROWS)) },
     repairTicket: {
       findMany: jest.fn(() =>
-        Promise.resolve(
-          (read.existingNumbers ?? []).map((repairNumber) => ({
+        Promise.resolve([
+          ...(read.existing ?? []),
+          ...(read.existingNumbers ?? []).map((repairNumber) => ({
             repairNumber,
           })),
-        ),
+        ]),
       ),
       createMany: jest.fn(({ data }: { data: Row[] }) => {
         written.repairTicket.push(...data);
@@ -211,7 +224,7 @@ describe('seedGarageMoves', () => {
     jest.restoreAllMocks();
   });
 
-  it('creates 3 lent-mechanic tickets and 3 moved tickets on free linked trucks', async () => {
+  it('lends 3 mechanics onto the Assigned tickets and creates 1 moved ticket on a free linked truck', async () => {
     const logs: string[] = [];
     jest.spyOn(console, 'log').mockImplementation((msg?: string) => {
       logs.push(typeof msg === 'string' ? msg : '');
@@ -314,7 +327,7 @@ describe('seedGarageMoves', () => {
     ];
 
     const mechanics = buildMechanics();
-    const db = makeDb({ vehicles, mechanics });
+    const db = makeDb({ vehicles, mechanics, existing: HOSTS });
     await seedGarageMoves(db.prisma, FRIDAY_MORNING);
 
     // SQL query checks all required filters
@@ -337,29 +350,16 @@ describe('seedGarageMoves', () => {
       auditLog: audits,
     } = db.written;
 
-    expect(tickets).toHaveLength(6);
-    expect(issues).toHaveLength(6);
-    expect(logs).toContain('  3 mechanics lent, 3 tickets moved.\n');
+    expect(tickets).toHaveLength(1);
+    expect(issues).toHaveLength(1);
+    expect(logs).toContain('  3 mechanics lent, 1 tickets moved.\n');
 
-    // Never reuses a truck and picks eligible trucks in plate order
-    const pickedTrucks = tickets.map((t) => t.vehicleId);
-    expect(new Set(pickedTrucks).size).toBe(6);
-    expect(pickedTrucks).toEqual([
-      'v-sr-1',
-      'v-mk-1',
-      'v-pl-1',
-      'v-sr-2',
-      'v-mk-2',
-      'v-pl-2',
-    ]);
-
-    // Odometer respects truck reading and prior closed ticket floor
-    expect(tickets[0].odometer).toBe(130_010);
-    expect(tickets[0].driverId).toBe('driver-2');
+    // Picks the first eligible truck at the garage the move leaves, in plate order
+    expect(tickets.map((t) => t.vehicleId)).toEqual(['v-mk-1']);
 
     // Repair numbers follow REP-YYYYMMDD-XXXX and are unique
     const numbers = tickets.map((t) => t.repairNumber as string);
-    expect(new Set(numbers).size).toBe(6);
+    expect(new Set(numbers).size).toBe(1);
     for (const num of numbers) {
       expect(num).toMatch(/^REP-\d{8}-[0-9A-Z]{4}$/);
     }
@@ -407,36 +407,29 @@ describe('seedGarageMoves', () => {
       expect(demoAuthIds.has(m.authUserId)).toBe(false);
     }
 
-    // Check the 3 lending tickets
+    // Each lend adds one hand from the lender's garage to the garage's Assigned ticket
     LENDINGS.forEach((story, i) => {
-      const t = tickets[i];
-      expect(t.repairStatus).toBe(RepairStatus.ASSIGNED);
-      expect(t.garageId).toBe(garageIdOf(story.garage));
-      expect(t.workStartedAt).toBeNull();
-      const crew = assignments.filter((a) => a.repairTicketId === t.id);
-      expect(crew).toHaveLength(2);
-      const crewGarages = crew.map(
-        (a) => mechById.get(a.mechanicId as string)!.garageId,
-      );
-      expect(crewGarages).toEqual([
-        garageIdOf(story.garage),
+      const host = HOSTS[GARAGES.indexOf(story.garage)];
+      const crew = assignments.filter((a) => a.repairTicketId === host.id);
+      expect(crew).toHaveLength(1);
+      expect(mechById.get(crew[0].mechanicId as string)!.garageId).toBe(
         garageIdOf(story.lender),
-      ]);
-      const trail = audits.filter((a) => a.repairTicketId === t.id);
-      expect(trail.map((a) => a.action)).toEqual([
-        'CREATED',
-        'MECHANIC_ASSIGNED',
-        'MECHANIC_ASSIGNED',
-      ]);
-      const chiefId = seedPersonByEmail(CHIEF_AT[story.garage]).id;
-      expect(trail[1].actorUserId).toBe(chiefId);
-      expect(trail[2].actorUserId).toBe(chiefId);
-      expect(+(t.statusChangedAt as Date)).toBe(+(trail[1].createdAt as Date));
+      );
+      expect(i).toBeLessThan(3);
+      const trail = audits.filter((a) => a.repairTicketId === host.id);
+      expect(trail.map((a) => a.action)).toEqual(['MECHANIC_ASSIGNED']);
+      expect(trail[0].actorUserId).toBe(
+        seedPersonByEmail(CHIEF_AT[story.garage]).id,
+      );
+      expect(+(trail[0].createdAt as Date)).toBeGreaterThan(
+        +host.statusChangedAt,
+      );
+      expect(+(trail[0].createdAt as Date)).toBeLessThan(FRIDAY_MORNING);
     });
 
-    // Check the 3 moved tickets
+    // Check the moved ticket
     MOVES.forEach((m, i) => {
-      const t = tickets[3 + i];
+      const t = tickets[i];
       expect(t.repairStatus).toBe(m.status);
       expect(t.garageId).toBe(garageIdOf(m.to));
       const crew = assignments.filter((a) => a.repairTicketId === t.id);
@@ -498,13 +491,14 @@ describe('seedGarageMoves', () => {
     ]);
     const mechanics = buildMechanics({ onePerGarage: true });
 
-    const first = makeDb({ vehicles, mechanics });
+    const first = makeDb({ vehicles, mechanics, existing: HOSTS });
     const beforePrng = random();
     await seedGarageMoves(first.prisma, MONDAY_OPEN);
     // Draws nothing from the shared PRNG
     const second = makeDb({
       vehicles,
       mechanics,
+      existing: HOSTS,
       existingNumbers: first.written.repairTicket.map(
         (t) => t.repairNumber as string,
       ),
@@ -512,8 +506,8 @@ describe('seedGarageMoves', () => {
     await seedGarageMoves(second.prisma, MONDAY_OPEN);
 
     expect(typeof beforePrng).toBe('number');
-    expect(first.written.repairTicket).toHaveLength(6);
-    expect(second.written.repairTicket).toHaveLength(6);
+    expect(first.written.repairTicket).toHaveLength(1);
+    expect(second.written.repairTicket).toHaveLength(1);
     // No collision with existing numbers
     const firstNums = new Set(
       first.written.repairTicket.map((t) => t.repairNumber),
@@ -531,7 +525,7 @@ describe('seedGarageMoves', () => {
       logs.push(typeof msg === 'string' ? msg : '');
     });
 
-    // Only Sta. Rosa has one free truck (used for lending; Sta. Rosa move and other garages skip)
+    // Only Sta. Rosa has a free truck and an Assigned ticket: no move can happen, one lend can
     const vehicles = [
       makeVehicle({
         id: 'v-only',
@@ -539,13 +533,16 @@ describe('seedGarageMoves', () => {
         garageName: 'Sta. Rosa',
       }),
     ];
-    const db = makeDb({ vehicles, mechanics: buildMechanics() });
+    const db = makeDb({
+      vehicles,
+      mechanics: buildMechanics(),
+      existing: [HOSTS[0]],
+    });
     await seedGarageMoves(db.prisma, FRIDAY_MORNING);
 
-    expect(db.written.repairTicket).toHaveLength(1);
-    expect(logs).toContain('  No free truck at Sta. Rosa to move; skipped.');
+    expect(db.written.repairTicket).toHaveLength(0);
+    expect(db.written.ticketAssignment).toHaveLength(1);
     expect(logs).toContain('  No free truck at Marikina to move; skipped.');
-    expect(logs).toContain('  No free truck at Pulilan to move; skipped.');
     expect(logs).toContain('  1 mechanics lent, 0 tickets moved.\n');
   });
 });

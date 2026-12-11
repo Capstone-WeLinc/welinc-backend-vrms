@@ -168,7 +168,7 @@ export async function seedTransfers(
   // One waiting request per ticket (spec 0034), only on work not yet sent for checking
   const waiting = new Set<string>();
   const askable = showcase.filter((t) =>
-    ['IN_PROGRESS', 'DUE_TODAY', 'LATE', 'DUE_LATER'].includes(t.state),
+    ['IN_PROGRESS', 'LATE'].includes(t.state),
   );
   const demos = DEMO_MECHANICS.map((email) =>
     [...mechanics.values()].find((m) => m.email === email),

@@ -281,37 +281,28 @@ describe('demo showcase', () => {
   });
 
   it('keeps some trucks free in every garage, also on a small fleet', () => {
-    expect(showcaseSlots('Pulilan', 8)).toHaveLength(6);
-    expect(showcaseSlots('Sta. Rosa', 12)).toHaveLength(8);
+    expect(showcaseSlots('Pulilan', 8)).toHaveLength(4);
+    expect(showcaseSlots('Sta. Rosa', 12)).toHaveLength(4);
+    expect(showcaseSlots('Marikina', 12)).toHaveLength(3);
     expect(showcaseSlots('Sta. Rosa', 2)).toHaveLength(1);
-    expect(story.showcase).toHaveLength(21);
+    // About a third of 36 trucks: 4 + 4 + 3 here, plus the spare Open truck and the shop job
+    expect(story.showcase).toHaveLength(11);
   });
 
-  it.each(DEMO_MECHANICS)(
-    'gives %s every state and a done history',
-    (email) => {
-      const mine = story.showcase.filter((s) =>
-        s.mechanicIds.includes(idOf(email)),
-      );
-      const states = new Set(mine.map((s) => s.state));
-      for (const state of [
-        'IN_PROGRESS',
-        'SENT_BACK',
-        'FOR_VERIFICATION',
-        'DUE_TODAY',
-        'LATE',
-        'ON_HOLD',
-      ]) {
-        expect(states).toContain(state);
-      }
-      const done = written.ticketAssignment.filter(
-        (a) =>
-          a.mechanicId === idOf(email) &&
-          ticket(a.repairTicketId as string).repairStatus === 'CLOSED',
-      );
-      expect(done.length).toBeGreaterThan(5);
-    },
-  );
+  it.each(DEMO_MECHANICS)('gives %s live work and a done history', (email) => {
+    const mine = story.showcase.filter((s) =>
+      s.mechanicIds.includes(idOf(email)),
+    );
+    expect(
+      mine.some((s) => s.state === 'IN_PROGRESS' || s.state === 'LATE'),
+    ).toBe(true);
+    const done = written.ticketAssignment.filter(
+      (a) =>
+        a.mechanicId === idOf(email) &&
+        ticket(a.repairTicketId as string).repairStatus === 'CLOSED',
+    );
+    expect(done.length).toBeGreaterThan(5);
+  });
 
   it('gives every showcase ticket a checklist that fits its state', () => {
     for (const s of story.showcase) {
@@ -322,7 +313,7 @@ describe('demo showcase', () => {
         expect(ticked).toBeGreaterThan(0);
         expect(ticked).toBeLessThan(steps.length);
       }
-      if (['DUE_TODAY', 'LATE', 'DUE_LATER'].includes(s.state)) {
+      if (s.state === 'LATE') {
         expect(ticked).toBe(0);
       }
     }
@@ -334,11 +325,12 @@ describe('demo showcase', () => {
       const t = ticket(s.ticketId);
       const due = +(t.dueAt as Date);
       if (s.state === 'LATE') expect(due).toBeLessThan(NOW);
-      if (s.state === 'DUE_TODAY') {
+      if (s.due === 'TODAY') {
+        expect(s.state).toBe('IN_PROGRESS');
         expect(due).toBeGreaterThan(NOW);
         expect(day(due)).toBe(day(NOW));
       }
-      if (s.state === 'DUE_LATER') expect(day(due)).toBeGreaterThan(day(NOW));
+      if (s.due === 'LATER') expect(day(due)).toBeGreaterThan(day(NOW));
       expect(!!t.sentBackAt).toBe(s.state === 'SENT_BACK');
     }
   });
@@ -364,8 +356,9 @@ describe('demo showcase', () => {
     const open = written.repairTicket.filter(
       (t) => !['CLOSED', 'CANCELLED'].includes(t.repairStatus as string),
     );
-    expect(open).toHaveLength(22);
-    expect(new Set(open.map((t) => t.vehicleId)).size).toBe(22);
+    // 11 showcase tickets and the spare Open one (garage moves and the shop job come later)
+    expect(open).toHaveLength(12);
+    expect(new Set(open.map((t) => t.vehicleId)).size).toBe(12);
   });
 
   it('hands each demo login work to and from it, and cancels one of theirs', () => {

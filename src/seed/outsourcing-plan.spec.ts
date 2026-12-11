@@ -27,13 +27,14 @@ describe('jobCounts', () => {
       c.total,
     );
     // The big jobs pass the approval threshold: about 45% of the plain closes
-    expect(c.closedApproved).toBe(35);
-    expect(c.closed).toBe(43);
+    expect(c.closedApproved).toBe(36);
+    expect(c.closed).toBe(44);
   });
 
   it('still shows every state on a small fleet', () => {
     const c = jobCounts(52, 4);
-    expect(c.open).toHaveLength(3);
+    // One truck at a shop today, so the demo fleet stays about a third in the shop
+    expect(c.open).toEqual(['awaiting']);
     expect(c.closedApproved).toBeGreaterThanOrEqual(1);
     expect(c.closed).toBeGreaterThanOrEqual(1);
   });
