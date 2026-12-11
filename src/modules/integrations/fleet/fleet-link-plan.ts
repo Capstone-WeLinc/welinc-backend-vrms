@@ -27,7 +27,7 @@ export type DoubleClaim = { key: string; vmmsId: string; localIds: string[] };
 export type LinkPlan = {
   garages: {
     matches: Match<LocalGarage, FleetGarage>[];
-    /** VRMS rows with no VMMS record: archived on confirm (only the ones still active). */
+    /** VRMS rows with no VMMS record (never linked, or linked to a record VMMS deleted): archived on confirm (only the ones still active). */
     unmatched: LocalGarage[];
     /** VMMS records VRMS lacks: created on confirm. */
     missing: FleetGarage[];
@@ -63,13 +63,15 @@ function plan<L extends { id: string }, R extends { id: string }>(
     const linked = linkedTo(local);
     const byName = byKey.get(matchKey(localKey(local)));
     // Already linked: keep that link (a rerun). A link to a record VMMS no longer lists moves to
-    // the record with the same name when no other row holds it (VMMS reseeded it with a new id);
-    // with no such record it is left to the reconcile, which deactivates it.
+    // the record with the same name when no other row holds it (VMMS reseeded it with a new id).
+    // With no such record the row is archived here too: the reconcile's 20% guard never lets a
+    // small fleet lose one of its four garages. An empty VMMS list archives nothing linked (an
+    // outage, not a deletion).
     const remote = !linked
       ? byName
       : (byId.get(linked) ??
         (byName && !heldIds.has(byName.id) ? byName : undefined));
-    if (linked && !remote) continue;
+    if (linked && !remote && remotes.length === 0) continue;
     if (!remote) {
       unmatched.push(local);
       continue;
