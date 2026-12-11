@@ -18,9 +18,10 @@ import type { SavedFilters } from './saved-reports.service';
 import { pausedNotice } from './subscription-notices';
 import { durationText } from './writers/format';
 import {
-  COVERS,
+  coversFor,
   coveredPeriod,
   nextSlot,
+  optionsOf,
   periodLabel,
 } from './subscription-schedule';
 import { withoutPeriod } from './subscriptions.service';
@@ -159,7 +160,7 @@ export class ReportSubscriptionsJob {
     now: Date,
   ): Promise<Outcome> {
     const hour = this.settings.get('reports.subscription_hour');
-    const nextRunAt = nextSlot(row.frequency, hour, now);
+    const nextRunAt = nextSlot(row.frequency, hour, now, optionsOf(row));
     const move = (data: Prisma.ReportSubscriptionUpdateInput = {}) =>
       tx.reportSubscription.update({
         where: { id: row.id },
@@ -213,7 +214,7 @@ export class ReportSubscriptionsJob {
       return 'paused';
     }
 
-    const period = coveredPeriod(row.frequency, hour, now);
+    const period = coveredPeriod(row.frequency, hour, now, optionsOf(row));
     const resumed = { pausedAt: null, pausedReason: null };
     // AC-39: once per period
     if (
@@ -276,7 +277,8 @@ export class ReportSubscriptionsJob {
       rows === 0
         ? headline
         : listed.map((t) => `${t.label}: ${t.value}`).join(', '),
-      COVERS[row.frequency] ?? `As of ${covered}`,
+      coversFor(def.dateBasis, row.frequency, optionsOf(row)) ??
+        `As of ${covered}`,
     ].join('. ');
 
     await this.notifications.notify(tx, { userId: null, name: 'VRMS' }, [
@@ -324,11 +326,11 @@ export class ReportSubscriptionsJob {
     this.logger.error(`Report subscription ${row.id} failed`, error as Error);
     reportJobFailure('report-subscriptions', error);
     const hour = this.settings.get('reports.subscription_hour');
-    const period = coveredPeriod(row.frequency, hour, now);
+    const period = coveredPeriod(row.frequency, hour, now, optionsOf(row));
     await this.prisma.$transaction([
       this.prisma.reportSubscription.updateMany({
         where: { id: row.id },
-        data: { nextRunAt: nextSlot(row.frequency, hour, now) },
+        data: { nextRunAt: nextSlot(row.frequency, hour, now, optionsOf(row)) },
       }),
       this.prisma.auditLog.create({
         data: auditData(

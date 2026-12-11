@@ -1539,6 +1539,10 @@ model ReportSubscription {
   filters        Json? // for a ready made report; null when savedReportId is set
   frequency      ReportFrequency
   skipWhenEmpty  Boolean         @default(false) @map("skip_when_empty")
+  // QA Dec 2026: the schedule's own choices; empty or null keeps the cadence's default
+  daysOfWeek     Int[]           @default([]) @map("days_of_week") @db.SmallInt // 0 Sunday to 6 Saturday; DAILY and WEEKLY
+  dayOfMonth     Int?            @map("day_of_month") @db.SmallInt // MONTHLY: 1 to 28, or -1 for the last day
+  sendMinute     Int?            @map("send_minute") @db.SmallInt // minutes after midnight, Manila; null = reports.subscription_hour
   nextRunAt      DateTime        @map("next_run_at") @db.Timestamptz(3)
   lastSentAt     DateTime?       @map("last_sent_at") @db.Timestamptz(3)
   lastPeriodFrom DateTime?       @map("last_period_from") @db.Timestamptz(3)

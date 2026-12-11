@@ -80,7 +80,8 @@ export const overdueTickets: ReportDefinition = {
     },
     { id: 'avgDaysOverdue', label: 'Average days overdue', type: 'decimal' },
   ],
-  frequencies: ['DAILY'],
+  // A snapshot: weekly and monthly send the list as of that morning (QA, Samuel)
+  frequencies: ['DAILY', 'WEEKLY', 'MONTHLY'],
   extraKeys: [],
   source,
 

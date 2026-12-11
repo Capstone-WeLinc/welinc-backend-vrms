@@ -27,7 +27,7 @@ import { ReportThrottlerGuard } from '../../reports/reports.guard';
 import { AuditLogExportService } from './audit-log-export.service';
 import {
   AuditChoicesQueryDto,
-  AuditFiltersDto,
+  AuditExportQueryDto,
   AuditListQueryDto,
 } from './audit-log.dto';
 import { AuditLogService, notAvailable } from './audit-log.service';
@@ -63,14 +63,14 @@ export class AuditLogController {
   }
 
   @ApiErrors(400, ['BAD_PERIOD', null])
-  @ApiErrors(422, ['EXPORT_TOO_LARGE'])
+  @ApiErrors(422, ['EXPORT_TOO_LARGE', 'PDF_TOO_MANY_ROWS'])
   @ApiErrors(429, ['EXPORT_BUSY', 'EXPORT_RATE_LIMITED'])
   @RequirePermission('audit.view')
   @UseGuards(ReportThrottlerGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Get('export')
   export(
-    @Query() query: AuditFiltersDto,
+    @Query() query: AuditExportQueryDto,
     @Req() req: { user: AuthUser },
     @CurrentAbility() ability: AppAbility,
     @Res() res: Response,
