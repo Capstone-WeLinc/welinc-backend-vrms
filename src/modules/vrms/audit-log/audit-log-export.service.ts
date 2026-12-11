@@ -11,7 +11,9 @@ import {
   drain,
   EXPORT_ROW_CAP,
   exportError,
+  PDF_ROW_CAP,
 } from '../../reports/report-export.service';
+import { buildReportPdf } from '../../reports/writers/pdf';
 import { csvHeader, csvRows } from '../../reports/writers/csv';
 import {
   manilaDate,
@@ -26,7 +28,7 @@ import {
   encodeCursor,
   readChanges,
 } from '../audit-events';
-import type { AuditFiltersDto } from './audit-log.dto';
+import type { AuditExportQueryDto, AuditFiltersDto } from './audit-log.dto';
 import {
   AUDIT_COLUMNS,
   AUDIT_FROM,
@@ -61,6 +63,11 @@ const COLUMNS: FileColumn[] = [
   ['reason', 'Reason'],
 ].map(([id, label]) => ({ id, label, type: 'text' }));
 
+/** QA: the PDF is for reading, so it leaves out the columns a printout can do without. */
+const PDF_COLUMNS = COLUMNS.filter(
+  (c) => !['role', 'email', 'model'].includes(c.id),
+);
+
 /** One stored row as one line of the file (a run's rows each get their own). */
 export function fileRow(row: AuditDbRow): FileRow {
   const actor = actorOf(row);
@@ -81,7 +88,7 @@ export function fileRow(row: AuditDbRow): FileRow {
   };
 }
 
-/** Spec 0045, AC-15: the CSV of every stored row the filters match. */
+/** Spec 0045, AC-15: the CSV of every stored row the filters match; QA: or a PDF of up to 2,000. */
 @Injectable()
 export class AuditLogExportService {
   private readonly logger = new Logger(AuditLogExportService.name);
@@ -91,7 +98,7 @@ export class AuditLogExportService {
   constructor(private readonly prisma: PrismaService) {}
 
   async export(
-    query: AuditFiltersDto,
+    query: AuditExportQueryDto,
     ability: AppAbility,
     user: AuthUser,
     res: Response,
@@ -99,7 +106,8 @@ export class AuditLogExportService {
   ): Promise<void> {
     const period = resolvePeriod('custom', query.from, query.to, now);
     const lastDay = manilaDate(new Date(period.to.getTime() - 1).toISOString());
-    const fileName = `audit-log-${query.from}-to-${lastDay}.csv`;
+    const pdf = query.format === 'pdf';
+    const fileName = `audit-log-${query.from}-to-${lastDay}.${pdf ? 'pdf' : 'csv'}`;
     const filters = await this.filtersInWords(query, lastDay);
 
     let rows: number | null = null;
@@ -129,7 +137,20 @@ export class AuditLogExportService {
               'Narrow the filters: exports hold up to 100,000 rows.',
             );
           }
-          await this.write(tx, where, res, fileName);
+          if (pdf && n > PDF_ROW_CAP) {
+            throw exportError(
+              HttpStatus.UNPROCESSABLE_ENTITY,
+              'PDF_TOO_MANY_ROWS',
+              `PDF holds up to 2,000 rows. Use CSV for these ${n.toLocaleString('en-US')} rows.`,
+            );
+          }
+          if (pdf) {
+            await this.writePdf(tx, where, res, fileName, {
+              filters,
+              exported: `Exported by ${user.name}, ${manilaDate(now.toISOString())}`,
+              rows: n,
+            });
+          } else await this.write(tx, where, res, fileName);
         },
         {
           isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
@@ -203,6 +224,51 @@ export class AuditLogExportService {
     } while (cursor);
     check();
     res.end();
+  }
+
+  /** The whole PDF is built before anything is sent, so a failure still answers with a status. */
+  private async writePdf(
+    tx: Prisma.TransactionClient,
+    where: Prisma.Sql,
+    res: Response,
+    fileName: string,
+    facts: { filters: string; exported: string; rows: number },
+  ) {
+    const rows: FileRow[] = [];
+    let cursor: string | null = null;
+    do {
+      if (res.destroyed) throw new Aborted();
+      const after: Prisma.Sql = cursor
+        ? beforeCursorSql(decodeCursor(cursor))
+        : Prisma.sql`TRUE`;
+      const batch: AuditDbRow[] = await tx.$queryRaw<AuditDbRow[]>`
+        SELECT ${AUDIT_COLUMNS} FROM ${AUDIT_FROM}
+        WHERE ${where} AND ${after}
+        ORDER BY a.created_at DESC, a.id DESC
+        LIMIT ${AUDIT_EXPORT_BATCH}`;
+      rows.push(...batch.map(fileRow));
+      cursor =
+        batch.length === AUDIT_EXPORT_BATCH
+          ? encodeCursor(batch[batch.length - 1])
+          : null;
+    } while (cursor);
+    const bytes = await buildReportPdf({
+      title: 'Audit log',
+      filters: facts.filters,
+      exported: facts.exported,
+      summary: [
+        { label: 'Changes', value: facts.rows.toLocaleString('en-US') },
+      ],
+      columns: PDF_COLUMNS,
+      rows,
+      totals: null,
+    });
+    if (res.destroyed) throw new Aborted();
+    res.status(200);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(Buffer.from(bytes));
   }
 
   /** The filters as the "Audit log exported" row keeps them: people by count and search as "Search used", never a name. */

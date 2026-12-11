@@ -123,3 +123,14 @@ export const COVERS: Record<Frequency, string | null> = {
   MONTHLY: 'Covers the previous month',
   YEARLY: 'Covers the previous year',
 };
+
+/**
+ * What a send covers, in words, or null for a snapshot report (no date basis: Overdue tickets,
+ * Active repairs): a weekly or monthly send of one is the list as of the send, not a past period.
+ */
+export function coversFor(
+  dateBasis: string,
+  frequency: Frequency,
+): string | null {
+  return dateBasis === 'none' ? null : COVERS[frequency];
+}

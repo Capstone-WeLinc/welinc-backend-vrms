@@ -1,4 +1,9 @@
-import { coveredPeriod, nextSlot, periodLabel } from './subscription-schedule';
+import {
+  coveredPeriod,
+  coversFor,
+  nextSlot,
+  periodLabel,
+} from './subscription-schedule';
 
 // covers: spec 0041 AC-36 and AC-39. Times are UTC; 07:00 Manila is 23:00 the day before.
 
@@ -83,5 +88,17 @@ describe('periodLabel (spec 0041, email subject)', () => {
     expect(periodLabel('DAILY', null, d('2026-12-04T23:30:00Z'))).toBe(
       'Sat 5 Dec',
     );
+  });
+});
+
+describe('coversFor', () => {
+  it('names the past period for a dated report', () => {
+    expect(coversFor('closed', 'WEEKLY')).toBe('Covers the previous week');
+    expect(coversFor('created', 'DAILY')).toBeNull();
+  });
+
+  it('has no period for a snapshot report, whatever the cadence', () => {
+    expect(coversFor('none', 'WEEKLY')).toBeNull();
+    expect(coversFor('none', 'MONTHLY')).toBeNull();
   });
 });

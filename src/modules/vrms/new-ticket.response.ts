@@ -170,6 +170,13 @@ export class NewTicketAssigneeView {
   @ApiProperty()
   name!: string;
 
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Lowercased; null with no login',
+  })
+  email!: string | null;
+
   @ApiProperty({ type: NewTicketAssigneeRightNowView })
   rightNow!: NewTicketAssigneeRightNowView;
 

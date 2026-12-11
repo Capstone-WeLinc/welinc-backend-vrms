@@ -23,7 +23,7 @@ import {
   SavedReportsService,
   type SavedFilters,
 } from './saved-reports.service';
-import { COVERS, nextSlot } from './subscription-schedule';
+import { coversFor, nextSlot } from './subscription-schedule';
 
 // Spec 0041, AC-35 and AC-40: a person's subscriptions. Every query is by the caller's own id.
 
@@ -269,7 +269,7 @@ export class SubscriptionsService {
       frequency: row.frequency,
       frequencies: def.frequencies,
       filters: words,
-      covers: COVERS[row.frequency],
+      covers: coversFor(def.dateBasis, row.frequency),
       skipWhenEmpty: row.skipWhenEmpty,
       nextRunAt: row.nextRunAt.toISOString(),
       pausedReason: row.pausedReason,

@@ -88,7 +88,8 @@ export const activeRepairs: ReportDefinition = {
     { id: 'dueSoon', label: 'Due soon', type: 'int' },
     { id: 'outsourced', label: 'Outsourced now', type: 'int' },
   ],
-  frequencies: ['DAILY'],
+  // A snapshot: weekly and monthly send the list as of that morning (QA, Samuel)
+  frequencies: ['DAILY', 'WEEKLY', 'MONTHLY'],
   extraKeys: [],
   source,
 

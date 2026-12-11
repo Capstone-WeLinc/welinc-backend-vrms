@@ -64,6 +64,8 @@ export type NewTicketTruckTrips = {
 export type NewTicketAssignee = {
   id: string;
   name: string;
+  /** Lowercased copy from welinc-auth; null with no login. The pickers show and search it (QA). */
+  email: string | null;
   rightNow: {
     state: 'AVAILABLE' | 'ON_TICKET';
     plate: string | null;
@@ -308,7 +310,7 @@ export class NewTicketService {
         assignable: true,
         garageId: input.garageId,
       },
-      select: { id: true, name: true },
+      select: { id: true, name: true, email: true },
       orderBy: { name: 'asc' },
     });
     if (mechanics.length === 0) return [];
@@ -580,6 +582,7 @@ export class NewTicketService {
         assignee: {
           id: m.id,
           name: m.name,
+          email: m.email,
           rightNow,
           openJobs,
           fixes90,

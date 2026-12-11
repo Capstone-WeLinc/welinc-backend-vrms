@@ -18,7 +18,7 @@ import type { SavedFilters } from './saved-reports.service';
 import { pausedNotice } from './subscription-notices';
 import { durationText } from './writers/format';
 import {
-  COVERS,
+  coversFor,
   coveredPeriod,
   nextSlot,
   periodLabel,
@@ -276,7 +276,7 @@ export class ReportSubscriptionsJob {
       rows === 0
         ? headline
         : listed.map((t) => `${t.label}: ${t.value}`).join(', '),
-      COVERS[row.frequency] ?? `As of ${covered}`,
+      coversFor(def.dateBasis, row.frequency) ?? `As of ${covered}`,
     ].join('. ');
 
     await this.notifications.notify(tx, { userId: null, name: 'VRMS' }, [

@@ -141,6 +141,37 @@ describe('audit log export', () => {
     ]);
   });
 
+  it('writes a PDF when asked (QA)', async () => {
+    const { run, logged } = setup(1, undefined, {
+      ...query,
+      format: 'pdf',
+    } as AuditFiltersDto);
+    const res = response();
+    await run(res);
+
+    expect(res.headers).toEqual({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition':
+        'attachment; filename="audit-log-2026-12-02-to-2026-12-08.pdf"',
+      'Cache-Control': 'no-store',
+    });
+    expect(res.writableFinished).toBe(true);
+    expect(logged()).toMatchObject([
+      { fileName: 'audit-log-2026-12-02-to-2026-12-08.pdf', outcome: 'ok' },
+    ]);
+  });
+
+  it('refuses a PDF of more than 2,000 rows, pointing to CSV', async () => {
+    const { run, logged } = setup(2_001, undefined, {
+      ...query,
+      format: 'pdf',
+    } as AuditFiltersDto);
+    await expect(run(response())).rejects.toMatchObject({
+      response: { code: 'PDF_TOO_MANY_ROWS' },
+    });
+    expect(logged()).toMatchObject([{ outcome: 'failed: PDF_TOO_MANY_ROWS' }]);
+  });
+
   it('logs a search as Search used, never the typed text', async () => {
     const { run, logged } = setup(1, undefined, { ...query, q: 'Juan Cruz' });
     await run(response());

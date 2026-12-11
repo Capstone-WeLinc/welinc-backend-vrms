@@ -69,7 +69,7 @@ describe('ReportsService', () => {
     ]);
     const overdue = list[1];
     expect(overdue.columns.map((c) => c.id)).toContain('daysOverdue');
-    expect(overdue.frequencies).toEqual(['DAILY']);
+    expect(overdue.frequencies).toEqual(['DAILY', 'WEEKLY', 'MONTHLY']);
   });
 
   it('answers 404 for an unknown key and 403 without reports.view', async () => {
@@ -156,7 +156,11 @@ describe('ReportsService, what the Reports page adds', () => {
       new Date('2026-12-08T04:00:00Z'),
     )[1];
     // 07:00 in Manila on the 9th
-    expect(overdue.nextRuns).toEqual({ DAILY: '2026-12-08T23:00:00.000Z' });
+    expect(overdue.nextRuns).toEqual({
+      DAILY: '2026-12-08T23:00:00.000Z',
+      WEEKLY: '2026-12-13T23:00:00.000Z',
+      MONTHLY: '2026-12-31T23:00:00.000Z',
+    });
   });
 
   it('sends the counts behind the on time percent, without the undated repairs', async () => {

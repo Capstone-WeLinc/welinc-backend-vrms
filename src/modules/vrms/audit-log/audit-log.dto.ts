@@ -86,6 +86,13 @@ export class AuditFiltersDto {
   reason?: 'yes' | 'no';
 }
 
+/** QA: the export's file kind; CSV when absent. */
+export class AuditExportQueryDto extends AuditFiltersDto {
+  @IsOptional()
+  @IsIn(['csv', 'pdf'], { message: 'format is csv or pdf.' })
+  format?: 'csv' | 'pdf';
+}
+
 export class AuditListQueryDto extends AuditFiltersDto {
   @IsOptional()
   @IsString()
