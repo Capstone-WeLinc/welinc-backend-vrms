@@ -8,7 +8,15 @@ import {
   type ApplyOutcome,
   type SyncResult,
 } from '../mechanic-roster.service';
-import { releaseInTx, releaseLeaver } from '../mechanic-work.service';
+import {
+  releaseInTx,
+  releaseLeaver,
+  type ReleaseResult,
+} from '../mechanic-work.service';
+import {
+  NotificationsService,
+  type NotifyEvent,
+} from '../../notifications/notifications.service';
 import { SYSTEM_ACTOR } from '../audit-events';
 import {
   AuthDirectoryClient,
@@ -72,6 +80,7 @@ export class DirectorySync {
     private readonly prisma: PrismaService,
     private readonly roster: MechanicRoster,
     private readonly directory: AuthDirectoryClient,
+    private readonly notifications: NotificationsService,
   ) {}
 
   /** One poll tick (AC-12). Never throws. */
@@ -228,6 +237,11 @@ export class DirectorySync {
     user: DirectoryUser,
     tx: Prisma.TransactionClient,
   ): Promise<ApplyOutcome> {
+    // Read before the copy changes it: did this change delete someone who was in VRMS?
+    const before = await tx.vrmsPerson.findUnique({
+      where: { authUserId: user.id },
+      select: { deleted: true },
+    });
     // Suite spec 0014 (task 13a): the Users page copy, for every VRMS person
     await applyPerson(tx, user);
     const outcome = await this.roster.apply(user, tx);
@@ -237,8 +251,46 @@ export class DirectorySync {
         `Released ${released.released} tickets from ${user.id} after a directory change`,
       );
     }
+    // Only on the change that deleted them, so a replay or a later full read tells nobody again
+    if (user.deleted && before && !before.deleted) {
+      await this.tellDeleted(tx, user, released);
+    }
     if (user.erased) await rewriteErased(tx, user.id);
     return outcome;
+  }
+
+  /**
+   * A person deleted their own account: the Chief and Admin (`ticket.assign`) of each garage
+   * whose tickets lost them hear "<name> deleted their account, N tickets unassigned", linked to
+   * one of those tickets; with no tickets, those of their home garage hear it with 0. Their
+   * tickets are already released in this transaction, so a ticket left with no mechanic shows in
+   * the Chief's "needs you".
+   */
+  private async tellDeleted(
+    tx: Prisma.TransactionClient,
+    user: DirectoryUser,
+    released: ReleaseResult,
+  ): Promise<void> {
+    const events: NotifyEvent[] = Object.entries(released.garages).map(
+      ([garageId, garage]) => ({
+        type: 'person.account_deleted',
+        ticketId: garage.ticketId,
+        garageId,
+        data: { personName: user.name, count: garage.count },
+      }),
+    );
+    if (events.length === 0) {
+      const home = await tx.mechanic.findUnique({
+        where: { authUserId: user.id },
+        select: { garageId: true },
+      });
+      events.push({
+        type: 'person.account_deleted',
+        ...(home?.garageId ? { garageId: home.garageId } : {}),
+        data: { personName: user.name, count: 0 },
+      });
+    }
+    await this.notifications.notify(tx, { userId: null, name: 'VRMS' }, events);
   }
 
   /**

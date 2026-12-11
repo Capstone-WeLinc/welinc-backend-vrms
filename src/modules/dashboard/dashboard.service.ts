@@ -56,6 +56,7 @@ import {
   manilaMonthBounds,
   manilaWeekBounds,
   noMechanicNeedYouText,
+  noMechanicStartedNeedYouText,
   personInitials,
   partsLateNeedYouText,
   pickAndSortNeedYou,
@@ -293,6 +294,7 @@ export class DashboardService {
         select: {
           repairStatus: true,
           dueAt: true,
+          _count: { select: { assignments: true } },
           outsourcedJobs: {
             where: { state: OutsourcedJobState.AT_SHOP },
             select: { state: true, expectedAt: true },
@@ -314,6 +316,14 @@ export class DashboardService {
 
       for (const ticket of tickets) {
         if (isLate(ticket, now)) late += 1;
+        // Work started and its last mechanic left: it needs someone, as Open does
+        if (
+          RELEASABLE_STATUSES.includes(ticket.repairStatus) &&
+          ticket._count.assignments === 0
+        ) {
+          parts.noMechanic += 1;
+          continue;
+        }
         switch (ticket.repairStatus) {
           case RepairStatus.OPEN:
             parts.noMechanic += 1;
@@ -989,13 +999,17 @@ export class DashboardService {
         }
       }
 
+      // Open with no mechanic, or work started and its last mechanic left (a deleted or
+      // deactivated account keeps In progress and On hold as they were)
       if (
         canAssign &&
-        ticket.repairStatus === RepairStatus.OPEN &&
+        RELEASABLE_STATUSES.includes(ticket.repairStatus) &&
         ticket.assignments.length === 0 &&
         atGarage(ability, 'assign', ticket.garageId)
       ) {
         const movedFrom = movedFromByTicket.get(ticket.id) ?? null;
+        const started = ticket.repairStatus !== RepairStatus.OPEN;
+        const sinceDate = started ? ticket.statusChangedAt : ticket.createdAt;
         candidates.push({
           vehicleId: ticket.vehicleId,
           ticketId: ticket.id,
@@ -1003,9 +1017,11 @@ export class DashboardService {
           plate,
           garageName,
           kind: 'noMechanic',
-          text: noMechanicNeedYouText(ticket.createdAt, now, movedFrom),
-          since: ticket.createdAt.toISOString(),
-          sinceDate: ticket.createdAt,
+          text: started
+            ? noMechanicStartedNeedYouText()
+            : noMechanicNeedYouText(ticket.createdAt, now, movedFrom),
+          since: sinceDate.toISOString(),
+          sinceDate,
         });
       }
     }

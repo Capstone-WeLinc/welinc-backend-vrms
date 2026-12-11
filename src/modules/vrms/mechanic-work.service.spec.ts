@@ -165,7 +165,7 @@ describe('MechanicWorkService.release', () => {
       stillActive: false,
     });
 
-    expect(await service.release('u1', 'DEACTIVATED', admin)).toEqual({
+    expect(await service.release('u1', 'DEACTIVATED', admin)).toMatchObject({
       released: 2,
       reopened: 1,
     });
@@ -185,7 +185,7 @@ describe('MechanicWorkService.release', () => {
       ],
     });
 
-    expect(await service.release('u1', 'DEACTIVATED', admin)).toEqual({
+    expect(await service.release('u1', 'DEACTIVATED', admin)).toMatchObject({
       released: 0,
       reopened: 0,
     });
@@ -199,7 +199,7 @@ describe('MechanicWorkService.release', () => {
       mechanicId: 'm1',
       stillActive: false,
     });
-    expect(await service.release('u1', 'ROLE_REMOVED', admin)).toEqual({
+    expect(await service.release('u1', 'ROLE_REMOVED', admin)).toMatchObject({
       released: 1,
       reopened: 0,
     });

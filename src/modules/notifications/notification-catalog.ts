@@ -46,6 +46,8 @@ export const NOTIFICATION_TYPES = [
   'hold.confirmed',
   'hold.rejected',
   'hold.late',
+  // A person deleted their own account (welinc-auth): the Chief and Admin of their garages
+  'person.account_deleted',
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -692,6 +694,26 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
           : `${s(d, 'plate')} was due back from its hold ${manilaDay(d.expectedAt as string | null)}.`,
     }),
   },
+  // The directory feed's `deleted` for someone in VRMS: who left and how many open tickets lost
+  // them. One per garage that had their tickets (target: one of them), else their home garage
+  'person.account_deleted': {
+    label: 'Someone deleted their account',
+    group: 'Your work',
+    category: 'REPAIR',
+    severity: (d) => (Number(d.count ?? 0) > 0 ? 'WARNING' : 'INFO'),
+    recipients: [{ kind: 'permission', key: 'ticket.assign' }],
+    bellLocked: 'none',
+    emailDefault: false,
+    pushDefault: false,
+    target: 'REPAIR_TICKET',
+    text: (d) => {
+      const count = Number(d.count ?? 0);
+      return {
+        title: `${s(d, 'personName')} deleted their account`,
+        message: `${s(d, 'personName')} deleted their account, ${count} ${count === 1 ? 'ticket' : 'tickets'} unassigned.`,
+      };
+    },
+  },
 };
 
 // VRMS spec 0035, AC-37: made up values, for the settings preview
@@ -700,6 +722,7 @@ const EXAMPLE_DATA: NotificationData = {
   stoppedAt: '17:00',
   repairNumber: 'REP-20261201-A1B2',
   guideName: 'Brake pads worn',
+  personName: 'Juan Dela Cruz',
   plate: 'ABC 1234',
   issue: 'Brakes',
   reason: 'Waiting on a part',
