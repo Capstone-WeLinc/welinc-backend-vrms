@@ -444,11 +444,12 @@ export const ticketInclude = {
   transferRequests: waitingTransferInclude,
   // Spec 0049: the open hold, for the hold banner, list rows and lateness (AC-14, AC-20)
   holds: openHoldInclude,
-  // Spec 0038, 0004 AC-47: who closed the job awaiting approval, so approvers skip their own
+  // The open shop job (at most one, index outsourced_jobs_one_open): its quote for list rows, and
+  // spec 0038, 0004 AC-47: who closed the job awaiting approval, so approvers skip their own
   outsourcedJobs: {
-    where: { state: 'AWAITING_APPROVAL' },
+    where: { state: { in: ['AT_SHOP', 'AWAITING_APPROVAL'] } },
     take: 1,
-    select: { closedByUserId: true },
+    select: { state: true, closedByUserId: true, authorizedAmount: true },
   },
 } satisfies Prisma.RepairTicketInclude;
 
@@ -2760,6 +2761,13 @@ export class RepairsService {
       outsourceClosedByUserId:
         ticket.repairStatus === RepairStatus.PENDING_APPROVAL
           ? (ticket.outsourcedJobs[0]?.closedByUserId ?? null)
+          : null,
+      // The open shop job's authorized amount (the quote); money, so null without
+      // ticket.costs.view, and null with no open job or no amount yet
+      outsideQuote:
+        costs.has('totalCost') &&
+        ticket.outsourcedJobs?.[0]?.authorizedAmount != null
+          ? Number(ticket.outsourcedJobs[0].authorizedAmount)
           : null,
       // What the caller may do on this ticket, so the web app never guesses (spec 0011, AC-12a)
       can: {

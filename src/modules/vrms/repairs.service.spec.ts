@@ -504,6 +504,60 @@ describe('RepairsService.findAll', () => {
     }
   });
 
+  describe('outsideQuote', () => {
+    function quoteSetup(jobs: unknown[]) {
+      const set = listSetup();
+      set.prisma.repairTicket.findMany.mockResolvedValue([
+        {
+          ...openTicket({ partsCost: 0, laborCost: 0, totalCost: 0 }),
+          outsourcedJobs: jobs,
+        },
+      ]);
+      return set;
+    }
+    const job = {
+      state: 'AT_SHOP',
+      closedByUserId: null,
+      authorizedAmount: new Prisma.Decimal('12500.50'),
+    };
+
+    it('reads the open shop job in the list query itself, with no extra query', async () => {
+      const { prisma, service } = quoteSetup([job]);
+      const res = await service.findAll({}, asAdmin);
+      expect(res.data[0].outsideQuote).toBe(12500.5);
+      expect(
+        (
+          argsOf(prisma.repairTicket.findMany).include as Record<
+            string,
+            unknown
+          >
+        ).outsourcedJobs,
+      ).toEqual({
+        where: { state: { in: ['AT_SHOP', 'AWAITING_APPROVAL'] } },
+        take: 1,
+        select: { state: true, closedByUserId: true, authorizedAmount: true },
+      });
+    });
+
+    it('is null without ticket.costs.view, with no open job, or with no amount yet', async () => {
+      expect(
+        (await quoteSetup([job]).service.findAll({}, asMechanic)).data[0]
+          .outsideQuote,
+      ).toBeNull();
+      expect(
+        (await quoteSetup([]).service.findAll({}, asAdmin)).data[0]
+          .outsideQuote,
+      ).toBeNull();
+      expect(
+        (
+          await quoteSetup([
+            { ...job, authorizedAmount: null },
+          ]).service.findAll({}, asAdmin)
+        ).data[0].outsideQuote,
+      ).toBeNull();
+    });
+  });
+
   it('ignores dir without a sort', async () => {
     const { prisma, service } = listSetup();
     await service.findAll({ dir: 'asc' }, asAdmin);
