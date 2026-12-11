@@ -193,7 +193,7 @@ export const SETTINGS_CATALOG = [
     key: 'knowledge.repeat_window_days',
     kind: 'value',
     group: 'Knowledge base',
-    label: 'Keeps coming back window',
+    label: 'Repeat vehicle look-back',
     description: 'How far back the repeat count looks.',
     type: 'int',
     default: 365,
@@ -308,7 +308,7 @@ export const SETTINGS_CATALOG = [
     key: 'ai.embed_catchup_days',
     kind: 'value',
     group: 'AI',
-    label: 'Embedding catch up window',
+    label: 'Days of issues AI prepares each night',
     description:
       'How far back the catch up job looks for issues that have no embedding yet.',
     type: 'int',
@@ -323,7 +323,7 @@ export const SETTINGS_CATALOG = [
     key: 'ai.known_fix_match',
     kind: 'value',
     group: 'AI',
-    label: 'Guide match needed',
+    label: 'Guide must be this alike to lead',
     description:
       'How close a guide must be to lead the suggestion for an issue.',
     type: 'int',
@@ -351,7 +351,7 @@ export const SETTINGS_CATALOG = [
     key: 'ai.repeat_match',
     kind: 'value',
     group: 'AI',
-    label: 'Comeback match needed',
+    label: 'Issues this alike count as a comeback',
     description:
       'How alike two issues must be to count as a comeback or as already open.',
     type: 'int',
@@ -720,7 +720,7 @@ export const SETTINGS_CATALOG = [
     key: 'repairs.repeatCount',
     kind: 'value',
     group: 'Integration',
-    label: 'Recurring issue after',
+    label: 'Recurring issue at this many closed tickets',
     description:
       'How many closed tickets on one truck that share an issue category mark a recurring issue and alert VMMS.',
     type: 'int',
@@ -748,7 +748,7 @@ export const SETTINGS_CATALOG = [
     key: 'outsource.approvalThreshold',
     kind: 'value',
     group: 'Outsourcing',
-    label: 'Approval needed from',
+    label: 'Outside shop job needs approval from',
     description:
       'An outside shop job whose final cost is at least this much waits for approval before the ticket closes. 0 makes every shop job need approval.',
     type: 'int',
@@ -975,8 +975,8 @@ export const SETTINGS_CATALOG = [
   {
     key: 'dashboard.signoff_wait_hours',
     kind: 'value',
-    group: 'Thresholds',
-    label: 'Sign off wait before Need you',
+    group: 'Tickets',
+    label: 'Wait for sign off before it shows in Need you',
     description:
       'Hours a repair waits for sign off before it appears in Need you for users who work in every garage.',
     type: 'int',
@@ -989,7 +989,7 @@ export const SETTINGS_CATALOG = [
   {
     key: 'tickets.hold_confirm_hours',
     kind: 'value',
-    group: 'Thresholds',
+    group: 'Tickets',
     label: 'Hold waits for confirmation',
     description:
       'Hours a hold may wait for the Chief to confirm it before it is flagged in Need you.',
@@ -1002,7 +1002,7 @@ export const SETTINGS_CATALOG = [
   {
     key: 'tickets.hold_max_days',
     kind: 'value',
-    group: 'Thresholds',
+    group: 'Tickets',
     label: 'On hold too long after',
     description:
       'Days a ticket may stay on hold, from the start of its hold, before it shows as On hold too long.',
@@ -1015,7 +1015,7 @@ export const SETTINGS_CATALOG = [
   {
     key: 'dashboard.phone_app_url',
     kind: 'value',
-    group: 'Dashboard',
+    group: 'Mechanic dashboard',
     label: 'Phone app download link',
     description:
       'Link encoded as a QR code on the mechanic dashboard; leave empty to hide the phone app card.',
