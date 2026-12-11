@@ -13,7 +13,6 @@ import { widestRole } from '../../auth/permissions/widest-role';
 import {
   AuthDirectoryClient,
   DirectoryUnavailableError,
-  permanentRoles,
   type DirectoryUser,
 } from './directory/auth-directory.client';
 import { authUnavailable } from '../../auth/verify/errors';
@@ -159,7 +158,6 @@ export class MechanicRoster implements OnModuleInit {
           name: true,
           email: true,
           roles: true,
-          temporaryRoles: true,
           isActive: true,
           deleted: true,
         },
@@ -173,7 +171,7 @@ export class MechanicRoster implements OnModuleInit {
             email: p.email,
             isActive: p.isActive,
             deleted: p.deleted,
-            roles: permanentRoles(p),
+            roles: p.roles,
           },
           this.prisma,
         );
@@ -273,8 +271,7 @@ export class MechanicRoster implements OnModuleInit {
     user: DirectoryUser,
     db: Db = this.prisma,
   ): Promise<ApplyOutcome> {
-    // Suite spec 0013, AC-11: a temporary role never makes a roster mechanic
-    return this.applyPerson({ ...user, roles: permanentRoles(user) }, db);
+    return this.applyPerson(user, db);
   }
 
   private async applyPerson(user: Person, db: Db): Promise<ApplyOutcome> {

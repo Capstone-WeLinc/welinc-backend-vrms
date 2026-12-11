@@ -31,6 +31,7 @@ export type TeamPerson = {
   email: string;
   picture: string | null;
   roles: { role: string; system: 'VRMS' }[];
+  /** Temporary access is gone from the suite: always empty, kept so older clients still read it. */
   temporaryRoles: string[];
   isActive: boolean;
   deleted: boolean;
@@ -73,18 +74,17 @@ export async function applyPerson(
     where: { authUserId: user.id },
     select: {
       roles: true,
-      temporaryRoles: true,
       isActive: true,
       deleted: true,
     },
   });
-  const temporary = user.temporaryRoles ?? [];
   const data = {
     name: user.name,
     email: user.email.toLowerCase(),
     picture: user.picture,
     roles: user.roles,
-    temporaryRoles: user.roles.filter((role) => temporary.includes(role)),
+    // Temporary access is gone from the suite; the column stays and is cleared on the next sync
+    temporaryRoles: [],
     isActive: user.isActive,
     deleted: user.deleted,
   };
@@ -98,11 +98,7 @@ export async function applyPerson(
     create: { authUserId: user.id, ...data },
     update: stateChanged ? { ...data, statusChangedAt: new Date() } : data,
   });
-  if (
-    before &&
-    (!sameList(before.roles, data.roles) ||
-      !sameList(before.temporaryRoles, data.temporaryRoles))
-  ) {
+  if (before && !sameList(before.roles, data.roles)) {
     await publish(tx, [permissionsMessage([user.id], true)]);
   }
 }
@@ -135,7 +131,6 @@ export function toTeamPerson(
     email: string;
     picture: string | null;
     roles: string[];
-    temporaryRoles: string[];
     isActive: boolean;
     deleted: boolean;
     personGarages?: { garage: PersonGarageItem }[];
@@ -150,7 +145,7 @@ export function toTeamPerson(
     email: row.email,
     picture: row.picture,
     roles: row.roles.map((role) => ({ role, system: 'VRMS' as const })),
-    temporaryRoles: row.temporaryRoles,
+    temporaryRoles: [],
     isActive: row.isActive,
     deleted: row.deleted,
     limited,

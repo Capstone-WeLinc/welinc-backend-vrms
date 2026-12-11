@@ -4,7 +4,6 @@ import { PrismaService } from '../../shared/prisma.service';
 import type { AuthUser } from '../../auth/account-check';
 import { MechanicRoster } from './mechanic-roster.service';
 import { leaveReason, MechanicWorkService } from './mechanic-work.service';
-import { permanentRoles } from './directory/auth-directory.client';
 import { fakeTimeEntries } from './time-log/time-entries.fake';
 
 // Spec 0029 (child 0003): the BMS writers and the banner read, tested in their own specs
@@ -232,26 +231,8 @@ describe('temporary roles', () => {
     updatedAt: '2026-11-13T00:00:00.000Z',
   };
 
-  it('leaves temporary codes out, and reads a missing list as none', () => {
-    expect(
-      permanentRoles({
-        roles: ['ADMIN', 'MECHANIC'],
-        temporaryRoles: ['ADMIN'],
-      }),
-    ).toEqual(['MECHANIC']);
-    expect(permanentRoles({ roles: ['MECHANIC'] })).toEqual(['MECHANIC']);
-  });
-
-  it('counts only a permanent Mechanic or Chief Mechanic role as still working', () => {
-    expect(
-      leaveReason({
-        ...person,
-        roles: ['MECHANIC'],
-        temporaryRoles: ['MECHANIC'],
-      }),
-    ).toBe('ROLE_REMOVED');
-    expect(
-      leaveReason({ ...person, roles: ['MECHANIC'], temporaryRoles: [] }),
-    ).toBeNull();
+  it('counts any VRMS role as still working, none as removed', () => {
+    expect(leaveReason({ ...person, roles: [] })).toBe('ROLE_REMOVED');
+    expect(leaveReason({ ...person, roles: ['MECHANIC'] })).toBeNull();
   });
 });

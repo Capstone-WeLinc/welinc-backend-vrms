@@ -376,18 +376,6 @@ describe('MechanicRoster role', () => {
     expect(rows[0].role).toBe('MECHANIC');
   });
 
-  // Suite spec 0013, AC-11
-  it("never makes a suite admin's temporary Mechanic role a roster mechanic", async () => {
-    const rows: Row[] = [];
-    const { roster } = setup(rows, []);
-    const temporary = {
-      ...asDirectoryUser(user('a', 'MECHANIC')),
-      temporaryRoles: ['MECHANIC'],
-    };
-    expect(await roster.apply(temporary)).not.toBe('created');
-    expect(rows.filter((r) => r.isActive)).toHaveLength(0);
-  });
-
   it('keeps the last known role when the person loses every VRMS role', async () => {
     const rows = [row({ role: 'CHIEF_MECHANIC' })];
     const { roster, prisma } = setup(rows, []);
@@ -435,7 +423,6 @@ describe('MechanicRoster by permission', () => {
       vrmsPerson('admin', ['ADMIN']),
       vrmsPerson('chief', ['CHIEF_MECHANIC']),
       vrmsPerson('mech', ['MECHANIC']),
-      vrmsPerson('temp', ['MECHANIC'], { temporaryRoles: ['MECHANIC'] }),
       vrmsPerson('off', ['MECHANIC'], { isActive: false }),
     ];
     const rows: Row[] = [];
@@ -444,9 +431,7 @@ describe('MechanicRoster by permission', () => {
 
     const byCode = people
       .filter((p) =>
-        p.roles
-          .filter((r) => !p.temporaryRoles.includes(r as never))
-          .some((r) => r === 'MECHANIC' || r === 'CHIEF_MECHANIC'),
+        p.roles.some((r) => r === 'MECHANIC' || r === 'CHIEF_MECHANIC'),
       )
       .map((p) => p.authUserId)
       .sort();

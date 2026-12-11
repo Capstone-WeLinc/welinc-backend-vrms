@@ -346,7 +346,7 @@ export class NotificationsService {
       });
       return mechanics.map((m) => m.authUserId);
     }
-    // AC-3: roles from the matrix, temporary roles included (roles holds them too)
+    // AC-3: roles from the matrix
     const roles = this.permissions.rolesHolding(rule.key);
     if (!roles.length) return [];
     const people = await tx.vrmsPerson.findMany({
