@@ -45,6 +45,8 @@ export type ReferralSpec = {
   woSuffix: string;
   plate: string;
   daysAgo: number;
+  /** Received this many hours before the story's now, in place of a shop hour `daysAgo` back. */
+  hoursAgo?: number;
   outcome: 'OPENED_TICKET' | 'REJECTED' | 'WAITING';
   findings: Finding[];
   remarks: string | null;
@@ -144,6 +146,170 @@ export const REFERRALS: ReferralSpec[] = [
     remarks: null,
     problems: [],
   },
+  // A real looking inbox (Referrals page): waiting referrals over the three garages, from a few
+  // hours old to past the web app's 24 hour late mark, with one to four findings each
+  {
+    n: 107,
+    woSuffix: '9007',
+    plate: 'NKP 4027',
+    daysAgo: 0,
+    hoursAgo: 3,
+    outcome: 'WAITING',
+    findings: [
+      {
+        label: 'Front brake pads',
+        note: 'Left pad down to 2 mm, squeals braking down the Sta. Rosa exit',
+      },
+      {
+        label: 'Brake fluid',
+        note: 'Reservoir below MIN; damp around the rear left wheel cylinder',
+      },
+      {
+        label: 'Front tires',
+        note: 'Left front tread at 2 mm with a bulge on the outer sidewall',
+      },
+    ],
+    remarks: 'Hold it off the long hauls until the brakes are done.',
+    problems: [],
+  },
+  {
+    n: 108,
+    woSuffix: '9008',
+    plate: 'NCX 3359',
+    daysAgo: 3,
+    outcome: 'WAITING',
+    findings: [
+      {
+        label: 'Aircon',
+        note: 'Compressor clutch not engaging; cabin hot by noon on the EDSA run',
+      },
+      { label: 'Aircon blower', note: 'Works on speed 4 only' },
+    ],
+    remarks: 'Driver asked twice this week.',
+    problems: [],
+  },
+  {
+    n: 109,
+    woSuffix: '9009',
+    plate: 'DFL 7790',
+    daysAgo: 4,
+    outcome: 'WAITING',
+    findings: [
+      {
+        label: 'Engine oil leak',
+        note: 'Seeping at the rear main seal, drops under the truck overnight',
+      },
+      {
+        label: 'Rear shock absorbers',
+        note: 'Both leaking; the body keeps bouncing after the NLEX expansion joints',
+      },
+      { label: 'Brake lights', note: 'Right brake light out' },
+      {
+        label: 'Side marker lights',
+        note: 'Two right side markers cracked and full of water',
+      },
+    ],
+    remarks: 'Oil level dropped about 1 L since the last PMS.',
+    problems: [],
+  },
+  {
+    n: 110,
+    woSuffix: '9010',
+    plate: 'NLT 2054',
+    daysAgo: 1,
+    outcome: 'WAITING',
+    findings: [
+      {
+        label: 'Rear U-bolts',
+        note: 'Two rear right U-bolts loose; the axle sits forward on that side',
+      },
+    ],
+    remarks: null,
+    problems: [],
+  },
+  {
+    n: 111,
+    woSuffix: '9011',
+    plate: 'NJA 9468',
+    daysAgo: 0,
+    hoursAgo: 6,
+    outcome: 'WAITING',
+    findings: [
+      { label: 'Headlights', note: 'Both low beams dim, lenses yellowed' },
+      {
+        label: 'Wiper motor',
+        note: 'Slow on high and stops in heavy rain',
+      },
+    ],
+    remarks: 'Rainy season; needs it before the night trips.',
+    problems: [],
+  },
+  {
+    n: 112,
+    woSuffix: '9012',
+    plate: 'NMS 3384',
+    daysAgo: 2,
+    outcome: 'WAITING',
+    findings: [
+      {
+        label: 'Power steering',
+        note: 'Fluid weeping at the pump pressure hose; heavy steering when parking',
+      },
+      {
+        label: 'Front tires',
+        note: 'Uneven wear on the inner edges of both fronts',
+      },
+    ],
+    remarks: null,
+    problems: [],
+  },
+  // More decided ones, so the Accepted and Declined filters have content
+  {
+    n: 113,
+    woSuffix: '9013',
+    plate: 'NHC 8820',
+    daysAgo: 150,
+    outcome: 'OPENED_TICKET',
+    findings: [
+      {
+        label: 'Rear tires',
+        note: 'Inner dual on the rear left worn to the wear bars',
+      },
+      {
+        label: 'Rear shock absorbers',
+        note: 'Left shock leaking oil down the body',
+      },
+    ],
+    remarks: 'Swap before the Batangas run.',
+    problems: ['tire', 'shocks'],
+  },
+  {
+    n: 114,
+    woSuffix: '9014',
+    plate: 'NPW 5213',
+    daysAgo: 65,
+    outcome: 'OPENED_TICKET',
+    findings: [
+      {
+        label: 'Engine oil leak',
+        note: 'Valve cover gasket leaking onto the exhaust manifold, smells of burnt oil',
+      },
+    ],
+    remarks: null,
+    problems: ['oil-leak'],
+  },
+  {
+    n: 115,
+    woSuffix: '9015',
+    plate: 'NBQ 1175',
+    daysAgo: 18,
+    outcome: 'REJECTED',
+    findings: [{ label: 'Tail lights', note: 'Left tail light flickering' }],
+    remarks: null,
+    problems: [],
+    rejectionReason:
+      'Loose connector at the tail light; tightened at the gate during the inspection',
+  },
 ];
 
 /** A referral the repair seed opens a ticket for: the truck, and from when. */
@@ -165,7 +331,7 @@ export type OpenedReferral = {
 
 /**
  * Each referral's truck: its plate when linked, else the next linked truck in plate order not
- * used yet, so the referrals stay on five different trucks while there are five.
+ * used yet, so the referrals stay on different trucks while there are enough linked trucks.
  */
 export function referralTrucks(trucks: FleetTruck[]) {
   const byPlate = new Map(trucks.map((t) => [t.vehicle.plateNumber, t]));
@@ -276,7 +442,10 @@ export async function seedReferrals(
       continue;
     }
     const receivedAt =
-      done?.receivedAt ?? duringShopHours(now - spec.daysAgo * DAY);
+      done?.receivedAt ??
+      (spec.hoursAgo != null
+        ? now - spec.hoursAgo * HOUR
+        : duringShopHours(now - spec.daysAgo * DAY));
     const wo = done?.workOrderNumber ?? workOrderNumber(spec, receivedAt);
     // Below today's reading: the history's odometer on that day, else a little under today's
     const odometer =
