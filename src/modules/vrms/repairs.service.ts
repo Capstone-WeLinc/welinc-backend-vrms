@@ -2718,6 +2718,7 @@ export class RepairsService {
       statusChangedAt: ticket.statusChangedAt.toISOString(),
       closedAt: ticket.closedAt?.toISOString() ?? null,
       cancellationReason: ticket.cancellationReason,
+      isUnlocked: ticket.isUnlocked,
       remarks: ticket.remarks,
       issues: ticket.issues.map((i) =>
         formatIssue(i, typicalHours, (earlier) =>
@@ -2791,7 +2792,6 @@ export class RepairsService {
       return {
         ...base,
         isLumpSum: ticket.isLumpSum,
-        isUnlocked: ticket.isUnlocked,
         unlockReason: ticket.unlockReason,
         driverIsVerified: ticket.driver?.isVerified,
         repairParts: ticket.repairParts.map((p) => ({
