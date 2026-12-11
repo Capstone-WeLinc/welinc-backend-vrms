@@ -76,8 +76,13 @@ describe('hold views (spec 0049)', () => {
     ) => costsEditable({ repairStatus, isUnlocked, isLumpSum });
     expect(t(RepairStatus.FOR_VERIFICATION)).toBe(true);
     expect(t(RepairStatus.OUTSOURCED)).toBe(true);
-    expect(t(RepairStatus.IN_PROGRESS)).toBe(false);
+    expect(t(RepairStatus.IN_PROGRESS)).toBe(true);
+    expect(t(RepairStatus.PENDING_APPROVAL)).toBe(true);
+    expect(t(RepairStatus.OPEN)).toBe(false);
+    expect(t(RepairStatus.ASSIGNED)).toBe(false);
+    expect(t(RepairStatus.ON_HOLD)).toBe(false);
     expect(t(RepairStatus.CLOSED)).toBe(false);
+    expect(t(RepairStatus.CANCELLED)).toBe(false);
     expect(t(RepairStatus.CLOSED, true)).toBe(true);
     expect(t(RepairStatus.FOR_VERIFICATION, false, true)).toBe(false);
   });

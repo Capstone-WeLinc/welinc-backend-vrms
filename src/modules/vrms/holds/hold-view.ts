@@ -165,16 +165,25 @@ export function partsToAddWhere(
   };
 }
 
-/** The statuses the costs save accepts (repairs.service's COST_SAVE_STATUSES). */
+/**
+ * The open statuses the costs save accepts; a finished ticket needs an unlock instead. In
+ * progress is in, so parts and labour can be recorded while the work goes on.
+ */
 export const COST_SAVE_STATUSES: readonly RepairStatus[] = [
+  RepairStatus.IN_PROGRESS,
   RepairStatus.FOR_VERIFICATION,
   RepairStatus.OUTSOURCED,
   RepairStatus.PENDING_APPROVAL,
 ];
 
+/** The refusal of a cost save on a status outside the rules. */
+export const COSTS_STATUS_REFUSAL =
+  'Cost encoding is only available while the ticket is in progress, from "For Verification" on, or while it is at an outside shop.';
+
 /**
- * AC-18: whether the costs save would take this ticket now (the existing parts edit rules: For
- * verification, at a shop, or finished and unlocked). A lump sum ticket has no lines to add to.
+ * AC-18: whether the costs save would take this ticket now (the existing parts edit rules: in
+ * progress, For verification, at a shop, or finished and unlocked). A lump sum ticket has no
+ * lines to add to.
  */
 export function costsEditable(ticket: {
   repairStatus: RepairStatus;

@@ -22,7 +22,11 @@ import { assertTicketAction } from '../ticket-access';
 import { isFinished } from '../ticket-statuses';
 import { ticketTotal } from '../ticket-total';
 import { holdInvalid } from './hold-rules';
-import { costsEditable, partsToAddWhere } from './hold-view';
+import {
+  COSTS_STATUS_REFUSAL,
+  costsEditable,
+  partsToAddWhere,
+} from './hold-view';
 
 /** AC-18: a line taken by someone else, or dismissed, since the dialog opened. */
 export const HOLD_PART_TAKEN = {
@@ -190,8 +194,6 @@ export class HoldPartsService {
         'The costs are a lump sum. Switch them to itemized to add parts.',
       );
     }
-    throw new BadRequestException(
-      'Cost encoding is only available from "For Verification", or while the ticket is at an outside shop.',
-    );
+    throw new BadRequestException(COSTS_STATUS_REFUSAL);
   }
 }
