@@ -16,6 +16,12 @@ import { isLookupList } from './lookup-lists';
 import { lookupNameKey } from './lookup-name';
 
 const DUPLICATE = 'That name is already in the list.';
+/** Spec 0049, AC-1: a value with a code is built in; the rules read it. */
+export const LOOKUP_CODED = {
+  statusCode: 409,
+  code: 'LOOKUP_CODED',
+  message: 'This reason is built in; rename it instead',
+} as const;
 const SORT_STEP = 10;
 
 const valueSelect = {
@@ -98,11 +104,16 @@ export class LookupsService {
     }
     return this.guardDuplicate(() =>
       this.prisma.$transaction(async (tx) => {
-        const current = await tx.lookupValue.findFirst({
+        const found = await tx.lookupValue.findFirst({
           where: { id, list },
-          select: valueSelect,
+          select: { ...valueSelect, code: true },
         });
-        if (!current) throw new NotFoundException('Value not found');
+        if (!found) throw new NotFoundException('Value not found');
+        const { code, ...current } = found;
+        // Spec 0049, AC-1: a coded value may be renamed, never retired
+        if (code != null && dto.isActive === false && current.isActive) {
+          throw new ConflictException(LOOKUP_CODED);
+        }
 
         const renamed = dto.name !== undefined && dto.name !== current.name;
         const switched =

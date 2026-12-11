@@ -1,12 +1,14 @@
 import { subject } from '@casl/ability';
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import {
+  HoldDecision,
   KnowledgeEntryStatus,
   OfferOutcome,
   OutsourcedJobState,
   Prisma,
   RepairStatus,
   type RepairTicket,
+  type TicketHold,
   type TransferRequest,
 } from '@prisma/client';
 import {
@@ -21,7 +23,17 @@ import {
   readChanges,
   REJECTION_SCAN_ROWS,
 } from '../vrms/audit-events';
-import { isLate, LATE_OPEN_STATUSES, lateShopJob } from '../vrms/is-late';
+import {
+  isLate,
+  LATE_OPEN_STATUSES,
+  lateShopJob,
+  openHoldLateSelect,
+} from '../vrms/is-late';
+import {
+  holdConfirmOverdue,
+  holdIsLate,
+  holdTooLong,
+} from '../vrms/holds/hold-rules';
 import { hasCosts } from '../vrms/repairs.service';
 import {
   atGarage,
@@ -37,12 +49,15 @@ import {
   buildSectionsInParallel,
   FREE_BLOCKING_STATUSES,
   handoffNeedYouText,
+  holdToConfirmNeedYouText,
+  holdTooLongNeedYouText,
   isMechanicFree,
   manilaLastDays,
   manilaMonthBounds,
   manilaWeekBounds,
   noMechanicNeedYouText,
   personInitials,
+  partsLateNeedYouText,
   pickAndSortNeedYou,
   selectSections,
   shopQuoteNeedYouText,
@@ -282,6 +297,8 @@ export class DashboardService {
             where: { state: OutsourcedJobState.AT_SHOP },
             select: { state: true, expectedAt: true },
           },
+          // Spec 0049, AC-14: On hold is late by its open hold
+          holds: openHoldLateSelect,
         },
       });
 
@@ -356,6 +373,7 @@ export class DashboardService {
             where: { state: OutsourcedJobState.AT_SHOP },
             select: { state: true, expectedAt: true },
           },
+          holds: openHoldLateSelect,
         },
       }),
       this.prisma.mechanic.findMany({
@@ -511,6 +529,9 @@ export class DashboardService {
     const canApprove = ability.can('ticket.outsource.approve', 'Permission');
     const canVerify = ability.can('ticket.verify', 'Permission');
     const canAssign = ability.can('ticket.assign', 'Permission');
+    const canDecideHolds = ability.can('ticket.hold.approve', 'Permission');
+    const holdConfirmHours = this.settings.get('tickets.hold_confirm_hours');
+    const holdMaxDays = this.settings.get('tickets.hold_max_days');
     const holdsGaragesAll = ability.can('garages.all', 'Permission');
 
     const requireCosts = this.settings.get('tickets.require_costs_to_close');
@@ -602,6 +623,23 @@ export class DashboardService {
               requestedByName: true,
               createdAt: true,
               mechanic: { select: { name: true } },
+            },
+          },
+          // Spec 0049, AC-21: the open hold and any hold nobody decided yet
+          holds: {
+            where: {
+              OR: [{ endedAt: null }, { decision: HoldDecision.PENDING }],
+            },
+            orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+            select: {
+              id: true,
+              reasonName: true,
+              startedAt: true,
+              endedAt: true,
+              expectedAt: true,
+              decision: true,
+              requestedByUserId: true,
+              reason: { select: { code: true } },
             },
           },
         },
@@ -729,7 +767,77 @@ export class DashboardService {
         ticket as unknown as RepairTicket,
       );
 
-      if (canViewAll) {
+      const holds = Array.isArray(ticket.holds) ? ticket.holds : [];
+      const openHold =
+        ticket.repairStatus === RepairStatus.ON_HOLD
+          ? (holds.find((h) => h.endedAt === null) ?? null)
+          : null;
+
+      // Spec 0049, AC-21: a held ticket is late only as Parts late (AC-14)
+      if (canViewAll && openHold) {
+        if (holdIsLate(openHold, now)) {
+          candidates.push({
+            vehicleId: ticket.vehicleId,
+            ticketId: ticket.id,
+            referralId: null,
+            plate,
+            garageName,
+            kind: 'partsLate',
+            text: partsLateNeedYouText(
+              openHold.reason.code,
+              openHold.expectedAt,
+            ),
+            since: openHold.expectedAt.toISOString(),
+            sinceDate: openHold.expectedAt,
+          });
+        }
+        if (holdTooLong(openHold, holdMaxDays, now)) {
+          candidates.push({
+            vehicleId: ticket.vehicleId,
+            ticketId: ticket.id,
+            referralId: null,
+            plate,
+            garageName,
+            kind: 'holdTooLong',
+            text: holdTooLongNeedYouText(
+              openHold.reasonName,
+              openHold.startedAt,
+              now,
+            ),
+            since: openHold.startedAt.toISOString(),
+            sinceDate: openHold.startedAt,
+          });
+        }
+      }
+
+      // Spec 0049, AC-21: any undecided hold, open or ended, someone else placed
+      const toConfirm = canDecideHolds
+        ? holds.find(
+            (h) =>
+              h.decision === HoldDecision.PENDING &&
+              ability.can('approveHold', ticketSubject) &&
+              ability.can(
+                'decide',
+                subject('TicketHold', h as unknown as TicketHold),
+              ),
+          )
+        : undefined;
+      if (toConfirm) {
+        candidates.push({
+          vehicleId: ticket.vehicleId,
+          ticketId: ticket.id,
+          referralId: null,
+          plate,
+          garageName,
+          kind: 'holdToConfirm',
+          text: holdToConfirmNeedYouText(toConfirm.reasonName),
+          since: toConfirm.startedAt.toISOString(),
+          sinceDate: toConfirm.startedAt,
+          amber: holdConfirmOverdue(toConfirm, holdConfirmHours, now),
+        });
+      }
+
+      if (canViewAll && ticket.repairStatus !== RepairStatus.ON_HOLD) {
         const shopLate = lateShopJob(ticket, now);
         if (shopLate) {
           candidates.push({
@@ -1109,6 +1217,7 @@ export class DashboardService {
           statusChangedAt: true,
           sentBackAt: true,
           updatedAt: true,
+          holds: openHoldLateSelect,
           vehicle: {
             select: {
               id: true,

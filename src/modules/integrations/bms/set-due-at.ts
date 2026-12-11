@@ -31,7 +31,11 @@ export async function setDueAt(
   actor: RowActor,
   at: Date,
   /** Spec 0030: only for a path that queues its own BMS update right after (create, referral). */
-  options: { skipBmsUpdate?: boolean } = {},
+  options: {
+    skipBmsUpdate?: boolean;
+    /** Spec 0049, AC-25: no ticket.due_changed; the hold's own notices cover the move. */
+    skipDueNotice?: boolean;
+  } = {},
 ): Promise<boolean> {
   const before = ticket.dueAt?.getTime() ?? null;
   const after = change.dueAt?.getTime() ?? null;
@@ -76,7 +80,7 @@ export async function setDueAt(
   }
   // Spec 0031: a date that moves after create reaches the assigned mechanics through the
   // action's notify(). The first date (create, the backfill) is no change to them.
-  if (ticket.dueAt && change.dueAt) {
+  if (ticket.dueAt && change.dueAt && !options.skipDueNotice) {
     queueNotification(tx, {
       type: 'ticket.due_changed',
       ticketId: ticket.id,

@@ -27,7 +27,10 @@ export type NavCounts = Partial<
  */
 function countedViews(caller: ViewCaller): Exclude<RepairView, 'done'>[] {
   if (caller.ability.can('ticket.view_all', 'Permission')) {
-    return caller.inRoster ? ['open', 'signoff', 'mine'] : ['open', 'signoff'];
+    // Spec 0049, AC-20: On hold sits under Waiting for sign off
+    return caller.inRoster
+      ? ['open', 'signoff', 'onhold', 'mine']
+      : ['open', 'signoff', 'onhold'];
   }
   return caller.ability.can('ticket.view', 'Permission')
     ? ['active', 'sentBack']

@@ -53,6 +53,12 @@ export const ACTION_TITLES: Record<AuditAction, string> = {
   CREATED: 'Ticket created',
   STATUS_CHANGE: 'Status changed',
   STATUS_OVERRIDE: 'Status overridden',
+  // Spec 0049, AC-26
+  HOLD_STARTED: 'Put on hold',
+  HOLD_CONFIRMED: 'Hold confirmed',
+  HOLD_REJECTED: 'Hold rejected',
+  HOLD_ENDED: 'Hold ended',
+  HOLD_DATE_CHANGED: 'Hold date changed',
   UNLOCK: 'Ticket unlocked',
   LOCKED: 'Ticket locked again',
   ISSUE_REVIEWED: 'Issue checked',
@@ -311,6 +317,11 @@ const FIELDS: Record<string, [label: string, how: How]> = {
   remarks: ['Remarks', 'text'],
   cancellationReason: ['Cancel reason', 'text'],
   transferReason: ['Handoff reason', 'text'],
+  // Spec 0049, AC-26
+  holdReason: ['Hold reason', 'text'],
+  holdParts: ['Parts', 'text'],
+  holdDecision: ['Decision', 'label'],
+  endCause: ['Ended because', 'label'],
   outsourceReason: ['Reason sent', 'text'],
   shop: ['Shop', 'text'],
   reviewNote: ['Note', 'text'],
@@ -680,6 +691,21 @@ function summarize(action: string, changes: readonly AuditChange[]): Summary {
         Math.max(names.length - 1, 0),
       );
     }
+    // Spec 0049: the reason a hold was placed, and the date it moved to
+    case 'HOLD_STARTED':
+      return afterOnly(valueOf('holdReason', 'after'));
+    case 'HOLD_DATE_CHANGED':
+      return {
+        ...plain(),
+        ...pair(
+          valueOf('expectedAt', 'before'),
+          valueOf('expectedAt', 'after'),
+        ),
+      };
+    case 'HOLD_ENDED':
+      return afterOnly(valueOf('endCause', 'after'));
+    case 'HOLD_CONFIRMED':
+    case 'HOLD_REJECTED':
     case 'TRANSFER_REQUESTED':
     case 'TRANSFER_DECLINED':
     case 'TRANSFER_CANCELLED': {

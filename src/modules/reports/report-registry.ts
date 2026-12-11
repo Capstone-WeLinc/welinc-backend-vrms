@@ -1,6 +1,7 @@
 import type { ReportDefinition } from './report-types';
 import { activeRepairs } from './report-definitions/active-repairs';
 import { completedRepairs } from './report-definitions/completed-repairs';
+import { holdsReport } from './report-definitions/holds';
 import { mechanicWorkload } from './report-definitions/mechanic-workload';
 import { outsourcedRepairs } from './report-definitions/outsourced-repairs';
 import { overdueTickets } from './report-definitions/overdue-tickets';
@@ -15,6 +16,8 @@ export const REPORT_DEFINITIONS: readonly ReportDefinition[] = [
   overdueTickets,
   repairTickets,
   completedRepairs,
+  // Spec 0049, AC-24
+  holdsReport,
   repairsPerVehicle,
   repairCosts,
   outsourcedRepairs,

@@ -97,6 +97,12 @@ export const AUDIT_ACTIONS = [
   'REPORT_SENT',
   // Spec 0044, AC-34: a publish moved an untouched ticket copy to the new version
   'KNOWLEDGE_UPDATED',
+  // Spec 0049, AC-26: holds (holds/ and the hold end in applyStatusMove)
+  'HOLD_STARTED',
+  'HOLD_CONFIRMED',
+  'HOLD_REJECTED',
+  'HOLD_ENDED',
+  'HOLD_DATE_CHANGED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -185,6 +191,12 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   SAVED_REPORT_UNSHARED: 'REPORTS',
   SAVED_REPORT_DELETED: 'REPORTS',
   REPORT_SENT: 'REPORTS',
+  // Spec 0049, AC-26
+  HOLD_STARTED: 'STATUS',
+  HOLD_CONFIRMED: 'STATUS',
+  HOLD_REJECTED: 'STATUS',
+  HOLD_ENDED: 'STATUS',
+  HOLD_DATE_CHANGED: 'STATUS',
 };
 
 /**
@@ -1429,5 +1441,114 @@ export function timeEvent(
       span('endedAt'),
     ],
     note: reason.trim(),
+  };
+}
+
+// ── Spec 0049, AC-26: holds ──────────────────────────────────────────────────────
+
+/** A hold part as one line: "2 × Brake pads (Auto Parts Co)". */
+export function holdPartLine(part: {
+  name: string;
+  quantity: number;
+  supplier?: string | null;
+}): string {
+  const supplier = part.supplier?.trim();
+  return `${part.quantity} × ${part.name.trim()}${supplier ? ` (${supplier})` : ''}`;
+}
+
+/** Placed: the reason, the expected date, the parts and the decision; the hold note as its note. */
+export function holdStartedEvent(facts: {
+  reasonName: string;
+  expectedAt: Date;
+  parts: readonly {
+    name: string;
+    quantity: number;
+    supplier?: string | null;
+  }[];
+  decision: 'PENDING' | 'CONFIRMED';
+  note: string | null;
+}): AuditEventData {
+  return {
+    action: 'HOLD_STARTED',
+    changes: [
+      { field: 'holdReason', before: null, after: facts.reasonName },
+      {
+        field: 'expectedAt',
+        before: null,
+        after: facts.expectedAt.toISOString(),
+      },
+      ...(facts.parts.length > 0
+        ? [
+            {
+              field: 'holdParts',
+              before: null,
+              after: facts.parts.map(holdPartLine).join('; '),
+            },
+          ]
+        : []),
+      { field: 'holdDecision', before: null, after: facts.decision },
+    ],
+    note: facts.note,
+  };
+}
+
+/** Confirmed by an approver. */
+export function holdConfirmedEvent(requesterName: string): AuditEventData {
+  return {
+    action: 'HOLD_CONFIRMED',
+    changes: [
+      { field: 'requester', before: null, after: requesterName },
+      { field: 'holdDecision', before: 'PENDING', after: 'CONFIRMED' },
+    ],
+    note: null,
+  };
+}
+
+/** Rejected with a reason; an open hold also ends here (end cause REJECTED). */
+export function holdRejectedEvent(
+  requesterName: string,
+  reason: string,
+  endsHold: boolean,
+): AuditEventData {
+  return {
+    action: 'HOLD_REJECTED',
+    changes: [
+      { field: 'requester', before: null, after: requesterName },
+      { field: 'holdDecision', before: 'PENDING', after: 'REJECTED' },
+      ...(endsHold
+        ? [{ field: 'endCause', before: null, after: 'REJECTED' }]
+        : []),
+    ],
+    note: reason,
+  };
+}
+
+/** Ended: resumed, or by System with the move that left On hold (outsourced, cancelled, override). */
+export function holdEndedEvent(
+  cause: 'RESUMED' | 'OUTSOURCED' | 'CANCELLED' | 'OVERRIDE',
+): AuditEventData {
+  return {
+    action: 'HOLD_ENDED',
+    changes: [{ field: 'endCause', before: null, after: cause }],
+    note: null,
+  };
+}
+
+/** The expected date moved, with the reason as its note. */
+export function holdDateChangedEvent(
+  before: Date,
+  after: Date,
+  reason: string,
+): AuditEventData {
+  return {
+    action: 'HOLD_DATE_CHANGED',
+    changes: [
+      {
+        field: 'expectedAt',
+        before: before.toISOString(),
+        after: after.toISOString(),
+      },
+    ],
+    note: reason,
   };
 }

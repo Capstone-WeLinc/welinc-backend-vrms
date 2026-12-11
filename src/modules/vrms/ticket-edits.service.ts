@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { KnowledgeEntryStatus, Prisma, RepairStatus } from '@prisma/client';
+import { TICKET_ON_HOLD } from './holds/hold-rules';
 import { NO_REVIEW } from './issue-reviews';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
@@ -781,6 +782,10 @@ export class TicketEditsService {
         code: 'TICKET_NOT_OPEN',
         message: 'A closed or cancelled ticket keeps its due date.',
       });
+    }
+    // Spec 0049, AC-12: while held, only the hold's expected date moves the due date
+    if (ticket.repairStatus === RepairStatus.ON_HOLD) {
+      throw new ConflictException(TICKET_ON_HOLD);
     }
     if (lastUpdatedAt !== undefined) assertFresh(ticket, lastUpdatedAt);
     return ticket;

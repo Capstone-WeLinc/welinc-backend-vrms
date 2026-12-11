@@ -16,6 +16,7 @@ import type { ReportDefinition } from './report-types';
 import { filtersInWords } from './report-words';
 import type { SavedFilters } from './saved-reports.service';
 import { pausedNotice } from './subscription-notices';
+import { durationText } from './writers/format';
 import {
   COVERS,
   coveredPeriod,
@@ -42,8 +43,11 @@ const pesos = new Intl.NumberFormat('en-US', {
 });
 
 /** A summary value as a message shows it. */
-export function tileValue(value: number | null, type: string): string {
+export function tileValue(value: number | string | null, type: string): string {
   if (value === null) return 'none';
+  // Spec 0049, AC-24: a text tile (the top reason) and a duration in minutes
+  if (typeof value === 'string') return value;
+  if (type === 'duration') return durationText(value);
   if (type === 'peso') return pesos.format(value);
   if (type === 'percent') return `${value}%`;
   return value.toLocaleString('en-US');

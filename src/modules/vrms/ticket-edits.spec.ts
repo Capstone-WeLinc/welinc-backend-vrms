@@ -1140,6 +1140,37 @@ describe('TicketEditsService due date (spec 0030, AC-8, AC-9, AC-14, AC-15)', ()
     }
   });
 
+  // Spec 0049, AC-12: while held only the hold's expected date moves the due date
+  it('answers 409 TICKET_ON_HOLD to the hand change and the reset on a held ticket', async () => {
+    const { service, prisma } = setup(
+      ticketRow({
+        ...auto,
+        repairStatus: RepairStatus.ON_HOLD,
+        dueAtSource: 'HOLD',
+      }),
+    );
+    await expect(
+      service.changeDueDate(
+        't1',
+        { lastUpdatedAt: AT, dueAt: inHours(5), reason },
+        admin,
+        defaultAbility(admin),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'TICKET_ON_HOLD' },
+    });
+    await expect(
+      service.resetDueDate(
+        't1',
+        { lastUpdatedAt: AT, reason },
+        admin,
+        defaultAbility(admin),
+      ),
+    ).rejects.toMatchObject({ response: { code: 'TICKET_ON_HOLD' } });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('answers 409 when the ticket moved on, and writes nothing (AC-15)', async () => {
     const { service, prisma } = setup(ticketRow(auto));
     await expect(

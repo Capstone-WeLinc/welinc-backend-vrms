@@ -801,6 +801,11 @@ export const SETTINGS_CATALOG = [
   emailDefault('report.subscription_paused'),
   emailDefault('knowledge.flag_outcome'),
   emailDefault('timelog.auto_stopped'),
+  // Spec 0049, AC-19
+  emailDefault('hold.requested'),
+  emailDefault('hold.confirmed'),
+  emailDefault('hold.rejected'),
+  emailDefault('hold.late'),
   pushDefault('ticket.assigned'),
   pushDefault('ticket.unassigned'),
   pushDefault('transfer.requested'),
@@ -828,6 +833,10 @@ export const SETTINGS_CATALOG = [
   pushDefault('report.subscription_paused'),
   pushDefault('knowledge.flag_outcome'),
   pushDefault('timelog.auto_stopped'),
+  pushDefault('hold.requested'),
+  pushDefault('hold.confirmed'),
+  pushDefault('hold.rejected'),
+  pushDefault('hold.late'),
   {
     // VRMS spec 0031, AC-22
     key: 'notifications.email_delay_minutes',
@@ -973,6 +982,33 @@ export const SETTINGS_CATALOG = [
     min: 1,
     max: 168,
     unit: 'hours',
+  },
+  // VRMS spec 0049, AC-15: the two hold flags, read on request, never stored
+  {
+    key: 'tickets.hold_confirm_hours',
+    kind: 'value',
+    group: 'Thresholds',
+    label: 'Hold waits for confirmation',
+    description:
+      'Hours a hold may wait for the Chief to confirm it before it is flagged in Need you.',
+    type: 'int',
+    default: 24,
+    min: 1,
+    max: 168,
+    unit: 'hours',
+  },
+  {
+    key: 'tickets.hold_max_days',
+    kind: 'value',
+    group: 'Thresholds',
+    label: 'On hold too long after',
+    description:
+      'Days a ticket may stay on hold, from the start of its hold, before it shows as On hold too long.',
+    type: 'int',
+    default: 7,
+    min: 1,
+    max: 60,
+    unit: 'days',
   },
   {
     key: 'dashboard.phone_app_url',

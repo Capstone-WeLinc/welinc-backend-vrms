@@ -40,6 +40,9 @@ function fakePrisma(inRoster: boolean) {
     mechanic: {
       findFirst: jest.fn().mockResolvedValue(inRoster ? { id: 'row' } : null),
     },
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       count: jest.fn().mockResolvedValue(4),
       findMany: jest.fn().mockResolvedValue([]),
@@ -164,6 +167,7 @@ describe('view presets', () => {
       'sentBack',
       'done',
       'atShop',
+      'onhold',
     ]);
     expect(OPEN_STATUSES).not.toContain(RepairStatus.CLOSED);
   });
@@ -183,7 +187,13 @@ describe('NavCountsService', () => {
       prisma as unknown as PrismaService,
     ).counts('c', chief);
 
-    expect(counts).toEqual({ open: 4, signoff: 4, mine: 4, suggestions: 2 });
+    expect(counts).toEqual({
+      open: 4,
+      signoff: 4,
+      onhold: 4,
+      mine: 4,
+      suggestions: 2,
+    });
   });
 
   // Spec 0046, AC-13: All open and Waiting for sign off follow the picker, Assigned to me doesn't
@@ -195,9 +205,13 @@ describe('NavCountsService', () => {
       'g1',
     );
     const picked = { garageId: { in: ['g1'] } };
-    const [open, signoff, mine] = wheres(prisma) as { AND: unknown[] }[];
+    const [open, signoff, onhold, mine] = wheres(prisma) as {
+      AND: unknown[];
+    }[];
     expect(open.AND).toContainEqual(picked);
     expect(signoff.AND).toContainEqual(picked);
+    // Spec 0049, AC-20: On hold follows the picker too
+    expect(onhold.AND).toContainEqual(picked);
     expect(mine.AND).not.toContainEqual(picked);
   });
 
@@ -208,6 +222,7 @@ describe('NavCountsService', () => {
     ).counts('a', admin);
 
     expect(Object.keys(counts).sort()).toEqual([
+      'onhold',
       'open',
       'signoff',
       'suggestions',
@@ -238,7 +253,7 @@ describe('NavCountsService', () => {
 
   it('counts each view with the where its list uses, so a count equals the list total', async () => {
     for (const [sub, ability, views] of [
-      ['c', chief, ['open', 'signoff', 'mine']],
+      ['c', chief, ['open', 'signoff', 'onhold', 'mine']],
       ['m', mechanic, ['active', 'sentBack']],
     ] as const) {
       const counts = fakePrisma(true);
@@ -250,8 +265,12 @@ describe('NavCountsService', () => {
       for (const [index, view] of views.entries()) {
         const list = fakePrisma(true);
         await listService(list).findAll({ view }, ability, sub);
+        // The On hold list sorts in memory, so it reads its rows instead of a count
         const listWhere = (
-          list.repairTicket.count.mock.calls[0] as [{ where: { AND: unknown } }]
+          (list.repairTicket.count.mock.calls[0] ??
+            list.repairTicket.findMany.mock.calls[0]) as [
+            { where: { AND: unknown } },
+          ]
         )[0].where;
         expect(wheres(counts)[index]).toEqual({ AND: listWhere.AND });
       }

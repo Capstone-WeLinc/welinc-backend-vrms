@@ -45,6 +45,8 @@ export const PERMISSION_CATALOG = [
   { key: 'ticket.outsource' },
   { key: 'ticket.outsource.costs' },
   { key: 'ticket.outsource.approve' },
+  // Spec 0049, AC-8: confirm or reject a hold (never your own); the service checks read on the ticket
+  { key: 'ticket.hold.approve' },
   // Spec 0023, AC-1: follows the caller's ticket visibility (assigned only without ticket.view_all)
   { key: 'ticket.checklist.edit' },
   // Spec 0017, AC-15: follows the caller's ticket visibility

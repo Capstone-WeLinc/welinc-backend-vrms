@@ -24,6 +24,7 @@ import { closeReviews, markedWork, resetOnResend } from './issue-reviews';
 import { isFinished, STATUS_LABELS } from './ticket-statuses';
 import { overrideMechanicProblem } from './status-override';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
+import { endHoldWithMove } from './holds/hold-writes';
 import { isTransferable } from './transfers/transfer-rules';
 import type { TicketMove } from './ticket-transitions';
 import {
@@ -116,6 +117,11 @@ export type MoveOptions = {
    * out, a move still ends running clocks but starts none.
    */
   clock?: MoveClock;
+  /**
+   * Spec 0049, AC-25: the changeReason BMS gets for this move ("On hold, waiting for parts",
+   * "Work resumed", "Hold rejected"). Defaults to bmsChangeReason(move.to).
+   */
+  bmsReason?: string;
 };
 
 /** Spec 0033, AC-3: the open statuses whose issues lose their resolvedAt on the way in. */
@@ -223,6 +229,10 @@ export async function applyStatusMove(
       });
     }
   }
+
+  // Spec 0049, AC-4: leaving On hold other than by M8 ends the open hold under the row lock just
+  // taken; an override to an open status restores the due date before the BMS update below
+  await endHoldWithMove(tx, ticket, move, actor, now, options.auditAt ?? now);
 
   // Spec 0033, AC-11: Open means no mechanic and Assigned at least one, counted under the row lock
   // the update above took, so an assignment saved at the same moment can't slip past it
@@ -378,7 +388,11 @@ export async function applyStatusMove(
 
   // 6. Spec 0029 (child 0003), AC-17 and AC-19: BMS hears of the move the same way. A finished
   // ticket then declines its waiting expedite requests, their answers queued after the update
-  await queueBmsRepairUpdate(tx, ticket.id, bmsChangeReason(move.to));
+  await queueBmsRepairUpdate(
+    tx,
+    ticket.id,
+    options.bmsReason ?? bmsChangeReason(move.to),
+  );
   if (move.to === RepairStatus.CLOSED || move.to === RepairStatus.CANCELLED) {
     await declineWaitingExpedites(
       tx,

@@ -23,6 +23,8 @@ export type DueInput = {
   createdAt: Date;
   dueAt: Date | null;
   closedAt: Date | null;
+  /** Spec 0049, AC-14: the open hold, read while On hold. */
+  holds?: readonly { expectedAt: Date }[];
 };
 
 /** Null for a CANCELLED ticket: blank in a report and never counted in on time %. */
@@ -32,6 +34,11 @@ export function dueResult(
   dueSoonHours: number,
 ): DueResult | null {
   if (ticket.repairStatus === 'CANCELLED') return null;
+  // Spec 0049, AC-14: On hold is Overdue only past its hold's expected date, never Due soon
+  const held = ticket.repairStatus === 'ON_HOLD';
+  if (held && (ticket.holds ?? []).some((h) => h.expectedAt < now)) {
+    return 'OVERDUE';
+  }
   if (!ticket.dueAt) return 'NO_DUE_DATE';
   if (isFinished(ticket.repairStatus)) {
     // A reclosed ticket carries its latest closedAt, so it is judged on that one
@@ -40,6 +47,7 @@ export function dueResult(
       ? 'ON_TIME'
       : 'LATE';
   }
+  if (held) return 'ON_TRACK';
   if (ticket.dueAt.getTime() < now.getTime()) return 'OVERDUE';
   const soon = dueSoonAt(ticket, dueSoonHours);
   if (soon && now.getTime() >= soon.getTime()) return 'DUE_SOON';
@@ -56,11 +64,13 @@ export function onTimePercent(onTime: number, late: number): number | null {
 /** The counts behind a percent tile; none when there is no percent to explain. */
 export function tileRatio(
   tile: { ratio?: { count: string; of: string } },
-  summary: Record<string, number | null>,
+  summary: Record<string, number | string | null>,
 ): { count: number; of: number } | null {
   if (!tile.ratio) return null;
-  const of = summary[tile.ratio.of] ?? 0;
-  return of > 0 ? { count: summary[tile.ratio.count] ?? 0, of } : null;
+  const num = (v: number | string | null | undefined) =>
+    typeof v === 'number' ? v : 0;
+  const of = num(summary[tile.ratio.of]);
+  return of > 0 ? { count: num(summary[tile.ratio.count]), of } : null;
 }
 
 /** The same counts after a written value, so files and messages match the caption. */

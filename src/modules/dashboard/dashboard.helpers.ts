@@ -1,6 +1,7 @@
 import { RepairStatus, type ReferralSource } from '@prisma/client';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import type { PermissionKey } from '../../auth/permissions/catalog';
+import { manilaDay } from '../notifications/notification-catalog';
 import type {
   DashboardSections,
   NeedYouKind,
@@ -26,16 +27,23 @@ export const NEED_YOU_KEYS: readonly PermissionKey[] = [
   'ticket.outsource.approve',
   'ticket.verify',
   'ticket.assign',
+  // Spec 0049, AC-21: Hold to confirm
+  'ticket.hold.approve',
 ];
 
+// Spec 0049, AC-21: parts late after late, on hold too long after approval, hold to confirm
+// after sign off
 export const NEED_YOU_ORDER: readonly NeedYouKind[] = [
   'late',
+  'partsLate',
   'bms',
   'vmms',
   'shopQuote',
   'approval',
+  'holdTooLong',
   'costs',
   'signoff',
+  'holdToConfirm',
   'handoff',
   'noMechanic',
 ];
@@ -327,6 +335,34 @@ export function signoffNeedYouText(
       : 'Waiting for sign off';
   }
   return first ? `${first} finished, ready to sign off` : 'Ready to sign off';
+}
+
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** Spec 0049, AC-21: "Parts late, expected Tue" (another reason: "Late back to work, ..."). */
+export function partsLateNeedYouText(
+  reasonCode: string | null,
+  expectedAt: Date,
+): string {
+  const day = manilaDay(expectedAt);
+  return reasonCode === 'parts'
+    ? `Parts late, expected ${day}`
+    : `Late back from the hold, expected ${day}`;
+}
+
+/** Spec 0049, AC-21: "On hold 9 days, waiting for parts". */
+export function holdTooLongNeedYouText(
+  reasonName: string,
+  startedAt: Date,
+  now: Date,
+): string {
+  const days = Math.floor((now.getTime() - startedAt.getTime()) / 86_400_000);
+  return `On hold ${days} ${days === 1 ? 'day' : 'days'}, ${lower(reasonName)}`;
+}
+
+/** Spec 0049, AC-21: "The mechanic put it on hold, waiting for parts". */
+export function holdToConfirmNeedYouText(reasonName: string): string {
+  return `The mechanic put it on hold, ${lower(reasonName)}`;
 }
 
 export function handoffNeedYouText(requesterName: string | null): string {

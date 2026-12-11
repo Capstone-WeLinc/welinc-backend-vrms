@@ -20,6 +20,8 @@ export const REPAIR_VIEWS = [
   'done',
   // Spec 0038, 0001 AC-13: the dashboard's At outside shops card links here
   'atShop',
+  // Spec 0049, AC-20: every On hold ticket
+  'onhold',
 ] as const;
 export type RepairView = (typeof REPAIR_VIEWS)[number];
 
@@ -67,6 +69,7 @@ export function viewAllowed(view: RepairView, caller: ViewCaller): boolean {
     case 'open':
     case 'signoff':
     case 'atShop':
+    case 'onhold':
       return can('ticket.view_all');
     case 'mine':
       return caller.inRoster;
@@ -112,6 +115,8 @@ export function viewWhere(
           in: [RepairStatus.OUTSOURCED, RepairStatus.PENDING_APPROVAL],
         },
       };
+    case 'onhold':
+      return { repairStatus: RepairStatus.ON_HOLD };
     case 'done':
       // Closed only: a cancelled ticket was never done
       return { AND: [{ repairStatus: RepairStatus.CLOSED }, assignedTo(sub)] };

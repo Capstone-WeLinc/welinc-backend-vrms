@@ -63,6 +63,7 @@ describe('ReportsService', () => {
       'overdue-tickets',
       'repair-tickets',
       'completed-repairs',
+      'holds',
       'repairs-per-vehicle',
       'outsourced-repairs',
     ]);

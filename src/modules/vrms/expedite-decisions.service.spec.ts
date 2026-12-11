@@ -40,14 +40,19 @@ const refusal = (call: Promise<unknown>): Promise<HttpException> =>
   );
 
 function setup(
-  opts: { status?: string; lockedStatus?: string; stampCount?: number } = {},
+  opts: {
+    status?: string;
+    lockedStatus?: string;
+    stampCount?: number;
+    ticketStatus?: RepairStatus;
+  } = {},
 ) {
   const calls: string[] = [];
   const deliveries: { kind: string; payload: Record<string, unknown> }[] = [];
   const ticket = {
     id: 't1',
     repairNumber: 'REP-20261128-0003',
-    repairStatus: RepairStatus.IN_PROGRESS,
+    repairStatus: opts.ticketStatus ?? RepairStatus.IN_PROGRESS,
     priority: 'MEDIUM',
     dueAt: null,
     isUnlocked: false,
@@ -223,6 +228,31 @@ describe('ExpediteDecisionsService.accept (AC-19)', () => {
     );
     expect(setDueAt).toHaveBeenCalledTimes(1);
     expect(repairs.recomputeDueAt).not.toHaveBeenCalled();
+  });
+
+  // Spec 0049, AC-12: a date can't land on a held ticket; an accept with no date can
+  it('answers 409 TICKET_ON_HOLD to an accept with a date on a held ticket', async () => {
+    const { service } = setup({ ticketStatus: RepairStatus.ON_HOLD });
+    const held = await refusal(
+      service.accept(
+        'x1',
+        { priority: 'HIGH', dueAt: DUE, updatedAt: LOADED.toISOString() },
+        admin,
+        defaultAbility(admin),
+      ),
+    );
+    expect(held.getStatus()).toBe(409);
+    expect((held.getResponse() as { code: string }).code).toBe(
+      'TICKET_ON_HOLD',
+    );
+    expect(setDueAt).not.toHaveBeenCalled();
+    const { service: noDate } = setup({ ticketStatus: RepairStatus.ON_HOLD });
+    await noDate.accept(
+      'x1',
+      { priority: 'MEDIUM', updatedAt: LOADED.toISOString() },
+      admin,
+      defaultAbility(admin),
+    );
   });
 
   it('refuses a stale ticket and an answered request', async () => {

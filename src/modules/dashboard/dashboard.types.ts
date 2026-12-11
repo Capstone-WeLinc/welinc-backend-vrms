@@ -87,12 +87,16 @@ export type ChartSection = {
 
 export type NeedYouKind =
   | 'late'
+  // Spec 0049, AC-21
+  | 'partsLate'
   | 'bms'
   | 'vmms'
   | 'shopQuote'
   | 'approval'
+  | 'holdTooLong'
   | 'costs'
   | 'signoff'
+  | 'holdToConfirm'
   | 'handoff'
   | 'noMechanic';
 
@@ -104,6 +108,8 @@ export type NeedYouRow = {
   kind: NeedYouKind;
   text: string;
   since: string;
+  /** Spec 0049, AC-21: a Hold to confirm older than `tickets.hold_confirm_hours` shows amber. */
+  amber?: boolean;
 };
 
 export type NeedYouSection = {

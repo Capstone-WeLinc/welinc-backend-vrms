@@ -125,6 +125,11 @@ function setup(
   const rows = photoRows(opts.photos?.before ?? 1, opts.photos?.after ?? 1);
   const tx = {
     ticketAssignment: { findFirst: jest.fn().mockResolvedValue(null) },
+    // Spec 0049, AC-4: no open hold unless a test says so
+    ticketHold: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+    },
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),
@@ -145,6 +150,7 @@ function setup(
       deleteMany: jest.fn().mockResolvedValue({}),
       createMany: jest.fn().mockResolvedValue({}),
     },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       // count 0 is the race lost inside the transaction
       updateMany: jest.fn().mockResolvedValue({ count: opts.stale ? 0 : 1 }),
@@ -168,6 +174,9 @@ function setup(
     vehicleChange: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
+    // Spec 0049: no ended hold to decide, no hold parts to add
+    ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
+    ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
     repairTicket: {
       findUnique: jest.fn().mockResolvedValue(loaded),
       // Spec 0033, AC-12: the detail's vehicleOpenTicket on a finished ticket

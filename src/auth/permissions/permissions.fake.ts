@@ -27,6 +27,7 @@ const DEFAULTS: Record<PermissionKey, [boolean, boolean, boolean]> = {
   'ticket.outsource': [true, true, false],
   'ticket.outsource.costs': [true, true, false],
   'ticket.outsource.approve': [true, false, false],
+  'ticket.hold.approve': [true, true, false],
   'ticket.checklist.edit': [true, true, true],
   'ticket.files.add': [true, true, true],
   'ticket.documents.add': [true, true, false],

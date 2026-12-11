@@ -71,6 +71,11 @@ function makeTx(
   const calls: string[] = [];
   const tx = {
     timeEntry: fakeTimeEntries(),
+    // Spec 0049, AC-4: no open hold unless a test says so
+    ticketHold: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn().mockResolvedValue({}),
+    },
     knowledgeOffer: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       findUnique: jest.fn().mockResolvedValue(null),
@@ -640,6 +645,43 @@ describe('applyStatusMove', () => {
         }
       },
     );
+  });
+
+  // Spec 0049, AC-25: one BMS update per hold action, with the hold's own text
+  it('sends BMS the bmsReason a hold move passes, once', async () => {
+    const bmsQueued = jest.mocked(queueBmsRepairUpdate);
+    bmsQueued.mockClear();
+    const { tx } = makeTx();
+    await applyStatusMove(
+      tx,
+      ticket(RepairStatus.IN_PROGRESS),
+      move(RepairStatus.IN_PROGRESS, RepairStatus.ON_HOLD),
+      actor,
+      null,
+      NOW,
+      { bmsReason: 'On hold, waiting for parts' },
+    );
+    expect(bmsQueued).toHaveBeenCalledTimes(1);
+    expect(bmsQueued).toHaveBeenCalledWith(
+      tx,
+      'ticket-1',
+      'On hold, waiting for parts',
+    );
+  });
+
+  // Spec 0049, AC-4a: On hold is transferable, so M7 leaves a waiting transfer request alone
+  it('keeps a waiting transfer request through M7', async () => {
+    const { tx, raw } = makeTx();
+    raw.transferRequest.findFirst.mockResolvedValue({ id: 'tr-1' });
+    await applyStatusMove(
+      tx,
+      ticket(RepairStatus.IN_PROGRESS),
+      move(RepairStatus.IN_PROGRESS, RepairStatus.ON_HOLD),
+      actor,
+      null,
+      NOW,
+    );
+    expect(raw.transferRequest.findFirst).not.toHaveBeenCalled();
   });
 
   describe('the VMMS repair event', () => {

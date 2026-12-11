@@ -95,13 +95,21 @@ export async function filtersInWords(
     reasonId: [
       'Reason',
       async (id) =>
-        (
-          await prisma.outsourcedJob.findMany({
-            where: { reasonId: { in: id } },
-            distinct: ['reasonId'],
-            select: { reasonName: true },
-          })
-        ).map((r) => r.reasonName),
+        // Spec 0049, AC-24: the Holds report's reason is a hold reason
+        def.key === 'holds'
+          ? (
+              await prisma.lookupValue.findMany({
+                where: { id: { in: id } },
+                select: { name: true },
+              })
+            ).map((r) => r.name)
+          : (
+              await prisma.outsourcedJob.findMany({
+                where: { reasonId: { in: id } },
+                distinct: ['reasonId'],
+                select: { reasonName: true },
+              })
+            ).map((r) => r.reasonName),
     ],
     verifiedBy: [
       'Verified by',

@@ -131,6 +131,22 @@ export const ERASURE_COPY_COLUMNS: readonly {
     idColumn: 'decided_by_user_id',
     nameColumn: 'decided_by_name',
   },
+  // Spec 0049: who placed, decided or ended a hold
+  {
+    table: 'ticket_holds',
+    idColumn: 'requested_by_user_id',
+    nameColumn: 'requested_by_name',
+  },
+  {
+    table: 'ticket_holds',
+    idColumn: 'decided_by_user_id',
+    nameColumn: 'decided_by_name',
+  },
+  {
+    table: 'ticket_holds',
+    idColumn: 'ended_by_user_id',
+    nameColumn: 'ended_by_name',
+  },
   // Spec 0039, AC-27: who corrected or removed a time entry
   {
     table: 'time_entries',
