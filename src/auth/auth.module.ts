@@ -5,6 +5,7 @@ import SettingsModule from '../settings/settings.module';
 import { AuthVerifyModule } from './verify';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AccountCheck } from './account-check';
+import { PersonActivity } from './person-activity';
 import { PermissionMatrixService } from './permissions/permission-matrix.service';
 import { GarageAccess } from './permissions/garage-access.service';
 import { PermissionsController } from './permissions/permissions.controller';
@@ -23,6 +24,8 @@ import { PermissionSyncJob } from './permissions/sync/permission-sync.job';
   controllers: [PermissionsController],
   providers: [
     AccountCheck,
+    // Spec 0050, AC-27: last active in VRMS, stamped by JwtAuthGuard
+    PersonActivity,
     PermissionsService,
     GarageAccess,
     PermissionMatrixService,

@@ -7,6 +7,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import type { Request, Response, NextFunction } from 'express';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
+import { CORS_ALLOWED_HEADERS } from './cors';
 import { envWarnings, type Env } from './config/env';
 import { mountDocs } from './openapi/docs';
 
@@ -64,13 +65,7 @@ async function bootstrap() {
       callback(null, corsOrigins.includes(origin) || isLocalDevOrigin(origin));
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    // sentry-trace and baggage link a browser crash to the API error behind it (spec 0025, AC-9)
-    allowedHeaders: [
-      'Authorization',
-      'Content-Type',
-      'sentry-trace',
-      'baggage',
-    ],
+    allowedHeaders: [...CORS_ALLOWED_HEADERS],
     credentials: true,
   });
   // VRMS spec 0026: /vrms/docs, on locally and on staging, never in production

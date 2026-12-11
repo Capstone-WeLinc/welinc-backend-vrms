@@ -1,6 +1,7 @@
 import { Controller, Get, Req } from '@nestjs/common';
 import { SettingsService } from '../../settings/settings.service';
 import { Authenticated, RequirePermission } from './permission.decorators';
+import { BackgroundPoll } from '../person-activity';
 import { PermissionMatrixService } from './permission-matrix.service';
 import type { PermittedRequest } from './permissions.guard';
 import { GarageAccess } from './garage-access.service';
@@ -29,6 +30,8 @@ export class PermissionsController {
   // keys of an off module are already removed, and `modules` says which are on. Spec 0027:
   // `inRoster` (an active, assignable roster row) decides the "Assigned to me" sub page.
   @Authenticated()
+  // Spec 0050, AC-27: refetched every 60 s, so it never counts as activity
+  @BackgroundPoll()
   @Get('me')
   async me(@Req() req: PermittedRequest) {
     const keys = this.permissions.keysFor(req.user.roles.map((r) => r.role));

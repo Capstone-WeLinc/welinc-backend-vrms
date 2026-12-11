@@ -18,6 +18,7 @@ import {
   testSigner,
   type TestSigner,
 } from '../verify/testing/test-auth';
+import { BACKGROUND_POLL_KEY, type PersonActivity } from '../person-activity';
 import { JwtAuthGuard } from './jwt-auth.guard';
 
 // Spec 0002, AC-10: the token is checked with welinc-auth's published keys before the account
@@ -42,8 +43,9 @@ afterEach(() => jest.restoreAllMocks());
 function setup(
   authorization: string | undefined,
   handler: () => void = () => undefined,
+  headers: Record<string, string> = {},
 ) {
-  const request: Req = { headers: { authorization } };
+  const request: Req = { headers: { authorization, ...headers } };
   const context = {
     switchToHttp: () => ({ getRequest: () => request }),
     getHandler: () => handler,
@@ -57,12 +59,14 @@ function setup(
   });
   const check = new FakeAccountCheck(mechanic);
   const confirm = jest.spyOn(check, 'confirm');
+  const touch = jest.fn();
   const guard = new JwtAuthGuard(
     verifier,
     check as unknown as AccountCheck,
     new Reflector(),
+    { touch } as unknown as PersonActivity,
   );
-  return { guard, request, context, confirm, check, jwks };
+  return { guard, request, context, confirm, check, jwks, touch };
 }
 
 describe('JwtAuthGuard', () => {
@@ -166,5 +170,57 @@ describe('JwtAuthGuard', () => {
     await expect(b.guard.canActivate(b.context)).rejects.toThrow(
       'User does not have access to this system',
     );
+    expect(b.touch).not.toHaveBeenCalled();
+  });
+
+  // covers: spec 0050 AC-27 (last active: person requests only, background polls excluded)
+  describe('last active touch', () => {
+    it("touches the confirmed person's id, never the token's claim", async () => {
+      const { guard, context, touch } = setup(
+        `Bearer ${await signAccess(signer, { sub: 'token-claim-id' })}`,
+      );
+      await guard.canActivate(context);
+      expect(touch).toHaveBeenCalledWith('confirmed-id');
+    });
+
+    it('skips a @BackgroundPoll() route', async () => {
+      const handler = () => undefined;
+      Reflect.defineMetadata(BACKGROUND_POLL_KEY, true, handler);
+      const { guard, context, touch } = setup(
+        `Bearer ${await signAccess(signer)}`,
+        handler,
+      );
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(touch).not.toHaveBeenCalled();
+    });
+
+    it('skips a request marked X-VRMS-Background: 1, and only that value', async () => {
+      const token = `Bearer ${await signAccess(signer)}`;
+      const marked = setup(token, undefined, { 'x-vrms-background': '1' });
+      await marked.guard.canActivate(marked.context);
+      expect(marked.touch).not.toHaveBeenCalled();
+
+      const other = setup(token, undefined, { 'x-vrms-background': 'true' });
+      await other.guard.canActivate(other.context);
+      expect(other.touch).toHaveBeenCalledTimes(1);
+    });
+
+    it('skips public and service routes and refused tokens', async () => {
+      const handler = () => undefined;
+      Reflect.defineMetadata(SERVICE_ROUTE_KEY, 'x.read', handler);
+      const service = setup(undefined, handler);
+      await service.guard.canActivate(service.context);
+      expect(service.touch).not.toHaveBeenCalled();
+
+      const serviceToken = await signAccess(signer, {
+        sub: 'client:vmms',
+        client_id: 'vmms',
+        token_use: 'service',
+        scope: 'x',
+      });
+      const refused = setup(`Bearer ${serviceToken}`);
+      await refused.guard.canActivate(refused.context).catch(() => undefined);
+      expect(refused.touch).not.toHaveBeenCalled();
+    });
   });
 });
