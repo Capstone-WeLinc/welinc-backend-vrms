@@ -54,6 +54,7 @@ const suite = dbUrl ? describe : describe.skip;
 /** The controllers whose routes take a repair ticket id (or an attachment of one). */
 const TICKET_CONTROLLERS = new Set([
   'RepairsController',
+  'HoldsController',
   'TimeLogController',
   'TransferRequestsController',
   'OutsourcingController',
@@ -78,6 +79,7 @@ const TICKET_ROUTES: Record<string, AppAction> = {
   'PUT /vrms/repairs/:id/issues/:issueId/fix-note': 'verify',
   'PUT /vrms/repairs/:id/issues/:issueId/steps': 'editChecklist',
   'PATCH /vrms/repairs/:id/costs': 'editCosts',
+  'POST /vrms/repairs/:id/move-garage': 'assign',
   'PUT /vrms/repairs/:id/assignments': 'assign',
   'POST /vrms/repairs/:id/assignments': 'assign',
   'PATCH /vrms/repairs/:id/details': 'edit',
@@ -116,6 +118,13 @@ const TICKET_ROUTES: Record<string, AppAction> = {
   'PUT /vrms/ai/suggestions/:id/flag': 'read',
   'DELETE /vrms/ai/suggestions/:id/flag': 'read',
   'POST /vrms/ai/suggestions/:id/review': 'read',
+  'POST /vrms/repairs/:id/holds': 'approveHold',
+  'POST /vrms/repairs/:id/holds/:holdId/confirm': 'approveHold',
+  'POST /vrms/repairs/:id/holds/:holdId/reject': 'approveHold',
+  'POST /vrms/repairs/:id/holds/current/resume': 'approveHold',
+  'PATCH /vrms/repairs/:id/holds/current': 'approveHold',
+  'POST /vrms/repairs/:id/hold-parts/add': 'editCosts',
+  'GET /vrms/repairs/:id/hold-parts': 'read',
 };
 
 /**
@@ -281,6 +290,7 @@ suite('ticket route HTTP sweep (spec 0046, item 7)', () => {
   let timeEntryId = '';
   let transferRequestId = '';
   let attachmentId = '';
+  const holdId = randomUUID();
   let suggestionId = '';
   let savedSuggestion: SavedSuggestion | null = null;
 
@@ -1060,6 +1070,7 @@ suite('ticket route HTTP sweep (spec 0046, item 7)', () => {
     return pattern
       .replace(':ticketId', ticketId)
       .replace(':id', ticketId)
+      .replace(':holdId', holdId)
       .replace(':issueId', issueId)
       .replace(':stepId', stepId)
       .replace(':entryId', timeEntryId)
@@ -1074,6 +1085,7 @@ suite('ticket route HTTP sweep (spec 0046, item 7)', () => {
       case 'GET /vrms/repairs/:id/due-date/automatic':
       case 'GET /vrms/repairs/:id/outsource/context':
       case 'GET /vrms/repairs/:id/attachments':
+      case 'GET /vrms/repairs/:id/hold-parts':
       case 'DELETE /vrms/repairs/:id/attachments/:attachmentId':
       case 'GET /vrms/ai/tickets/:ticketId/suggestions':
       case 'DELETE /vrms/ai/suggestions/:id/flag':
@@ -1290,6 +1302,47 @@ suite('ticket route HTTP sweep (spec 0046, item 7)', () => {
       case 'POST /vrms/repairs/:id/outsource/bring-back':
         return {
           reason: 'Shop turnaround is longer than needed',
+          lastUpdatedAt: ticketUpdatedAt,
+        };
+
+      case 'POST /vrms/repairs/:id/move-garage':
+        return {
+          garageId: garageM.id,
+          reason: 'Moving the ticket to the other garage',
+          keepMechanics: false,
+          lastUpdatedAt: ticketUpdatedAt,
+        };
+
+      case 'POST /vrms/repairs/:id/holds':
+        return {
+          reasonId: randomUUID(),
+          expectedAt: new Date(now + 2 * 86_400_000).toISOString(),
+          parts: [{ name: 'Brake pads', quantity: 2 }],
+          lastUpdatedAt: ticketUpdatedAt,
+        };
+
+      case 'POST /vrms/repairs/:id/holds/:holdId/confirm':
+        return { lastUpdatedAt: ticketUpdatedAt };
+
+      case 'POST /vrms/repairs/:id/holds/:holdId/reject':
+        return {
+          reason: 'Parts are already in stock',
+          lastUpdatedAt: ticketUpdatedAt,
+        };
+
+      case 'POST /vrms/repairs/:id/holds/current/resume':
+        return { lastUpdatedAt: ticketUpdatedAt };
+
+      case 'PATCH /vrms/repairs/:id/holds/current':
+        return {
+          expectedAt: new Date(now + 3 * 86_400_000).toISOString(),
+          reason: 'Supplier moved the delivery date',
+          lastUpdatedAt: ticketUpdatedAt,
+        };
+
+      case 'POST /vrms/repairs/:id/hold-parts/add':
+        return {
+          lines: [{ holdPartId: randomUUID(), unitCost: 100, quantity: 1 }],
           lastUpdatedAt: ticketUpdatedAt,
         };
 

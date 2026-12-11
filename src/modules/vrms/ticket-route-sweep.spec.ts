@@ -30,6 +30,7 @@ const CHIEF_ID = 'cccccccc-0000-4000-8000-000000000003';
 /** The controllers whose routes take a repair ticket id (or an attachment of one). */
 const TICKET_CONTROLLERS = new Set([
   'RepairsController',
+  'HoldsController',
   'TimeLogController',
   'TransferRequestsController',
   'OutsourcingController',
@@ -93,6 +94,13 @@ const TICKET_ROUTES: Record<string, AppAction> = {
   'PUT /vrms/ai/suggestions/:id/flag': 'read',
   'DELETE /vrms/ai/suggestions/:id/flag': 'read',
   'POST /vrms/ai/suggestions/:id/review': 'read',
+  'POST /vrms/repairs/:id/holds': 'approveHold',
+  'POST /vrms/repairs/:id/holds/:holdId/confirm': 'approveHold',
+  'POST /vrms/repairs/:id/holds/:holdId/reject': 'approveHold',
+  'POST /vrms/repairs/:id/holds/current/resume': 'approveHold',
+  'PATCH /vrms/repairs/:id/holds/current': 'approveHold',
+  'POST /vrms/repairs/:id/hold-parts/add': 'editCosts',
+  'GET /vrms/repairs/:id/hold-parts': 'read',
 };
 
 /**
@@ -214,6 +222,8 @@ describe('ticket route sweep (spec 0046, item 7)', () => {
           'ticket.verify',
           'ticket.edit',
           'ticket.work',
+          'ticket.hold.approve',
+          'ticket.costs.edit',
         ]),
         [MARIKINA],
       );
