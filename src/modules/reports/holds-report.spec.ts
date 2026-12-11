@@ -263,12 +263,15 @@ describe('Holds report preview and files', () => {
 
 describe('duration text (spec 0049, AC-24)', () => {
   it.each([
-    [0, '0 h'],
-    [59, '0 h'],
-    [300, '5 h'],
-    [24 * 60, '1 d 0 h'],
+    [0, '0 min'],
+    [45, '45 min'],
+    [120, '2 h'],
+    [5 * 60 + 20, '5 h 20 min'],
+    [24 * 60, '1 d'],
+    [3 * 24 * 60 + 59, '3 d'],
     [(2 * 24 + 5) * 60 + 30, '2 d 5 h'],
-    [-10, '0 h'],
+    [-10, '0 min'],
+    [Number.NaN, '0 min'],
   ])('%i minutes read "%s"', (minutes, text) => {
     expect(durationText(minutes)).toBe(text);
   });
