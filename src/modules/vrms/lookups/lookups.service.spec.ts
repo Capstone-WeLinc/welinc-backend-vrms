@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import {
   BadRequestException,
   ConflictException,
@@ -190,5 +191,26 @@ describe('LookupsService', () => {
     });
     await service.update('hold_reason', 'v9', { isActive: false }, admin);
     expect(tx.lookupValue.update).toHaveBeenCalled();
+  });
+
+  // Spec 0049: the web and the phone read a hold reason's code from the list
+  it('returns each value with its code', async () => {
+    const values = [
+      {
+        id: 'r1',
+        name: 'Waiting for parts',
+        code: 'parts',
+        isActive: true,
+        sortOrder: 10,
+      },
+    ];
+    const findMany = jest.fn((args: Prisma.LookupValueFindManyArgs) =>
+      Promise.resolve(args && values),
+    );
+    const prisma = { lookupValue: { findMany } };
+    const service = new LookupsService(prisma as unknown as PrismaService);
+    const listed = await service.listActive('hold_reason');
+    expect(findMany.mock.calls[0][0].select).toMatchObject({ code: true });
+    expect(listed[0].code).toBe('parts');
   });
 });

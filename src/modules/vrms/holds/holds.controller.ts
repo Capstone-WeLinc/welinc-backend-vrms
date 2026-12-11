@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
@@ -26,7 +28,9 @@ import {
   ResumeHoldDto,
   StartHoldDto,
 } from '../dto/holds.dto';
+import { PickedGarageQueryDto } from '../dto/picked-garage-query.dto';
 import { TicketDetailResponse } from '../repairs.response';
+import { HoldListsService } from './hold-lists.service';
 import { HoldPartsService } from './hold-parts.service';
 import { HoldsService } from './holds.service';
 
@@ -44,7 +48,19 @@ export class HoldsController {
   constructor(
     private readonly holds: HoldsService,
     private readonly parts: HoldPartsService,
+    private readonly lists: HoldListsService,
   ) {}
+
+  // AC-18: the hold part lines this ticket offers as cost lines; whoever may read the ticket
+  @ApiErrors(404, [null])
+  @RequirePermission('ticket.view', 'ticket.view_all')
+  @Get('hold-parts')
+  partsToAdd(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.lists.partsToAdd(id, ability);
+  }
 
   // AC-5: an assigned caller with ticket.work, or ticket.hold.approve; the service checks which
   @ApiCreatedResponse({ type: TicketDetailResponse })
@@ -146,5 +162,26 @@ export class HoldsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.parts.add(id, dto, req.user, ability);
+  }
+}
+
+/**
+ * Spec 0049, AC-23: the holds the caller may still confirm or reject, open or ended (the chief's
+ * To check list on the phone).
+ */
+@ApiTags('Holds')
+@ApiUserToken()
+@ApiGenericErrors()
+@Controller('vrms/holds')
+export class HoldListsController {
+  constructor(private readonly lists: HoldListsService) {}
+
+  @RequirePermission('ticket.hold.approve')
+  @Get('to-decide')
+  toDecide(
+    @CurrentAbility() ability: AppAbility,
+    @Query() query: PickedGarageQueryDto,
+  ) {
+    return this.lists.toDecide(ability, query.garageId);
   }
 }

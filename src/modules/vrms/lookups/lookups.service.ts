@@ -24,9 +24,11 @@ export const LOOKUP_CODED = {
 } as const;
 const SORT_STEP = 10;
 
+// Spec 0049, AC-1: `code` marks a value the rules read (hold reasons); null for the rest
 const valueSelect = {
   id: true,
   name: true,
+  code: true,
   isActive: true,
   sortOrder: true,
 } as const;
@@ -106,12 +108,16 @@ export class LookupsService {
       this.prisma.$transaction(async (tx) => {
         const found = await tx.lookupValue.findFirst({
           where: { id, list },
-          select: { ...valueSelect, code: true },
+          select: valueSelect,
         });
         if (!found) throw new NotFoundException('Value not found');
-        const { code, ...current } = found;
+        const current = found;
         // Spec 0049, AC-1: a coded value may be renamed, never retired
-        if (code != null && dto.isActive === false && current.isActive) {
+        if (
+          current.code != null &&
+          dto.isActive === false &&
+          current.isActive
+        ) {
           throw new ConflictException(LOOKUP_CODED);
         }
 
