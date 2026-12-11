@@ -119,7 +119,7 @@ describe('planFleetLink', () => {
     expect(plan.vehicles.unmatched).toEqual([]);
   });
 
-  it('leaves a linked row whose VMMS record is gone to the reconcile, never archiving it here', () => {
+  it('archives nothing linked when a VMMS list comes back empty (an outage, not a deletion)', () => {
     const plan = planFleetLink(
       {
         garages: [],
@@ -129,6 +129,29 @@ describe('planFleetLink', () => {
     );
     expect(plan.vehicles.unmatched).toEqual([]);
     expect(plan.vehicles.matches).toEqual([]);
+  });
+
+  it('archives a linked row whose VMMS record is gone with no same-name record (VMMS deleted it)', () => {
+    const plan = planFleetLink(
+      {
+        garages: [
+          g('lg1', 'Marikina', { vmmsGarageId: 'G1' }),
+          g('lg2', 'Sample3', { vmmsGarageId: 'GONE', tickets: 14 }),
+        ],
+        vehicles: [
+          v('lv1', 'ABC 1234', { vmmsVehicleId: 'V1' }),
+          v('lv2', 'SAMPLE2', { vmmsVehicleId: 'GONE' }),
+        ],
+      },
+      {
+        garages: [{ id: 'G1', name: 'Marikina' }],
+        vehicles: [fv('V1', 'ABC 1234')],
+      },
+    );
+    expect(plan.garages.unmatched.map((x) => x.id)).toEqual(['lg2']);
+    expect(plan.vehicles.unmatched.map((x) => x.id)).toEqual(['lv2']);
+    expect(plan.garages.matches.map((m) => m.local.id)).toEqual(['lg1']);
+    expect(describeLinkPlan(plan).join('\n')).toContain('Sample3 (14 tickets)');
   });
 
   it('moves a link whose VMMS record is gone to the record with the same name (VMMS reseeded it)', () => {
