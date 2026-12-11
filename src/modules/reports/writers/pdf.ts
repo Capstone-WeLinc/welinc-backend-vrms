@@ -29,6 +29,8 @@ export type PdfContent = {
   columns: FileColumn[];
   rows: FileRow[];
   totals: FileRow | null;
+  /** Spec 0049, AC-24: a breakdown table printed after the main one */
+  breakdown?: { title: string; columns: FileColumn[]; rows: FileRow[] } | null;
 };
 
 export function pdfCell(
@@ -62,7 +64,6 @@ export async function buildReportPdf(content: PdfContent): Promise<Uint8Array> {
   doc.setTitle(winAnsi(content.title));
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const width = (WIDTH - 2 * MARGIN) / content.columns.length;
   const numeric = ['peso', 'int', 'decimal', 'percent'];
 
   let page: PDFPage;
@@ -75,8 +76,13 @@ export async function buildReportPdf(content: PdfContent): Promise<Uint8Array> {
     color = INK,
   ) => page.drawText(winAnsi(value), { x, y, size, font, color });
 
-  const cells = (values: string[], font: PDFFont) => {
-    content.columns.forEach((c, i) => {
+  const cells = (
+    values: string[],
+    font: PDFFont,
+    columns = content.columns,
+  ) => {
+    const width = (WIDTH - 2 * MARGIN) / columns.length;
+    columns.forEach((c, i) => {
       const value = fit(values[i], font, width - 6);
       const x = MARGIN + i * width;
       const right = numeric.includes(c.type)
@@ -87,10 +93,11 @@ export async function buildReportPdf(content: PdfContent): Promise<Uint8Array> {
     y -= LINE;
   };
 
-  const header = () => {
+  const header = (columns = content.columns) => {
     cells(
-      content.columns.map((c) => c.label),
+      columns.map((c) => c.label),
       bold,
+      columns,
     );
     page.drawLine({
       start: { x: MARGIN, y: y + LINE - 4 },
@@ -126,18 +133,30 @@ export async function buildReportPdf(content: PdfContent): Promise<Uint8Array> {
   y -= 36;
   header();
 
-  const line = (row: FileRow, font: PDFFont) => {
+  const line = (row: FileRow, font: PDFFont, columns = content.columns) => {
     if (y < MARGIN + LINE) {
       newPage();
-      header();
+      header(columns);
     }
     cells(
-      content.columns.map((c) => pdfCell(row[c.id] ?? null, c.type)),
+      columns.map((c) => pdfCell(row[c.id] ?? null, c.type)),
       font,
+      columns,
     );
   };
   for (const row of content.rows) line(row, regular);
   if (content.totals) line(content.totals, bold);
+
+  // Spec 0049, AC-24: the breakdown as its own section, its title kept with its header
+  const extra = content.breakdown;
+  if (extra) {
+    if (y < MARGIN + LINE * 4) newPage();
+    else y -= LINE;
+    text(extra.title, MARGIN, bold, 11);
+    y -= 18;
+    header(extra.columns);
+    for (const row of extra.rows) line(row, regular, extra.columns);
+  }
 
   const pages = doc.getPages();
   pages.forEach((p, i) => {

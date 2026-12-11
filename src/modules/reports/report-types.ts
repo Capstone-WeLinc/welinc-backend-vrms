@@ -15,7 +15,9 @@ export type ColumnType =
   | 'percent'
   | 'plate'
   | 'status'
-  | 'priority';
+  | 'priority'
+  // Spec 0049, AC-24: whole minutes, read as days and hours ("2 d 5 h")
+  | 'duration';
 
 export type ReportGroup = 'Daily operations' | 'Repairs' | 'Costs' | 'People';
 
@@ -32,6 +34,8 @@ export type FilterName =
   | 'reasonId'
   | 'verifiedBy'
   | 'dueResult'
+  // Spec 0049, AC-24: the Holds report's PENDING, CONFIRMED or REJECTED
+  | 'decision'
   | 'repeatRepair'
   | 'fixedFirstTime'
   | 'dateBy'
@@ -122,7 +126,7 @@ export type ReportDefinition = {
   title: string;
   description: string;
   group: ReportGroup;
-  dateBasis: 'created' | 'closed' | 'due' | 'sent' | 'none';
+  dateBasis: 'created' | 'closed' | 'due' | 'sent' | 'started' | 'none';
   filters: FilterName[];
   /** The values the dueResult filter takes on this report */
   dueResults?: string[];
@@ -141,10 +145,27 @@ export type ReportDefinition = {
   source(ctx: ReportContext): Prisma.Sql;
   /** Excel also gets an Issues sheet for the exported tickets; "_id" is then the ticket id */
   issuesSheet?: boolean;
+  /** Numbers, or text for a text tile (spec 0049's top reason) */
   summarize(
     tx: Prisma.TransactionClient,
     ctx: ReportContext,
-  ): Promise<Record<string, number | null>>;
+  ): Promise<Record<string, number | string | null>>;
   /** Repair costs only: the bold last row */
   totals?(tx: Prisma.TransactionClient, ctx: ReportContext): Promise<ReportRow>;
+  /**
+   * Spec 0049, AC-24: an optional small table under the summary strip (the Holds report's "Time
+   * on hold by reason"), under the same filters. The preview returns it, Excel writes it as its
+   * own sheet and the PDF as a section after the table.
+   */
+  breakdown?(
+    tx: Prisma.TransactionClient,
+    ctx: ReportContext,
+  ): Promise<ReportBreakdown>;
+};
+
+/** Spec 0049, AC-24: a report's breakdown table. */
+export type ReportBreakdown = {
+  title: string;
+  columns: { id: string; label: string; type: ColumnType }[];
+  rows: ReportRow[];
 };

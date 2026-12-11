@@ -32,6 +32,7 @@ export type ReportQuery = Record<string, string | undefined>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SOURCING = ['in_house', 'outsourced'];
+const HOLD_DECISIONS = ['PENDING', 'CONFIRMED', 'REJECTED'];
 
 /** Every filter name a request may carry; one the report doesn't support is ignored (AC-34). */
 const FILTER_NAMES: FilterName[] = [
@@ -46,6 +47,7 @@ const FILTER_NAMES: FilterName[] = [
   'reasonId',
   'verifiedBy',
   'dueResult',
+  'decision',
   'repeatRepair',
   'fixedFirstTime',
 ];
@@ -124,6 +126,12 @@ function checkValues(
     case 'dueResult':
       if (values.some((v) => !def.dueResults?.includes(v))) {
         badRequest('dueResult holds an unknown value.');
+      }
+      return values;
+    // Spec 0049, AC-24
+    case 'decision':
+      if (values.some((v) => !HOLD_DECISIONS.includes(v))) {
+        badRequest('decision is PENDING, CONFIRMED or REJECTED.');
       }
       return values;
     case 'repeatRepair':

@@ -84,6 +84,20 @@ export const DUE_SOURCE = Prisma.sql`CASE t.due_at_source WHEN 'MANUAL' THEN 'Se
   WHEN 'OUTSOURCE' THEN 'Shop return' WHEN 'PRIORITY' THEN 'Automatic'
   WHEN 'ISSUE_TYPE' THEN 'Automatic' END`;
 
+/**
+ * Spec 0049, AC-24: whole minutes a hold `h` lasted, an open one counted to now. Used per hold
+ * (the Holds report) and summed per ticket (Repair tickets).
+ */
+export const holdMinutes = (ctx: Pick<ReportContext, 'now'>) =>
+  Prisma.sql`FLOOR(EXTRACT(EPOCH FROM (COALESCE(h.ended_at, ${ctx.now}::timestamptz) - h.started_at)) / 60)`;
+
+/** Spec 0049, AC-24: `t`'s holds that were not rejected: their total minutes and their count. */
+export const ticketHoldMinutes = (ctx: Pick<ReportContext, 'now'>) =>
+  Prisma.sql`(SELECT COALESCE(SUM(${holdMinutes(ctx)}), 0)::int FROM ticket_holds h
+    WHERE h.repair_ticket_id = t.id AND h.decision <> 'REJECTED')`;
+export const TICKET_HOLD_COUNT = Prisma.sql`(SELECT COUNT(*)::int FROM ticket_holds h
+  WHERE h.repair_ticket_id = t.id AND h.decision <> 'REJECTED')`;
+
 /** Spec 0049, AC-14: the expected date of `t`'s open hold (null when none). */
 export const OPEN_HOLD_EXPECTED = Prisma.sql`(SELECT h.expected_at FROM ticket_holds h
   WHERE h.repair_ticket_id = t.id AND h.ended_at IS NULL LIMIT 1)`;

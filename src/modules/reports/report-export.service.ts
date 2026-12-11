@@ -38,7 +38,7 @@ import type { ReportContext, ReportDefinition } from './report-types';
 import { fileName, filtersInWords } from './report-words';
 import { csvHeader, csvRows } from './writers/csv';
 import { manilaDateTime, type FileRow } from './writers/format';
-import { buildReportPdf, pdfCell } from './writers/pdf';
+import { buildReportPdf, pdfCell, type PdfContent } from './writers/pdf';
 import { XlsxFile } from './writers/xlsx';
 
 // Spec 0041, AC-18 to AC-25: the file holds the preview's rows, columns, sort and money rules,
@@ -295,6 +295,9 @@ export class ReportExportService {
         columns,
         rows,
         totals,
+        breakdown: def.breakdown
+          ? ((await def.breakdown(tx, ctx)) as PdfContent['breakdown'])
+          : null,
       });
       send();
       res.end(Buffer.from(bytes));
@@ -333,6 +336,13 @@ export class ReportExportService {
         after = batch.next;
         await drain(out, res);
       }
+    }
+    // Spec 0049, AC-24: the breakdown as its own sheet, under the same filters
+    if (def.breakdown) {
+      check();
+      const extra = await def.breakdown(tx, ctx);
+      book.startSheet(extra.title, extra.columns);
+      book.rows(extra.rows as FileRow[]);
     }
     const hidden = def.columns.filter((c) => !holdsAll(ability, c.requires));
     await book.finish([

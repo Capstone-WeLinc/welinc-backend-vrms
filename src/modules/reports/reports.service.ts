@@ -125,17 +125,19 @@ export class ReportsService {
       },
     );
 
-    const { rows, total, summary, totalsRow } = await this.prisma.$transaction(
-      async (tx) => {
-        await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-        const total = await countRows(tx, def, ctx);
-        const rows = total > 0 ? await pageRows(tx, def, ctx) : [];
-        const summary = await def.summarize(tx, ctx);
-        const totalsRow = def.totals ? await def.totals(tx, ctx) : null;
-        return { rows, total, summary, totalsRow };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
-    );
+    const { rows, total, summary, totalsRow, breakdown } =
+      await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+          const total = await countRows(tx, def, ctx);
+          const rows = total > 0 ? await pageRows(tx, def, ctx) : [];
+          const summary = await def.summarize(tx, ctx);
+          const totalsRow = def.totals ? await def.totals(tx, ctx) : null;
+          const breakdown = def.breakdown ? await def.breakdown(tx, ctx) : null;
+          return { rows, total, summary, totalsRow, breakdown };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
 
     const ids = ctx.columns.map((c) => c.id);
     return {
@@ -165,6 +167,8 @@ export class ReportsService {
       totalsRow:
         totalsRow &&
         Object.fromEntries(ids.map((id) => [id, totalsRow[id] ?? null])),
+      // Spec 0049, AC-24: present only on a report that has one
+      ...(breakdown && { breakdown }),
     };
   }
 }

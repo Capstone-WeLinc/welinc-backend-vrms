@@ -20,6 +20,8 @@ import {
   PRIORITY_RANK,
   SHOP_NAME,
   TICKET_FROM,
+  TICKET_HOLD_COUNT,
+  ticketHoldMinutes,
   ticketWhere,
 } from './ticket-sql';
 
@@ -56,7 +58,8 @@ function source(ctx: ReportContext): Prisma.Sql {
       t.odometer AS "odometer", t.reported_by_name AS "reportedBy",
       CASE WHEN ${isRepeatTicketSql(ctx.filters.categoryId)} THEN 'Yes' ELSE 'No' END AS "repeatRepair",
       ${DUE_SOURCE} AS "dueSource", t.last_activity_at AS "lastActivity",
-      t.cancellation_reason AS "cancellationReason"
+      t.cancellation_reason AS "cancellationReason",
+      ${ticketHoldMinutes(ctx)} AS "timeOnHold", ${TICKET_HOLD_COUNT} AS "holdCount"
     ${TICKET_FROM}
     LEFT JOIN drivers d ON d.id = t.driver_id
     WHERE ${allOf(parts)}`;
@@ -124,6 +127,9 @@ export const repairTickets: ReportDefinition = {
       ...OPTIONAL,
       sortable: false,
     }),
+    // Spec 0049, AC-24: holds not rejected, an open one counted to now
+    column('timeOnHold', 'Time on hold', 'duration', OPTIONAL),
+    column('holdCount', 'Holds', 'int', OPTIONAL),
   ],
   defaultSort: { key: 'created', dir: 'desc' },
   sorts: {
@@ -153,6 +159,8 @@ export const repairTickets: ReportDefinition = {
     repeatRepair: { column: 'repeatRepair', cast: 'text' },
     dueSource: { column: 'dueSource', cast: 'text' },
     lastActivity: { column: 'lastActivity', cast: 'timestamptz' },
+    timeOnHold: { column: 'timeOnHold', cast: 'int4' },
+    holdCount: { column: 'holdCount', cast: 'int4' },
   },
   summary: [
     { id: 'tickets', label: 'Tickets', type: 'int' },

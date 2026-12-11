@@ -24,6 +24,13 @@ export function codeLabel(code: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Spec 0049, AC-24: whole minutes as days and hours, "2 d 5 h", "5 h"; under an hour "0 h". */
+export function durationText(minutes: number): string {
+  const hours = Math.floor(Math.max(0, minutes) / 60);
+  const days = Math.floor(hours / 24);
+  return days > 0 ? `${days} d ${hours % 24} h` : `${hours} h`;
+}
+
 /** The plain text of a cell, numbers without separators; empty for null. */
 export function cellText(
   value: string | number | null,
@@ -38,6 +45,8 @@ export function cellText(
     case 'status':
     case 'priority':
       return codeLabel(String(value));
+    case 'duration':
+      return durationText(Number(value));
     default:
       return String(value);
   }

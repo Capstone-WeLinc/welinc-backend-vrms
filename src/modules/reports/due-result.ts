@@ -64,11 +64,13 @@ export function onTimePercent(onTime: number, late: number): number | null {
 /** The counts behind a percent tile; none when there is no percent to explain. */
 export function tileRatio(
   tile: { ratio?: { count: string; of: string } },
-  summary: Record<string, number | null>,
+  summary: Record<string, number | string | null>,
 ): { count: number; of: number } | null {
   if (!tile.ratio) return null;
-  const of = summary[tile.ratio.of] ?? 0;
-  return of > 0 ? { count: summary[tile.ratio.count] ?? 0, of } : null;
+  const num = (v: number | string | null | undefined) =>
+    typeof v === 'number' ? v : 0;
+  const of = num(summary[tile.ratio.of]);
+  return of > 0 ? { count: num(summary[tile.ratio.count]), of } : null;
 }
 
 /** The same counts after a written value, so files and messages match the caption. */

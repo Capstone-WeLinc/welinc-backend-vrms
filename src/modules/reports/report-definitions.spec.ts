@@ -33,13 +33,14 @@ const everything = ability(
 const columnsOf = (key: string, a = everything) =>
   buildContext(findReport(key)!, {}, a, ME, now, 24).columns.map((c) => c.id);
 
-describe('the eight definitions (spec 0041)', () => {
-  it('lists the eight keys', () => {
+describe('the definitions (spec 0041, spec 0049 adds Holds)', () => {
+  it('lists the nine keys', () => {
     expect(REPORT_DEFINITIONS.map((d) => d.key)).toEqual([
       'active-repairs',
       'overdue-tickets',
       'repair-tickets',
       'completed-repairs',
+      'holds',
       'repairs-per-vehicle',
       'repair-costs',
       'outsourced-repairs',
@@ -153,6 +154,7 @@ describe('summary tiles (spec 0041, Headline per report)', () => {
       'repair-costs': 'totalSpend',
       'mechanic-workload': 'closed',
       'outsourced-repairs': 'jobs',
+      holds: 'holds',
     });
   });
 
