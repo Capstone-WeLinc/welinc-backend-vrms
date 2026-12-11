@@ -23,7 +23,6 @@ const person = (fields: Partial<DirectoryUser> = {}): DirectoryUser => ({
   deleted: false,
   erased: false,
   roles: ['CHIEF_MECHANIC'],
-  temporaryRoles: [],
   updatedAt: '2026-11-13T00:00:00.000Z',
   ...fields,
 });
@@ -79,27 +78,15 @@ describe('applyPerson', () => {
     );
   });
 
-  it('keeps a temporary grant, and only the roles it covers as temporary', async () => {
+  it('writes no temporary roles, whatever an older welinc-auth still sends', async () => {
     const tx = fakeTx();
     await applyPerson(
       tx as never,
-      person({
-        roles: ['MECHANIC', 'ADMIN'],
-        temporaryRoles: ['ADMIN', 'VMMS_ONLY'],
-      }),
+      {
+        ...person({ roles: ['MECHANIC', 'ADMIN'] }),
+        temporaryRoles: ['ADMIN'],
+      } as never,
     );
-    expect(tx.vrmsPerson.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({
-          temporaryRoles: ['ADMIN'],
-        }) as unknown,
-      }),
-    );
-  });
-
-  it('reads a missing temporaryRoles (an older welinc-auth) as none', async () => {
-    const tx = fakeTx();
-    await applyPerson(tx as never, person({ temporaryRoles: undefined }));
     expect(tx.vrmsPerson.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         update: expect.objectContaining({ temporaryRoles: [] }) as unknown,
@@ -134,16 +121,6 @@ describe('applyPerson', () => {
       u: [person().id],
       r: true,
     });
-  });
-
-  it('signals a temporary role change too', async () => {
-    const tx = fakeTx();
-    tx.vrmsPerson.findUnique.mockResolvedValueOnce({
-      roles: ['CHIEF_MECHANIC'],
-      temporaryRoles: ['CHIEF_MECHANIC'],
-    });
-    await applyPerson(tx as never, person());
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
   it('sends nothing when the roles are the same, in any order, or the person is new', async () => {
@@ -238,7 +215,6 @@ describe('toTeamPerson', () => {
         email: 'crew.one@welinc.com',
         picture: null,
         roles: ['MECHANIC'],
-        temporaryRoles: [],
         isActive: true,
         deleted: false,
       }),
@@ -266,7 +242,6 @@ describe('toTeamPerson', () => {
       email: 'crew.one@welinc.com',
       picture: null,
       roles: ['MECHANIC'],
-      temporaryRoles: [],
       isActive: false,
       deleted: false,
       lastActiveAt: new Date('2026-12-10T00:31:00.000Z'),

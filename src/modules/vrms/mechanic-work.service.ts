@@ -19,10 +19,7 @@ import {
   type LeaveReason,
   type RowActor,
 } from './audit-events';
-import {
-  permanentRoles,
-  type DirectoryUser,
-} from './directory/auth-directory.client';
+import { type DirectoryUser } from './directory/auth-directory.client';
 import { MechanicRoster } from './mechanic-roster.service';
 import { OPEN_STATUSES, RELEASABLE_STATUSES } from './ticket-statuses';
 import { applyStatusMove } from './apply-status-move';
@@ -620,7 +617,7 @@ export function leaveReason(user: DirectoryUser): ReleaseReason | null {
   if (!user.isActive) return 'DEACTIVATED';
   // Suite spec 0018 child 0002, AC-33: losing ticket.assignable keeps their open tickets; only
   // leaving VRMS altogether (no permanent VRMS role) releases them
-  return permanentRoles(user).length > 0 ? null : 'ROLE_REMOVED';
+  return user.roles.length > 0 ? null : 'ROLE_REMOVED';
 }
 
 /**
