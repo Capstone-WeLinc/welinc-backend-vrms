@@ -33,6 +33,7 @@ import { seedReports } from './seeds/reports.seed';
 import { embedIssues } from './seeds/ai.seed';
 import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
 import { seedTimeLog } from './seeds/time-log.seed';
+import { seedHolds } from './seeds/holds.seed';
 import { seedDueResults } from './seeds/due-results.seed';
 import {
   seedKnownFixes,
@@ -265,6 +266,8 @@ async function main() {
   await seedAiSuggestions(prisma, now);
   // Spec 0039, AC-33: last of all draws. Running clocks count from the real clock, not the story's
   await seedTimeLog(prisma, now, Date.now());
+  // Spec 0049, AC-27: a hold row for every hold the story tells; no draws, so it can come last
+  await seedHolds(prisma, now);
   embedIssues();
 
   console.log('Database seeded successfully!');
