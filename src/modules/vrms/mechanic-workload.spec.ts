@@ -81,6 +81,8 @@ describe('MechanicWorkService workload and openTickets', () => {
       mechanicId: null,
       tickets: [],
       elsewhere: 0,
+      current: null,
+      lastJobDoneAt: null,
     });
     expect(prisma.repairTicket.findMany).not.toHaveBeenCalled();
   });
@@ -92,11 +94,17 @@ describe('MechanicWorkService workload and openTickets', () => {
       repairNumber: `REP-${id}`,
       repairStatus,
       updatedAt,
-      vehicle: { plateNumber: 'ABC 1234' },
+      statusChangedAt: updatedAt,
+      garageId: 'g1',
+      dueAt: null,
+      outsourcedJobs: [],
+      vehicle: { plateNumber: 'ABC 1234', make: 'Isuzu', model: 'Elf NKR' },
       garage: { name: 'Marikina' },
+      issues: [{ description: '[Brakes] Worn pads: squeal' }],
+      _count: { issues: 3 },
       assignments: [
-        { mechanic: { id: 'm1', name: 'Ana' } },
-        { mechanic: { id: 'm2', name: 'Ben' } },
+        { assignedAt: updatedAt, mechanic: { id: 'm1', name: 'Ana' } },
+        { assignedAt: updatedAt, mechanic: { id: 'm2', name: 'Ben' } },
       ],
     });
     const prisma = {
@@ -109,6 +117,8 @@ describe('MechanicWorkService workload and openTickets', () => {
             ticket('t2', S.IN_PROGRESS),
           ]),
       },
+      timeEntry: { findFirst: jest.fn().mockResolvedValue(null) },
+      auditLog: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const result = await service(prisma).openTickets('u1');
     expect(result.mechanicId).toBe('m1');
@@ -124,6 +134,12 @@ describe('MechanicWorkService workload and openTickets', () => {
         { id: 'm1', name: 'Ana' },
         { id: 'm2', name: 'Ben' },
       ],
+      work: '[Brakes] Worn pads: squeal',
+      issueCount: 3,
+      vehicleModel: 'Isuzu Elf NKR',
+      dueAt: null,
+      overdue: false,
+      garageId: 'g1',
     });
     expect(prisma.repairTicket.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -188,15 +204,23 @@ describe('MechanicWorkService.workload scope', () => {
 });
 
 describe('MechanicWorkService.openTickets order', () => {
-  it('keeps tickets of the same status in the order the query returned them', async () => {
-    const t = (id: string, repairStatus: RepairStatus) => ({
-      id,
-      repairNumber: `REP-${id}`,
+  // Spec 0050, AC-26: with no due dates, workflow order, then ticket number
+  it('breaks a tie in status on the ticket number', async () => {
+    const at = new Date('2026-11-03T02:00:00.000Z');
+    const t = (repairNumber: string, repairStatus: RepairStatus) => ({
+      id: repairNumber,
+      repairNumber,
       repairStatus,
-      updatedAt: new Date('2026-11-03T02:00:00.000Z'),
-      vehicle: { plateNumber: 'ABC 1234' },
+      updatedAt: at,
+      statusChangedAt: at,
+      garageId: 'g1',
+      dueAt: null,
+      outsourcedJobs: [],
+      vehicle: { plateNumber: 'ABC 1234', make: null, model: 'Elf' },
       garage: { name: 'Marikina' },
-      assignments: [{ mechanic: { id: 'm1', name: 'Ana' } }],
+      issues: [],
+      _count: { issues: 0 },
+      assignments: [{ assignedAt: at, mechanic: { id: 'm1', name: 'Ana' } }],
     });
     const prisma = {
       mechanic: { findUnique: jest.fn().mockResolvedValue({ id: 'm1' }) },
@@ -204,22 +228,20 @@ describe('MechanicWorkService.openTickets order', () => {
         findMany: jest
           .fn()
           .mockResolvedValue([
-            t('first', S.ASSIGNED),
-            t('second', S.ASSIGNED),
-            t('mid', S.IN_PROGRESS),
+            t('REP-3', S.ASSIGNED),
+            t('REP-1', S.ASSIGNED),
+            t('REP-2', S.IN_PROGRESS),
           ]),
       },
+      timeEntry: { findFirst: jest.fn().mockResolvedValue(null) },
+      auditLog: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     const service = new MechanicWorkService(
       prisma as unknown as PrismaService,
       {} as MechanicRoster,
     );
     const { tickets } = await service.openTickets('u1');
-    // Workflow order puts Assigned before In progress; the query's order holds within a status
-    expect(tickets.map((x) => x.id)).toEqual(['first', 'second', 'mid']);
-    expect(prisma.repairTicket.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ orderBy: { statusChangedAt: 'asc' } }),
-    );
+    expect(tickets.map((x) => x.id)).toEqual(['REP-1', 'REP-3', 'REP-2']);
   });
 });
 
