@@ -34,7 +34,8 @@ import { ExpediteDecisionsController } from './expedite-decisions.controller';
 import { ExpediteDecisionsService } from './expedite-decisions.service';
 import { TransferRequestsController } from './transfers/transfer-requests.controller';
 import { TransferRequestsService } from './transfers/transfer-requests.service';
-import { HoldsController } from './holds/holds.controller';
+import { HoldListsController, HoldsController } from './holds/holds.controller';
+import { HoldListsService } from './holds/hold-lists.service';
 import { HoldPartsService } from './holds/hold-parts.service';
 import { HoldsService } from './holds/holds.service';
 import { AttachmentsModule } from '../attachments/attachments.module';
@@ -75,6 +76,7 @@ import { ReportThrottlerGuard } from '../reports/reports.guard';
     ExpediteDecisionsController,
     TransferRequestsController,
     HoldsController,
+    HoldListsController,
     OutsourcingController,
     OutsideShopsController,
     TimeLogController,
@@ -103,6 +105,7 @@ import { ReportThrottlerGuard } from '../reports/reports.guard';
     ExpediteDecisionsService,
     TransferRequestsService,
     HoldsService,
+    HoldListsService,
     HoldPartsService,
     OutsourcingService,
     OutsideShopsDirectoryService,
