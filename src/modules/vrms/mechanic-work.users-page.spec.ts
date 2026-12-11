@@ -28,8 +28,9 @@ describe('workload overdue and isLead (AC-25)', () => {
     dueAt: Date | null,
     outsourcedJobs: { state: OutsourcedJobState; expectedAt: Date }[] = [],
     garageId = 'g1',
+    holds: { expectedAt: Date }[] = [],
   ) => ({
-    repairTicket: { id, repairStatus, garageId, dueAt, outsourcedJobs },
+    repairTicket: { id, repairStatus, garageId, dueAt, outsourcedJobs, holds },
   });
 
   const rows = [
@@ -41,7 +42,9 @@ describe('workload overdue and isLead (AC-25)', () => {
       garage: null,
       assignments: [
         ticket('late', S.ASSIGNED, PAST),
-        ticket('hold', S.ON_HOLD, PAST),
+        ticket('hold', S.ON_HOLD, FUTURE, [], 'g1', [{ expectedAt: PAST }]),
+        // Past due but its hold date is still ahead: not late (spec 0049, AC-14)
+        ticket('waiting', S.ON_HOLD, PAST, [], 'g1', [{ expectedAt: FUTURE }]),
         ticket('pending', S.PENDING_APPROVAL, PAST),
         ticket('shop', S.OUTSOURCED, FUTURE, [shopJob(PAST)]),
         ticket('fine', S.IN_PROGRESS, FUTURE),
@@ -58,7 +61,7 @@ describe('workload overdue and isLead (AC-25)', () => {
     },
   ];
 
-  it('counts late tickets by isLate: On hold past due and a late outside job count, Pending approval never', async () => {
+  it('counts late tickets by isLate: On hold past its hold date and a late outside job count, Pending approval never', async () => {
     const prisma = {
       mechanic: { findMany: jest.fn().mockResolvedValue(rows) },
     };
@@ -80,6 +83,7 @@ describe('workload overdue and isLead (AC-25)', () => {
     expect(args.select.assignments.select.repairTicket.select).toMatchObject({
       dueAt: true,
       outsourcedJobs: { where: { state: OutsourcedJobState.AT_SHOP } },
+      holds: { where: { endedAt: null } },
     });
   });
 
@@ -245,7 +249,9 @@ describe('openTickets fields, current and lastJobDoneAt (AC-26)', () => {
             issues: [{ description: '[Engine] Overheats: on long trips' }],
             _count: { issues: 3 },
           }),
-          ticket('late', 'g1', S.ON_HOLD, PAST),
+          ticket('late', 'g1', S.ON_HOLD, PAST, {
+            holds: [{ expectedAt: PAST }],
+          }),
           ticket('away', 'g2', S.IN_PROGRESS, FUTURE),
           ticket('work', 'g1', S.IN_PROGRESS, FUTURE, {
             vehicle: { plateNumber: 'PL work', make: null, model: '' },

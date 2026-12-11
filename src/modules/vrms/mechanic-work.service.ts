@@ -30,7 +30,7 @@ import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
 import { findMove } from './ticket-transitions';
 import { openStatusRank, workloadOf, type Workload } from './mechanic-workload';
 import { endClocks } from './time-log/clock-writes';
-import { isLate } from './is-late';
+import { isLate, openHoldLateSelect } from './is-late';
 import { makeModel } from './vehicle-model';
 
 /** Spec 0050: what isLate needs from a ticket, the active outside jobs only. */
@@ -85,7 +85,7 @@ export type OpenTicket = {
   /** Make and model as people read it (makeModel), or null when the truck has no model. */
   vehicleModel: string | null;
   dueAt: string | null;
-  /** isLate: open past due (On hold counts, Pending approval never) or a late outside job. */
+  /** isLate: open past due or a late outside job; On hold only past its hold date (spec 0049), Pending approval never. */
   overdue: boolean;
   /** So Reassign lists the ticket's garage first. */
   garageId: string;
@@ -252,6 +252,7 @@ export class MechanicWorkService {
                 // Spec 0050, AC-25: overdue by isLate
                 dueAt: true,
                 outsourcedJobs: LATE_JOBS,
+                holds: openHoldLateSelect,
               },
             },
           },
@@ -400,6 +401,7 @@ export class MechanicWorkService {
           garageId: true,
           dueAt: true,
           outsourcedJobs: LATE_JOBS,
+          holds: openHoldLateSelect,
           vehicle: { select: { plateNumber: true, make: true, model: true } },
           garage: { select: { name: true } },
           issues: {
