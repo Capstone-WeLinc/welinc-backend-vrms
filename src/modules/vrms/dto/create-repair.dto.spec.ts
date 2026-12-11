@@ -125,6 +125,27 @@ describe('CreateRepairDto', () => {
       expect(errors.length).toBeGreaterThan(0);
     });
   });
+
+  describe('custom dueAt (spec 0048, AC-23)', () => {
+    it('accepts an omitted dueAt or an ISO date with timezone offset', async () => {
+      expect((await check({})).errors).toHaveLength(0);
+      expect(
+        (await check({ dueAt: '2026-12-15T12:00:00+08:00' })).errors,
+      ).toHaveLength(0);
+      expect(
+        (await check({ dueAt: '2026-12-15T04:00:00.000Z' })).errors,
+      ).toHaveLength(0);
+    });
+
+    it('rejects a dueAt without timezone offset or invalid ISO', async () => {
+      expect(
+        (await check({ dueAt: '2026-12-15T12:00:00' })).errors.length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await check({ dueAt: 'tomorrow' })).errors.length,
+      ).toBeGreaterThan(0);
+    });
+  });
 });
 
 describe('mechanicsChangedEvent (spec 0016, AC-17; spec 0019, AC-12)', () => {

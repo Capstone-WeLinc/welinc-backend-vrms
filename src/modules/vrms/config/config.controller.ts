@@ -1,4 +1,4 @@
-import { MechanicOptionView } from './config.response';
+import { MechanicOptionView, VehicleSummaryView } from './config.response';
 import {
   Controller,
   Get,
@@ -82,7 +82,8 @@ export class ConfigController {
     return this.configService.listVehicles();
   }
 
-  // GET /vrms/vehicles/:id/summary (spec 0016, AC-11)
+  // GET /vrms/vehicles/:id/summary (spec 0016 AC-11, spec 0048 AC-3, AC-4, AC-7, AC-8)
+  @ApiOkResponse({ type: VehicleSummaryView })
   @RequirePermission('ticket.create')
   @Get('vehicles/:id/summary')
   vehicleSummary(@Param('id', ParseUUIDPipe) id: string) {

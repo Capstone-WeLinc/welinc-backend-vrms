@@ -107,6 +107,23 @@ export function issueText(description: string): string {
 }
 
 /**
+ * Spec 0048, Value sourcing: short work label for an issue: its linked guide name, else its root
+ * cause (the part before `:` after stripping `[System] `), else the stripped description.
+ */
+export function issueWorkText(
+  issue:
+    | { description: string; knowledgeEntry?: { name: string } | null }
+    | undefined,
+): string {
+  if (!issue) return '';
+  if (issue.knowledgeEntry?.name) return issue.knowledgeEntry.name;
+  const text = issueText(issue.description).trim();
+  const colon = text.indexOf(':');
+  if (colon > 0) return text.slice(0, colon).trim();
+  return text;
+}
+
+/**
  * The corporation name to store (spec 0016, AC-4): the active lookup value's name, a snapshot.
  * 400 when none is chosen or it is no longer active.
  */

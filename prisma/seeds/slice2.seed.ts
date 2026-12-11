@@ -8,14 +8,17 @@ import {
 import { retirementRequestPayload } from '../../src/modules/integrations/retirement-requests';
 import {
   auditData,
+  createdEvent,
+  mechanicsChangedEvent,
   retirementDecidedEvent,
   retirementRequestedEvent,
+  statusEvent,
   systemActor,
 } from '../../src/modules/vrms/audit-events';
 import { OPEN_STATUSES } from '../../src/modules/vrms/ticket-statuses';
 import { byPerson, sentDelivery } from './integrations.seed';
-import { CHIEF, VRMS_ADMIN } from './shared-ids';
-import { DAY, HOUR, uuid } from './random';
+import { CHIEF, chiefOf, seedActor, VRMS_ADMIN } from './shared-ids';
+import { DAY, HOUR, manilaDateKey, uuid } from './random';
 
 // Spec 0029 (child 0005): the slice 2 states on top of the repair story, worked out from the
 // tickets already written. It runs after the story's last draws, so the story stays the same:
@@ -33,9 +36,305 @@ type Closed = ClosedInWindow & {
 };
 
 export async function seedSlice2(prisma: PrismaClient, now: number) {
+  await ensureRecurringStory(prisma, now);
   await seedRepeatRepairs(prisma);
   await seedRetirements(prisma, now);
   await seedRegisterRequests(prisma, now);
+}
+
+const RECURRING_BRAKE_VISITS = [
+  {
+    daysAgo: 64,
+    description:
+      '[Brakes] Brake pad wear: Front brake pads glazed and squealing on downhill stops',
+    resolutionNote:
+      'Replaced front brake pads, cleaned caliper brackets and road tested.',
+    hoursSpent: 3,
+  },
+  {
+    daysAgo: 36,
+    description:
+      '[Brakes] Caliper sticking: Right front caliper dragging after city delivery run',
+    resolutionNote:
+      'Cleaned and greased caliper slide pins, bled front brake line.',
+    hoursSpent: 2.5,
+  },
+  {
+    daysAgo: 11,
+    description:
+      '[Brakes] Brake vibration: Pedal pulsation returning under loaded braking',
+    resolutionNote:
+      'Resurfaced front rotors, replaced caliper seals and bled brake circuit.',
+    hoursSpent: 4,
+  },
+] as const;
+
+/** A reading between the truck's tickets before and after `at`, leaving room for `left` visits. */
+function odometerAt(
+  readings: readonly { at: number; km: number }[],
+  at: number,
+  truckKm: number,
+  left: number,
+): number {
+  const before = readings.filter((r) => r.at <= at).map((r) => r.km);
+  const after = readings.filter((r) => r.at > at).map((r) => r.km);
+  const upper = after.length
+    ? Math.min(...after)
+    : Math.max(truckKm, ...before.map((km) => km + left * 100));
+  const lower = before.length
+    ? Math.max(...before)
+    : Math.max(0, upper - (left + 1) * 100);
+  return lower + Math.round(Math.max(0, upper - lower) / (left + 1));
+}
+
+/**
+ * Spec 0048 (task 10): guarantees the local seed has at least one free linked truck with a
+ * recurring issue in the last 90 days whose newest closed ticket has assigned mechanics, so the
+ * New ticket form's comeback card and "Did the fix that came back" badge always have real data.
+ */
+export async function ensureRecurringStory(prisma: PrismaClient, now: number) {
+  const windowStart = new Date(now - RULE.windowDays * DAY);
+  const recentClosed = await prisma.repairTicket.findMany({
+    where: {
+      repairStatus: 'CLOSED',
+      closedAt: { gte: windowStart },
+      vehicle: {
+        isActive: true,
+        deletedAt: null,
+        vmmsVehicleId: { not: null },
+        garageId: { not: null },
+        repairTickets: { none: { repairStatus: { in: OPEN_STATUSES } } },
+        retirementRequests: { none: { status: 'WAITING' } },
+      },
+    },
+    orderBy: { closedAt: 'asc' },
+    select: {
+      id: true,
+      repairNumber: true,
+      closedAt: true,
+      vehicleId: true,
+      issues: { select: { categoryId: true } },
+      assignments: { select: { mechanicId: true } },
+    },
+  });
+
+  const byTruck = new Map<string, typeof recentClosed>();
+  for (const t of recentClosed) {
+    byTruck.set(t.vehicleId, [...(byTruck.get(t.vehicleId) ?? []), t]);
+  }
+  for (const list of byTruck.values()) {
+    const byCat = new Map<string, typeof recentClosed>();
+    for (const t of list) {
+      const cats = new Set(
+        t.issues
+          .map((i) => i.categoryId)
+          .filter((id): id is string => id !== null),
+      );
+      for (const cat of cats) {
+        byCat.set(cat, [...(byCat.get(cat) ?? []), t]);
+      }
+    }
+    for (const tickets of byCat.values()) {
+      const last = tickets[tickets.length - 1];
+      if (tickets.length >= RULE.count && last.assignments.length > 0) {
+        return;
+      }
+    }
+  }
+
+  const [candidates, category] = await Promise.all([
+    prisma.vehicle.findMany({
+      where: {
+        isActive: true,
+        deletedAt: null,
+        vmmsVehicleId: { not: null },
+        garageId: { not: null },
+        repairTickets: { none: { repairStatus: { in: OPEN_STATUSES } } },
+        retirementRequests: { none: { status: 'WAITING' } },
+      },
+      orderBy: [{ plateNumber: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        odometer: true,
+        garageId: true,
+        garage: { select: { id: true, name: true } },
+        repairTickets: {
+          where: { repairStatus: { not: 'CANCELLED' } },
+          orderBy: { createdAt: 'desc' },
+          select: { odometer: true, driverId: true, createdAt: true },
+        },
+      },
+    }),
+    prisma.issueCategory.findFirst({
+      where: { name: 'Brakes', isActive: true },
+      select: { id: true },
+    }),
+  ]);
+  if (!category || candidates.length === 0) return;
+
+  let chosen: (typeof candidates)[number] | undefined;
+  let mechanic: { id: string; name: string; authUserId: string } | undefined;
+  for (const truck of candidates) {
+    const chiefEmail = chiefOf(truck.garage!.name);
+    const mech = await prisma.mechanic.findFirst({
+      where: {
+        isActive: true,
+        assignable: true,
+        garageId: truck.garageId!,
+        email: { not: chiefEmail },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      select: { id: true, name: true, authUserId: true },
+    });
+    if (mech) {
+      chosen = truck;
+      mechanic = mech;
+      break;
+    }
+  }
+  if (!chosen || !mechanic) return;
+
+  const existingInWindow = await prisma.repairTicket.count({
+    where: {
+      vehicleId: chosen.id,
+      repairStatus: 'CLOSED',
+      closedAt: { gte: windowStart },
+      issues: { some: { categoryId: category.id } },
+      assignments: { some: {} },
+    },
+  });
+  const needed = Math.max(0, RULE.count - existingInWindow);
+  if (needed === 0) return;
+
+  const driverId =
+    chosen.repairTickets[0]?.driverId ??
+    (
+      await prisma.driver.findFirst({
+        where: { isActive: true, deletedAt: null },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      })
+    )?.id ??
+    null;
+  const entry = await prisma.knowledgeEntry.findFirst({
+    where: { categoryId: category.id, status: 'ACTIVE' },
+    orderBy: { name: 'asc' },
+    select: { id: true, version: true },
+  });
+  const chiefActor = seedActor(chiefOf(chosen.garage!.name));
+  const visits = RECURRING_BRAKE_VISITS.slice(
+    RECURRING_BRAKE_VISITS.length - needed,
+  );
+  // Readings already on the truck, so each visit's odometer sits between the tickets around it
+  const readings = chosen.repairTickets.map((t) => ({
+    at: t.createdAt.getTime(),
+    km: t.odometer,
+  }));
+
+  for (const [idx, visit] of visits.entries()) {
+    const ticketId = uuid();
+    const createdAtMs = now - visit.daysAgo * DAY;
+    const assignedAtMs = createdAtMs + HOUR;
+    const startedAtMs = createdAtMs + 2 * HOUR;
+    const closedAtMs = startedAtMs + Math.round(visit.hoursSpent * HOUR);
+    const dueAt = new Date(createdAtMs + 24 * HOUR);
+    const km = odometerAt(
+      readings,
+      createdAtMs,
+      chosen.odometer,
+      visits.length - idx,
+    );
+    readings.push({ at: createdAtMs, km });
+    const closingKm = Math.min(
+      km + 6,
+      ...readings.filter((r) => r.at > createdAtMs).map((r) => r.km),
+    );
+    const repairNumber = `REP-${manilaDateKey(createdAtMs)}-${ticketId.slice(0, 4).toUpperCase()}`;
+
+    await prisma.repairTicket.create({
+      data: {
+        id: ticketId,
+        repairNumber,
+        repairStatus: 'CLOSED',
+        priority: 'HIGH',
+        vehicleId: chosen.id,
+        driverId,
+        garageId: chosen.garageId!,
+        odometer: km,
+        closingOdometer: Math.max(km, closingKm),
+        accountType: 'ONLINE',
+        reportedByUserId: VRMS_ADMIN.id,
+        reportedByName: VRMS_ADMIN.name,
+        verifiedByUserId: chiefActor.actorUserId,
+        verifiedByName: chiefActor.actorName,
+        verifiedAt: new Date(closedAtMs),
+        dueAt,
+        dueAtSource: 'PRIORITY',
+        workStartedAt: new Date(startedAtMs),
+        statusChangedAt: new Date(closedAtMs),
+        lastActivityAt: new Date(closedAtMs),
+        createdAt: new Date(createdAtMs),
+        updatedAt: new Date(closedAtMs),
+        closedAt: new Date(closedAtMs),
+        issues: {
+          create: [
+            {
+              categoryId: category.id,
+              knowledgeEntryId: entry?.id ?? null,
+              knowledgeVersion: entry?.version ?? null,
+              description: visit.description,
+              resolutionNote: visit.resolutionNote,
+              hoursSpent: visit.hoursSpent,
+              followedKnownFix: entry ? true : null,
+              resolvedAt: new Date(closedAtMs - 15 * 60_000),
+            },
+          ],
+        },
+        assignments: {
+          create: [
+            {
+              mechanicId: mechanic.id,
+              assignedAt: new Date(assignedAtMs),
+              assignedByUserId: chiefActor.actorUserId,
+              assignedByName: chiefActor.actorName,
+            },
+          ],
+        },
+        auditLogs: {
+          create: [
+            {
+              ...seedActor(VRMS_ADMIN.email),
+              ...createdEvent(),
+              createdAt: new Date(createdAtMs),
+            },
+            {
+              ...chiefActor,
+              ...mechanicsChangedEvent('added', [mechanic.name], {
+                from: 'OPEN',
+                to: 'ASSIGNED',
+              }),
+              createdAt: new Date(assignedAtMs),
+            },
+            {
+              ...seedActor(VRMS_ADMIN.email),
+              ...statusEvent('ASSIGNED', 'IN_PROGRESS'),
+              createdAt: new Date(startedAtMs),
+            },
+            {
+              ...seedActor(VRMS_ADMIN.email),
+              ...statusEvent('IN_PROGRESS', 'FOR_VERIFICATION'),
+              createdAt: new Date(closedAtMs - 10 * 60_000),
+            },
+            {
+              ...chiefActor,
+              ...statusEvent('FOR_VERIFICATION', 'CLOSED'),
+              createdAt: new Date(closedAtMs),
+            },
+          ],
+        },
+      },
+    });
+  }
 }
 
 async function seedRepeatRepairs(prisma: PrismaClient) {

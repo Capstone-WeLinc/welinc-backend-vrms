@@ -93,6 +93,7 @@ export class RepairsController {
   ) {}
 
   @ApiCreatedResponse({ type: TicketCreatedResponse })
+  @ApiErrors(400, [null, 'DUE_DATE_OUT_OF_RANGE', 'MECHANIC_NOT_ASSIGNABLE'])
   @ApiErrors(422, ['VEHICLE_NOT_IN_VMMS'])
   @RequirePermission('ticket.create')
   @Post()

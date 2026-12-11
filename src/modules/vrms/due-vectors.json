@@ -1,0 +1,182 @@
+[
+  {
+    "name": "critical priority with no issues",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "CRITICAL",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [],
+    "expected": {
+      "dueAt": "2026-12-10T14:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 0
+    }
+  },
+  {
+    "name": "high priority beats smaller single issue",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "HIGH",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [6],
+    "expected": {
+      "dueAt": "2026-12-11T06:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 6
+    }
+  },
+  {
+    "name": "exact single-issue tie goes to PRIORITY",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "HIGH",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [24],
+    "expected": {
+      "dueAt": "2026-12-11T06:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 24
+    }
+  },
+  {
+    "name": "multi-issue sum tie goes to PRIORITY",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "MEDIUM",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [48, 24],
+    "expected": {
+      "dueAt": "2026-12-13T06:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 72
+    }
+  },
+  {
+    "name": "multi-issue sum beats HIGH priority",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "HIGH",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [6, 48],
+    "expected": {
+      "dueAt": "2026-12-12T12:00:00.000Z",
+      "source": "ISSUE_TYPE",
+      "issueHours": 54
+    }
+  },
+  {
+    "name": "quarter and half hours sum past CRITICAL",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "CRITICAL",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [0.25, 0.5, 8],
+    "expected": {
+      "dueAt": "2026-12-10T14:45:00.000Z",
+      "source": "ISSUE_TYPE",
+      "issueHours": 8.75
+    }
+  },
+  {
+    "name": "floating-point sum rounds to two decimals (0.1 + 8.2)",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "CRITICAL",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [0.1, 8.2],
+    "expected": {
+      "dueAt": "2026-12-10T14:18:00.000Z",
+      "source": "ISSUE_TYPE",
+      "issueHours": 8.3
+    }
+  },
+  {
+    "name": "tiny excess above priority (8.01 h) beats CRITICAL",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "CRITICAL",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [0.33, 0.33, 7.35],
+    "expected": {
+      "dueAt": "2026-12-10T14:00:36.000Z",
+      "source": "ISSUE_TYPE",
+      "issueHours": 8.01
+    }
+  },
+  {
+    "name": "issue sum capped at 2160 hours (90 days)",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "LOW",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [720, 720, 720, 720],
+    "expected": {
+      "dueAt": "2027-03-10T06:00:00.000Z",
+      "source": "ISSUE_TYPE",
+      "issueHours": 2160
+    }
+  },
+  {
+    "name": "issue sum just under 2160 hours cap",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "LOW",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [720, 720, 719.5],
+    "expected": {
+      "dueAt": "2027-03-10T05:30:00.000Z",
+      "source": "ISSUE_TYPE",
+      "issueHours": 2159.5
+    }
+  },
+  {
+    "name": "zero-hour issues keep LOW priority",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "LOW",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [0, 0],
+    "expected": {
+      "dueAt": "2026-12-17T06:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 0
+    }
+  },
+  {
+    "name": "custom priorityHours settings override defaults",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "HIGH",
+    "priorityHours": { "CRITICAL": 4, "HIGH": 48, "MEDIUM": 96, "LOW": 240 },
+    "issueHours": [30],
+    "expected": {
+      "dueAt": "2026-12-12T06:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 30
+    }
+  },
+  {
+    "name": "crosses year boundary",
+    "now": "2026-12-31T20:00:00.000Z",
+    "priority": "CRITICAL",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [2],
+    "expected": {
+      "dueAt": "2027-01-01T04:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 2
+    }
+  },
+  {
+    "name": "Manila offset input produces exact UTC instant",
+    "now": "2026-12-10T14:00:00+08:00",
+    "priority": "MEDIUM",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [10, 12],
+    "expected": {
+      "dueAt": "2026-12-13T06:00:00.000Z",
+      "source": "PRIORITY",
+      "issueHours": 22
+    }
+  },
+  {
+    "name": "issue sum beats LOW priority over 7 days",
+    "now": "2026-12-10T06:00:00.000Z",
+    "priority": "LOW",
+    "priorityHours": { "CRITICAL": 8, "HIGH": 24, "MEDIUM": 72, "LOW": 168 },
+    "issueHours": [100, 80.5],
+    "expected": {
+      "dueAt": "2026-12-17T18:30:00.000Z",
+      "source": "ISSUE_TYPE",
+      "issueHours": 180.5
+    }
+  }
+]

@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsArray,
   IsBoolean,
+  IsISO8601,
   ValidateNested,
   ValidateIf,
   IsEnum,
@@ -144,4 +145,12 @@ export class CreateRepairDto {
   @IsOptional()
   @IsUUID()
   referralId?: string;
+
+  // Spec 0048, AC-23: custom due date; needs ticket.due_date.edit and must be after now
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  @Matches(/(Z|[+-]\d{2}:?\d{2})$/, {
+    message: 'dueAt needs a timezone offset, like 2026-12-01T09:00:00+08:00.',
+  })
+  dueAt?: string;
 }

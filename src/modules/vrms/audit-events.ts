@@ -567,12 +567,13 @@ export function expediteDecidedEvent(
 
 /**
  * Child 0003: the due date changed (written only by setDueAt). A TICKET_EDITED row with one
- * `dueAt` line, the dates as ISO strings, and the change reason as the note.
+ * `dueAt` line, the dates as ISO strings, and the change reason as the note (null on create with
+ * a custom due date, spec 0048 AC-23).
  */
 export function dueDateEvent(
   before: Date | null,
   after: Date | null,
-  reason: string,
+  reason: string | null,
 ): AuditEventData {
   return {
     action: 'TICKET_EDITED',

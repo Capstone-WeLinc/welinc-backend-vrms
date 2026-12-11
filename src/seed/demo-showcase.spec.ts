@@ -181,6 +181,37 @@ describe('demo showcase', () => {
     expect(live.filter((e) => !e.endedAt).length).toBeGreaterThan(2);
     expect(entries.filter((e) => e.removedAt)).toHaveLength(1);
 
+    // Spec 0048 (task 10b): at least one garage has >= 2 mechanics with running clocks alongside
+    // idle mechanics in the same garage
+    const runningIds = new Set(
+      live.filter((e) => !e.endedAt).map((e) => e.mechanicId),
+    );
+    const garageOfTicket = new Map(
+      written.repairTicket.map((t) => [t.id, t.garageId as string]),
+    );
+    const garageRunning = new Map<string, Set<string>>();
+    for (const e of live.filter((x) => !x.endedAt)) {
+      const g = garageOfTicket.get(e.repairTicketId);
+      if (!g) continue;
+      if (!garageRunning.has(g)) garageRunning.set(g, new Set());
+      garageRunning.get(g)!.add(e.mechanicId);
+    }
+    const garageCrew = new Map<string, Set<string>>();
+    for (const a of written.ticketAssignment) {
+      const g = garageOfTicket.get(a.repairTicketId);
+      if (!g) continue;
+      if (!garageCrew.has(g)) garageCrew.set(g, new Set());
+      garageCrew.get(g)!.add(a.mechanicId as string);
+    }
+    const hasMixedGarage = [...garageRunning.entries()].some(
+      ([g, runningSet]) => {
+        const totalInGarage = garageCrew.get(g)?.size ?? 0;
+        return runningSet.size >= 2 && totalInGarage > runningSet.size;
+      },
+    );
+    expect(hasMixedGarage).toBe(true);
+    expect(runningIds.size).toBeGreaterThanOrEqual(2);
+
     // Most typed hours stay backed by the log, so usual times keep their samples
     const typed = written.repairIssue.filter(
       (i) => i.hoursSpent != null && logged.has(i.id as string),

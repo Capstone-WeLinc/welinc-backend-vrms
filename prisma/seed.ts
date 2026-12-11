@@ -12,7 +12,10 @@ import { seedKnowledge } from './seeds/knowledge.seed';
 import { seedPermissions } from './seeds/permissions.seed';
 import { seedSettings } from './seeds/settings.seed';
 import { seedNotifications } from './seeds/notifications.seed';
-import { seedPersonGarages } from './seeds/person-garages.seed';
+import {
+  seedMechanicHomeGarages,
+  seedPersonGarages,
+} from './seeds/person-garages.seed';
 import { SEED, setStoryNow, storyNow } from './seeds/random';
 import {
   fleetFacts,
@@ -252,6 +255,9 @@ async function main() {
   await seedPersonGarages(prisma);
   // Spec 0046, AC-28: lent mechanics and moved tickets, before the bell reads the tickets
   await seedGarageMoves(prisma, now);
+  // Spec 0048 (task 10): give remaining active assignable mechanics a home garage (supervisors
+  // from directory sync, multi-system chiefs and state accounts)
+  await seedMechanicHomeGarages(prisma);
   await seedNotifications(prisma, now);
   // Spec 0044, AC-4: after every other draw, so nothing before it moves
   await seedKnownFixes(prisma, now);

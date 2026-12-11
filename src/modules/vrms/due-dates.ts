@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { DueAtSource, Prisma, RepairPriority } from '@prisma/client';
 import { loadStats, type EntryStats } from '../knowledge/knowledge-stats';
 import { setDueAt } from '../integrations/bms/set-due-at';
@@ -12,9 +13,55 @@ import { isFinished } from './ticket-statuses';
 const HOUR_MS = 3_600_000;
 /** AC-3: the issue sum never exceeds 90 days. */
 export const MAX_ISSUE_HOURS = 2160;
-/** AC-8: a hand date is at most 90 days from now. */
-export const MAX_MANUAL_DAYS = 90;
 const REASON_MAX = 500;
+
+/**
+ * Spec 0048, AC-23 and AC-25: a hand set due date must be after now, with no upper cap.
+ * Shared by ticket create and the later due date edit.
+ */
+export function assertManualDueAt(dueAt: Date, now: Date): void {
+  if (!Number.isFinite(dueAt.getTime()) || dueAt.getTime() <= now.getTime()) {
+    throw new BadRequestException({
+      statusCode: 400,
+      code: 'DUE_DATE_OUT_OF_RANGE',
+      message: 'Pick a time after now.',
+    });
+  }
+}
+
+/**
+ * Spec 0048, AC-23: writes a hand set due date through setDueAt so create and changeDueDate
+ * write the exact same audit row shape (from previous or null to the new date, with reason or null).
+ */
+export function applyManualDueAt(
+  tx: Prisma.TransactionClient,
+  ticket: {
+    id: string;
+    dueAt: Date | null;
+    dueAtSource?: DueAtSource | null;
+  },
+  input: {
+    dueAt: Date;
+    reason: string | null;
+    source?: 'MANUAL' | 'OUTSOURCE';
+  },
+  actor: RowActor,
+  at: Date,
+  options: { skipBmsUpdate?: boolean } = {},
+): Promise<boolean> {
+  return setDueAt(
+    tx,
+    ticket,
+    {
+      dueAt: input.dueAt,
+      source: input.source ?? 'MANUAL',
+      reason: input.reason,
+    },
+    actor,
+    at,
+    options,
+  );
+}
 
 export type IssueHoursFrom = 'KNOWLEDGE' | 'ESTIMATE' | 'CATEGORY' | 'NONE';
 

@@ -16,8 +16,8 @@ export type DueAtChange = {
   dueAt: Date | null;
   /** Set and cleared together with dueAt; ignored when dueAt is null. */
   source: DueAtSource;
-  /** The audit note and BMS's changeReason, for example "Expedite JO-2026-0142". */
-  reason: string;
+  /** The audit note and BMS's changeReason, or null on create with a custom date (spec 0048). */
+  reason: string | null;
 };
 
 /**
@@ -68,7 +68,11 @@ export async function setDueAt(
     },
   });
   if (!options.skipBmsUpdate) {
-    await queueBmsRepairUpdate(tx, ticket.id, change.reason);
+    await queueBmsRepairUpdate(
+      tx,
+      ticket.id,
+      change.reason ?? 'Due date changed',
+    );
   }
   // Spec 0031: a date that moves after create reaches the assigned mechanics through the
   // action's notify(). The first date (create, the backfill) is no change to them.
