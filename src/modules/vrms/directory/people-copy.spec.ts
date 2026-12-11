@@ -33,8 +33,12 @@ function fakeTx() {
     $executeRaw: jest.fn(() => Promise.resolve(1)),
     vrmsPerson: {
       findUnique: jest.fn(
-        (): Promise<{ roles: string[]; temporaryRoles: string[] } | null> =>
-          Promise.resolve(null),
+        (): Promise<{
+          roles: string[];
+          temporaryRoles: string[];
+          isActive?: boolean;
+          deleted?: boolean;
+        } | null> => Promise.resolve(null),
       ),
       upsert: jest.fn(() => Promise.resolve({})),
       deleteMany: jest.fn(() => Promise.resolve({ count: 2 })),
@@ -157,6 +161,60 @@ describe('applyPerson', () => {
     expect(same.$executeRaw).not.toHaveBeenCalled();
     expect(fresh.$executeRaw).not.toHaveBeenCalled();
   });
+
+  // covers: spec 0050 AC-27 (statusChangedAt stamped only on an active or deleted change)
+  describe('statusChangedAt', () => {
+    const stored = (isActive: boolean, deleted: boolean) => ({
+      roles: ['CHIEF_MECHANIC'],
+      temporaryRoles: [],
+      isActive,
+      deleted,
+    });
+    const upsertArg = (tx: ReturnType<typeof fakeTx>) =>
+      (tx.vrmsPerson.upsert.mock.calls[0] as unknown[])[0] as {
+        create: Record<string, unknown>;
+        update: Record<string, unknown>;
+      };
+
+    it.each([
+      ['deactivated', stored(true, false), { isActive: false }],
+      ['reactivated', stored(false, false), {}],
+      ['deleted', stored(false, false), { isActive: false, deleted: true }],
+      ['restored', stored(true, true), {}],
+    ])('stamps it when the person is %s', async (_label, before, fields) => {
+      const tx = fakeTx();
+      tx.vrmsPerson.findUnique.mockResolvedValueOnce(before);
+      const start = Date.now();
+      await applyPerson(tx as never, person(fields));
+      const stamp = upsertArg(tx).update.statusChangedAt as Date;
+      expect(stamp).toBeInstanceOf(Date);
+      expect(stamp.getTime()).toBeGreaterThanOrEqual(start);
+    });
+
+    it('leaves it alone when only the name or roles change', async () => {
+      const tx = fakeTx();
+      tx.vrmsPerson.findUnique.mockResolvedValueOnce({
+        ...stored(true, false),
+        roles: ['MECHANIC'],
+      });
+      await applyPerson(tx as never, person({ name: 'Ramon V.' }));
+      expect(upsertArg(tx).update).not.toHaveProperty('statusChangedAt');
+    });
+
+    it('leaves it null on create and never writes lastActiveAt', async () => {
+      const tx = fakeTx();
+      await applyPerson(tx as never, person({ isActive: false }));
+      const { create, update } = upsertArg(tx);
+      expect(create).not.toHaveProperty('statusChangedAt');
+      expect(create).not.toHaveProperty('lastActiveAt');
+      expect(update).not.toHaveProperty('lastActiveAt');
+
+      const changed = fakeTx();
+      changed.vrmsPerson.findUnique.mockResolvedValueOnce(stored(true, false));
+      await applyPerson(changed as never, person({ isActive: false }));
+      expect(upsertArg(changed).update).not.toHaveProperty('lastActiveAt');
+    });
+  });
 });
 
 describe('sweepPeople', () => {
@@ -195,7 +253,27 @@ describe('toTeamPerson', () => {
       deleted: false,
       limited: false,
       garages: [],
+      lastActiveAt: null,
+      statusChangedAt: null,
     });
+  });
+
+  // covers: spec 0050 AC-27 (both dates on GET /vrms/people, ISO)
+  it('answers lastActiveAt and statusChangedAt as ISO strings', () => {
+    const row = toTeamPerson({
+      authUserId: 'u1',
+      name: 'Crew One',
+      email: 'crew.one@welinc.com',
+      picture: null,
+      roles: ['MECHANIC'],
+      temporaryRoles: [],
+      isActive: false,
+      deleted: false,
+      lastActiveAt: new Date('2026-12-10T00:31:00.000Z'),
+      statusChangedAt: new Date('2026-11-12T02:00:00.000Z'),
+    });
+    expect(row.lastActiveAt).toBe('2026-12-10T00:31:00.000Z');
+    expect(row.statusChangedAt).toBe('2026-11-12T02:00:00.000Z');
   });
 });
 

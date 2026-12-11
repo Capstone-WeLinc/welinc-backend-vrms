@@ -5,7 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, RepairStatus } from '@prisma/client';
+import { OutsourcedJobState, Prisma, RepairStatus } from '@prisma/client';
 import { PrismaService } from '../../shared/prisma.service';
 import type { AuthUser } from '../../auth/account-check';
 import {
@@ -30,6 +30,14 @@ import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
 import { findMove } from './ticket-transitions';
 import { openStatusRank, workloadOf, type Workload } from './mechanic-workload';
 import { endClocks } from './time-log/clock-writes';
+import { isLate, openHoldLateSelect } from './is-late';
+import { makeModel } from './vehicle-model';
+
+/** Spec 0050: what isLate needs from a ticket, the active outside jobs only. */
+const LATE_JOBS = {
+  where: { state: OutsourcedJobState.AT_SHOP },
+  select: { state: true, expectedAt: true },
+} as const;
 
 /** M2: the last mechanic removed sends an Assigned ticket back to Open (spec 0014). */
 const UNASSIGN_RELEASE = findMove(RepairStatus.ASSIGNED, RepairStatus.OPEN)!;
@@ -71,6 +79,27 @@ export type OpenTicket = {
   /** Spec 0040: the ticket's garage, so Reassign lists its crew first. */
   garageName: string;
   mechanics: { id: string; name: string }[];
+  /** Spec 0050, AC-26: the first issue's description (by createdAt, then id); null with no issue. */
+  work: string | null;
+  issueCount: number;
+  /** Make and model as people read it (makeModel), or null when the truck has no model. */
+  vehicleModel: string | null;
+  dueAt: string | null;
+  /** isLate: open past due or a late outside job; On hold only past its hold date (spec 0049), Pending approval never. */
+  overdue: boolean;
+  /** So Reassign lists the ticket's garage first. */
+  garageId: string;
+};
+
+/**
+ * Spec 0050, AC-26: the In progress ticket the person is on now, from readable tickets only:
+ * the running timer's ticket and start, else the latest of status change and their assignment.
+ */
+export type CurrentJob = {
+  ticketId: string;
+  repairNumber: string;
+  plateNumber: string;
+  since: string;
 };
 
 /** One person on the Chief dashboard's Team section (spec 0022, AC-2). */
@@ -194,7 +223,10 @@ export class MechanicWorkService {
    * `elsewhere`, and `inScope` says whether the person belongs to one of the viewer's garages
    * (home there, no home garage, or on one of its open tickets).
    */
-  private async rosterWithOpenStatuses(viewer?: GarageViewer) {
+  private async rosterWithOpenStatuses(
+    viewer?: GarageViewer,
+    now = new Date(),
+  ) {
     const own = viewer
       ? await viewerOwnTickets(this.prisma, viewer)
       : new Set<string>();
@@ -213,7 +245,15 @@ export class MechanicWorkService {
           where: { repairTicket: { repairStatus: { in: OPEN_STATUSES } } },
           select: {
             repairTicket: {
-              select: { id: true, repairStatus: true, garageId: true },
+              select: {
+                id: true,
+                repairStatus: true,
+                garageId: true,
+                // Spec 0050, AC-25: overdue by isLate
+                dueAt: true,
+                outsourcedJobs: LATE_JOBS,
+                holds: openHoldLateSelect,
+              },
             },
           },
         },
@@ -225,6 +265,7 @@ export class MechanicWorkService {
         return {
           ...row,
           ...workloadOf(tickets.map((t) => t.repairStatus)),
+          overdue: tickets.filter((t) => isLate(t, now)).length,
           elsewhere: 0,
           inScope: true,
         };
@@ -235,6 +276,7 @@ export class MechanicWorkService {
       return {
         ...row,
         ...workloadOf(readable.map((t) => t.repairStatus)),
+        overdue: readable.filter((t) => isLate(t, now)).length,
         elsewhere: tickets.length - readable.length,
         inScope:
           row.garage === null ||
@@ -248,8 +290,8 @@ export class MechanicWorkService {
    * Feature 57: every mechanic's open work, keyed by welinc-auth user id, for the Users page.
    * Inactive rows are included: a person who left can still hold tickets an Admin kept.
    */
-  async workload(viewer?: GarageViewer) {
-    const rows = await this.rosterWithOpenStatuses(viewer);
+  async workload(viewer?: GarageViewer, now = new Date()) {
+    const rows = await this.rosterWithOpenStatuses(viewer, now);
     return rows.map(
       ({
         authUserId,
@@ -259,6 +301,8 @@ export class MechanicWorkService {
         assignable,
         garage,
         elsewhere,
+        overdue,
+        isLead,
       }) => ({
         authUserId,
         // Spec 0040: the home garage the Users page shows and sets
@@ -270,6 +314,10 @@ export class MechanicWorkService {
         assignable,
         // Spec 0046, AC-16: open tickets the caller can't read
         elsewhere,
+        // Spec 0050, AC-25: readable open tickets late by isLate
+        overdue,
+        // Spec 0050, AC-20: holds ticket.verify (the roster sync sets it), so the dialog shows a crew
+        isLead,
       }),
     );
   }
@@ -304,67 +352,123 @@ export class MechanicWorkService {
 
   /**
    * Feature 57: the person's open tickets with every mechanic on each, so the Users page can
-   * unassign or reassign through PUT /vrms/repairs/:id/assignments with the stale check.
+   * unassign or reassign through PUT /vrms/repairs/:id/assignments with the stale check. Spec
+   * 0050, AC-26: each ticket's work, truck and due state, sorted overdue first, then by due date
+   * (none last), then workflow order, then ticket number; plus `current` and `lastJobDoneAt`.
    */
   async openTickets(
     authUserId: string,
     viewer?: GarageViewer,
+    now = new Date(),
   ): Promise<{
     mechanicId: string | null;
     tickets: OpenTicket[];
     /** Spec 0046, AC-16: the person's open tickets the caller can't read, as a count. */
     elsewhere: number;
+    current: CurrentJob | null;
+    /** Their newest own move to For verification, ISO; null when none. */
+    lastJobDoneAt: string | null;
   }> {
     const mechanic = await this.prisma.mechanic.findUnique({
       where: { authUserId },
       select: { id: true },
     });
-    if (!mechanic) return { mechanicId: null, tickets: [], elsewhere: 0 };
+    if (!mechanic) {
+      return {
+        mechanicId: null,
+        tickets: [],
+        elsewhere: 0,
+        current: null,
+        lastJobDoneAt: null,
+      };
+    }
 
     const own = viewer
       ? await viewerOwnTickets(this.prisma, viewer)
       : new Set<string>();
-    const all = await this.prisma.repairTicket.findMany({
-      where: {
-        repairStatus: { in: OPEN_STATUSES },
-        assignments: { some: { mechanicId: mechanic.id } },
-      },
-      select: {
-        id: true,
-        repairNumber: true,
-        repairStatus: true,
-        updatedAt: true,
-        garageId: true,
-        vehicle: { select: { plateNumber: true } },
-        garage: { select: { name: true } },
-        assignments: {
-          select: { mechanic: { select: { id: true, name: true } } },
+    const [all, timer, lastDone] = await Promise.all([
+      this.prisma.repairTicket.findMany({
+        where: {
+          repairStatus: { in: OPEN_STATUSES },
+          assignments: { some: { mechanicId: mechanic.id } },
         },
-      },
-      orderBy: { statusChangedAt: 'asc' },
-    });
-    const tickets = viewer
+        select: {
+          id: true,
+          repairNumber: true,
+          repairStatus: true,
+          updatedAt: true,
+          statusChangedAt: true,
+          garageId: true,
+          dueAt: true,
+          outsourcedJobs: LATE_JOBS,
+          holds: openHoldLateSelect,
+          vehicle: { select: { plateNumber: true, make: true, model: true } },
+          garage: { select: { name: true } },
+          issues: {
+            select: { description: true },
+            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+            take: 1,
+          },
+          _count: { select: { issues: true } },
+          assignments: {
+            select: {
+              assignedAt: true,
+              mechanic: { select: { id: true, name: true } },
+            },
+          },
+        },
+      }),
+      // Spec 0039: their running timer, newest start first
+      this.prisma.timeEntry.findFirst({
+        where: { mechanicId: mechanic.id, endedAt: null, removedAt: null },
+        orderBy: { startedAt: 'desc' },
+        select: { repairTicketId: true, startedAt: true },
+      }),
+      // Only their own audit rows, no row window: a jsonb @> on the statusEvent shape
+      this.prisma.auditLog.findFirst({
+        where: {
+          actorUserId: authUserId,
+          action: 'STATUS_CHANGE',
+          changes: {
+            array_contains: [
+              { field: 'repairStatus', after: RepairStatus.FOR_VERIFICATION },
+            ],
+          },
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: { createdAt: true },
+      }),
+    ]);
+    const readable = viewer
       ? all.filter((t) => viewer.garages.includes(t.garageId) || own.has(t.id))
       : all;
 
+    const tickets = readable
+      .map((t) => ({
+        id: t.id,
+        repairNumber: t.repairNumber,
+        repairStatus: t.repairStatus,
+        updatedAt: t.updatedAt.toISOString(),
+        plateNumber: t.vehicle.plateNumber,
+        garageName: t.garage.name,
+        mechanics: t.assignments.map((a) => a.mechanic),
+        work: t.issues[0]?.description ?? null,
+        issueCount: t._count.issues,
+        vehicleModel: t.vehicle.model
+          ? makeModel(t.vehicle.make, t.vehicle.model)
+          : null,
+        dueAt: t.dueAt?.toISOString() ?? null,
+        overdue: isLate(t, now),
+        garageId: t.garageId,
+      }))
+      .sort(compareOpenTickets);
+
     return {
       mechanicId: mechanic.id,
-      elsewhere: all.length - tickets.length,
-      // Workflow order (In progress before For verification), oldest status change first within it
-      tickets: tickets
-        .map((t) => ({
-          id: t.id,
-          repairNumber: t.repairNumber,
-          repairStatus: t.repairStatus,
-          updatedAt: t.updatedAt.toISOString(),
-          plateNumber: t.vehicle.plateNumber,
-          garageName: t.garage.name,
-          mechanics: t.assignments.map((a) => a.mechanic),
-        }))
-        .sort(
-          (a, b) =>
-            openStatusRank(a.repairStatus) - openStatusRank(b.repairStatus),
-        ),
+      elsewhere: all.length - readable.length,
+      tickets,
+      current: currentJob(readable, mechanic.id, timer),
+      lastJobDoneAt: lastDone?.createdAt.toISOString() ?? null,
     };
   }
 
@@ -439,6 +543,65 @@ export class MechanicWorkService {
     );
     return result;
   }
+}
+
+/** Spec 0050, AC-26: overdue first, then due date (none last), workflow order, ticket number. */
+export function compareOpenTickets(
+  a: Pick<OpenTicket, 'overdue' | 'dueAt' | 'repairStatus' | 'repairNumber'>,
+  b: Pick<OpenTicket, 'overdue' | 'dueAt' | 'repairStatus' | 'repairNumber'>,
+): number {
+  if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+  if (a.dueAt !== b.dueAt) {
+    if (a.dueAt === null) return 1;
+    if (b.dueAt === null) return -1;
+    // ISO strings in UTC compare in time order
+    return a.dueAt < b.dueAt ? -1 : 1;
+  }
+  const rank = openStatusRank(a.repairStatus) - openStatusRank(b.repairStatus);
+  if (rank !== 0) return rank;
+  return a.repairNumber.localeCompare(b.repairNumber);
+}
+
+/**
+ * Spec 0050, Value sourcing: the running timer's ticket when it is one of their readable In
+ * progress tickets, else the readable In progress ticket with the latest of its status change and
+ * their own assignment, else null.
+ */
+export function currentJob(
+  readable: readonly {
+    id: string;
+    repairNumber: string;
+    repairStatus: RepairStatus;
+    statusChangedAt: Date;
+    vehicle: { plateNumber: string };
+    assignments: readonly { assignedAt: Date; mechanic: { id: string } }[];
+  }[],
+  mechanicId: string,
+  timer: { repairTicketId: string; startedAt: Date } | null,
+): CurrentJob | null {
+  const working = readable.filter(
+    (t) => t.repairStatus === RepairStatus.IN_PROGRESS,
+  );
+  const job = (t: (typeof working)[number], since: Date): CurrentJob => ({
+    ticketId: t.id,
+    repairNumber: t.repairNumber,
+    plateNumber: t.vehicle.plateNumber,
+    since: since.toISOString(),
+  });
+  const timed = timer && working.find((t) => t.id === timer.repairTicketId);
+  if (timed) return job(timed, timer.startedAt);
+  let best: { ticket: (typeof working)[number]; at: Date } | null = null;
+  for (const t of working) {
+    const assignedAt = t.assignments.find(
+      (a) => a.mechanic.id === mechanicId,
+    )?.assignedAt;
+    const at =
+      assignedAt && assignedAt > t.statusChangedAt
+        ? assignedAt
+        : t.statusChangedAt;
+    if (!best || at > best.at) best = { ticket: t, at };
+  }
+  return best ? job(best.ticket, best.at) : null;
 }
 
 /** Why a person's tickets go back, read from a directory snapshot, first match wins (AC-24). */

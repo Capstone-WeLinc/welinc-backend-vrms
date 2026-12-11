@@ -31,6 +31,7 @@ import type { Request } from 'express';
 import { Observable } from 'rxjs';
 import type { AuthUser } from '../../auth/account-check';
 import { Authenticated } from '../../auth/permissions/permission.decorators';
+import { BackgroundPoll } from '../../auth/person-activity';
 import {
   ApiErrors,
   ApiGenericErrors,
@@ -113,6 +114,8 @@ export class NotificationsController {
 
   @ApiOkResponse({ type: BadgeCountsReply })
   @Authenticated()
+  // Spec 0050, AC-27: polled while the stream is down, so it never counts as activity
+  @BackgroundPoll()
   @Get('inbox/count')
   @Header('Cache-Control', 'no-store')
   async count(@Req() req: Req) {
@@ -220,6 +223,8 @@ export class NotificationsController {
   })
   @ApiErrors(429, ['STREAM_LIMIT'])
   @Authenticated()
+  // Spec 0050, AC-27: reconnects every few minutes on its own, so it never counts as activity
+  @BackgroundPoll()
   @Sse('stream')
   stream(@Req() req: Req): Observable<MessageEvent> {
     const userId = req.user.sub;

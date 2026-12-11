@@ -4,6 +4,7 @@ import type { AuthUser } from '../../auth/account-check';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../auth/permissions/current-ability.decorator';
 import { Authenticated } from '../../auth/permissions/permission.decorators';
+import { BackgroundPoll } from '../../auth/person-activity';
 import { ApiGenericErrors, ApiUserToken } from '../../openapi/decorators';
 import { PickedGarageQueryDto } from './dto/picked-garage-query.dto';
 import { NavCountsService } from './nav-counts.service';
@@ -69,6 +70,8 @@ export class NavCountsController {
 
   @ApiOkResponse({ type: NavCountsResponse })
   @Authenticated()
+  // Spec 0050, AC-27: refreshed every 60 s, so it never counts as activity
+  @BackgroundPoll()
   @Get('counts')
   @Header('Cache-Control', 'no-store')
   counts(
