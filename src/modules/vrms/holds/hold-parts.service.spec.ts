@@ -210,8 +210,15 @@ describe('HoldPartsService.add (AC-18)', () => {
     expect(audit[0].note).toBe('Missed a part');
   });
 
+  it('adds parts while the work is in progress', async () => {
+    const { service, audit } = setup({ status: RepairStatus.IN_PROGRESS });
+    await service.add('t1', body(), admin, defaultAbility(admin));
+    expect(audit.map((a) => a.action)).toEqual(['COST_UPDATE']);
+  });
+
   it.each([
-    ['In progress', { status: RepairStatus.IN_PROGRESS }],
+    ['Assigned', { status: RepairStatus.ASSIGNED }],
+    ['On hold', { status: RepairStatus.ON_HOLD }],
     ['locked', { status: RepairStatus.CLOSED }],
     ['a lump sum', { isLumpSum: true }],
   ])('refuses while the costs are not editable (%s)', async (_, opts) => {

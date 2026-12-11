@@ -23,6 +23,7 @@ import { clearIssueReviews, NO_REVIEW } from './issue-reviews';
 import { applyStatusMove } from './apply-status-move';
 import {
   COST_SAVE_STATUSES,
+  COSTS_STATUS_REFUSAL,
   costsEditable,
   detailHoldView,
   listHoldView,
@@ -2091,15 +2092,13 @@ export class RepairsService {
       throw new ConflictException(STALE_TICKET);
     }
 
-    // Cost encoding only available at FOR_VERIFICATION or once finished. Spec 0038, AC-6b: also
-    // at an outside shop, so in house parts and labour spent before the send can be recorded
+    // Cost encoding is available from IN_PROGRESS through verification, or once finished. Spec
+    // 0038, AC-6b: also at an outside shop, so in house work before the send can be recorded
     if (
       !COST_SAVE_STATUSES.includes(ticket.repairStatus) &&
       !isFinished(ticket.repairStatus)
     ) {
-      throw new BadRequestException(
-        'Cost encoding is only available from "For Verification", or while the ticket is at an outside shop.',
-      );
+      throw new BadRequestException(COSTS_STATUS_REFUSAL);
     }
 
     if (isFinished(ticket.repairStatus) && !ticket.isUnlocked) {

@@ -731,6 +731,46 @@ describe('RepairsService.updateCosts (spec 0010, AC-6, AC-10; spec 0014, AC-12)'
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
   });
 
+  it('saves itemized parts and labour while In progress, without moving the ticket', async () => {
+    const { tx, service } = setup(RepairStatus.IN_PROGRESS, costed);
+    await service.updateCosts(
+      TICKET,
+      {
+        isLumpSum: false,
+        laborCost: 500,
+        parts: [{ description: 'Pads', unitCost: 250, quantity: 2 }],
+        lastUpdatedAt: AT,
+      },
+      admin,
+      defaultAbility(admin),
+    );
+    const data = firstData(tx.repairTicket.updateMany);
+    expect(data).toMatchObject({
+      partsCost: 500,
+      laborCost: 500,
+      totalCost: 1000,
+    });
+    expect(data).not.toHaveProperty('repairStatus');
+    expect(tx.repairPart.createMany).toHaveBeenCalled();
+    expect(firstData(tx.auditLog.create).action).toBe('COST_UPDATE');
+  });
+
+  it.each([RepairStatus.OPEN, RepairStatus.ASSIGNED, RepairStatus.ON_HOLD])(
+    'still refuses a cost save on %s',
+    async (status) => {
+      const { prisma, service } = setup(status, costed);
+      await expect(
+        service.updateCosts(
+          TICKET,
+          { isLumpSum: true, partsCost: 1, laborCost: 1, lastUpdatedAt: AT },
+          admin,
+          defaultAbility(admin),
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('writes no row and keeps lastActivityAt when nothing changed', async () => {
     const { tx, service } = setup(RepairStatus.FOR_VERIFICATION, {
       ...costed,
