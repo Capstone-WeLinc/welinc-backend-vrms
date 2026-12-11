@@ -12,49 +12,47 @@ export const CHIEF_CREW = 'vrms.chief@welinc.com';
 export const DEMO_MECHANICS = [JUAN, PEDRO, ROMMEL, ISABEL, CARL];
 
 export type ShowcaseState =
-  | 'IN_PROGRESS'
-  | 'SENT_BACK'
-  | 'FOR_VERIFICATION'
-  | 'DUE_TODAY'
-  | 'LATE'
-  | 'DUE_LATER'
-  | 'ON_HOLD';
+  'IN_PROGRESS' | 'SENT_BACK' | 'FOR_VERIFICATION' | 'LATE' | 'ON_HOLD';
 
-export type Slot = { state: ShowcaseState; crew: string[] };
+/** `due`: an In progress job whose due date is set by hand, today or on a later day. */
+export type Slot = {
+  state: ShowcaseState;
+  crew: string[];
+  due?: 'TODAY' | 'LATER';
+};
 
-const slot = (state: ShowcaseState, ...crew: string[]): Slot => ({
+const slot = (
+  state: ShowcaseState,
+  crew: string[],
+  due?: Slot['due'],
+): Slot => ({
   state,
   crew,
+  due,
 });
 
-/** In order of importance: a small fleet keeps the first ones. */
+/**
+ * In order of importance: a small fleet keeps the first ones. About a third of a 36 truck fleet is
+ * in the shop: one In progress, one For verification and one late job a garage, plus one sent
+ * back (Sta. Rosa) and one on hold (Pulilan).
+ */
 export const SHOWCASE: Record<string, Slot[]> = {
   'Sta. Rosa': [
-    slot('IN_PROGRESS', JUAN, PEDRO, CHIEF_CREW),
-    slot('SENT_BACK', JUAN, PEDRO),
-    slot('FOR_VERIFICATION', JUAN),
-    slot('FOR_VERIFICATION', PEDRO),
-    slot('DUE_TODAY', JUAN, PEDRO),
-    slot('LATE', JUAN, PEDRO),
-    slot('DUE_LATER', JUAN, PEDRO),
-    slot('ON_HOLD', JUAN, PEDRO),
+    slot('IN_PROGRESS', [JUAN, PEDRO, CHIEF_CREW]),
+    slot('FOR_VERIFICATION', [JUAN]),
+    slot('LATE', [PEDRO, JUAN]),
+    slot('SENT_BACK', [JUAN, PEDRO]),
   ],
   Pulilan: [
-    slot('IN_PROGRESS', ISABEL, CARL),
-    slot('SENT_BACK', ISABEL, CARL),
-    slot('FOR_VERIFICATION', ISABEL, CARL),
-    slot('DUE_TODAY', ISABEL, CARL),
-    slot('LATE', ISABEL, CARL),
-    slot('ON_HOLD', CARL, ISABEL),
+    slot('IN_PROGRESS', [ISABEL, CARL], 'TODAY'),
+    slot('FOR_VERIFICATION', [ISABEL]),
+    slot('LATE', [CARL, ISABEL]),
+    slot('ON_HOLD', [CARL, ISABEL]),
   ],
   Marikina: [
-    slot('IN_PROGRESS', ROMMEL),
-    slot('SENT_BACK', ROMMEL),
-    slot('FOR_VERIFICATION', ROMMEL),
-    slot('DUE_TODAY', ROMMEL),
-    slot('LATE', ROMMEL),
-    slot('DUE_LATER', ROMMEL),
-    slot('ON_HOLD', ROMMEL),
+    slot('IN_PROGRESS', [ROMMEL], 'LATER'),
+    slot('FOR_VERIFICATION', [ROMMEL]),
+    slot('LATE', [ROMMEL]),
   ],
 };
 

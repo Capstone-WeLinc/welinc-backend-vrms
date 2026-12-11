@@ -63,12 +63,11 @@ export type JobIntent =
   | 'closedApproved'
   | 'closed';
 
-/** Today's trucks at a shop, in the order they are made when few trucks are free. */
-export const OPEN_INTENTS: JobIntent[] = [
-  'awaiting',
-  'atShopLate',
-  'atShopOnTime',
-];
+/**
+ * Today's trucks at a shop. One only, so about a third of the fleet is in the shop for the demo;
+ * the seed keeps the late and on time job shapes in the code, unused.
+ */
+export const OPEN_INTENTS: JobIntent[] = ['awaiting'];
 
 /** One of each, before the plain closes. */
 export const SPECIAL_HISTORY: JobIntent[] = [

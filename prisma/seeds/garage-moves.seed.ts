@@ -51,7 +51,6 @@ export type IssueSpec = {
 export type LendingStory = {
   garage: GarageName;
   lender: GarageName;
-  issue: IssueSpec;
 };
 
 export type MoveStory = {
@@ -64,61 +63,18 @@ export type MoveStory = {
   holdNote?: string;
 };
 
-/** One extra hand on an Assigned ticket at each garage, from the next garage round. */
+/**
+ * One extra hand on the garage's Assigned showcase ticket (its late job), from the next garage
+ * round. No ticket of its own: the demo keeps about a third of the fleet in the shop.
+ */
 export const LENDINGS: LendingStory[] = [
-  {
-    garage: 'Sta. Rosa',
-    lender: 'Marikina',
-    issue: {
-      category: 'Brakes',
-      priority: RepairPriority.MEDIUM,
-      rootCause: 'Front brake rotors vibrating under load',
-      report:
-        'Steering shakes when braking down the SLEX exit ramp; pads still thick so rotors need resurfacing.',
-    },
-  },
-  {
-    garage: 'Marikina',
-    lender: 'Pulilan',
-    issue: {
-      category: 'Cooling',
-      priority: RepairPriority.MEDIUM,
-      rootCause: 'Thermostat housing seeping coolant',
-      report:
-        'Coolant level drops every two days on C-5 deliveries; dried crust around the thermostat gasket.',
-    },
-  },
-  {
-    garage: 'Pulilan',
-    lender: 'Sta. Rosa',
-    issue: {
-      category: 'Transmission',
-      priority: RepairPriority.MEDIUM,
-      rootCause: 'Clutch slave cylinder weeping fluid',
-      report:
-        'Clutch pedal feels spongy in NLEX Balintawak traffic and reservoir needed topping up twice this week.',
-    },
-  },
+  { garage: 'Sta. Rosa', lender: 'Marikina' },
+  { garage: 'Marikina', lender: 'Pulilan' },
+  { garage: 'Pulilan', lender: 'Sta. Rosa' },
 ];
 
-/** What the three moves are: one per garage out, each a different case of AC-17. */
+/** The one move kept as an open ticket: a held job passed to the garage that stocks the part (AC-17). */
 export const MOVES: MoveStory[] = [
-  {
-    // nothing assigned yet, so only the garage changes
-    from: 'Sta. Rosa',
-    to: 'Marikina',
-    status: RepairStatus.OPEN,
-    keep: true,
-    reason:
-      'Both lifts at Sta. Rosa are taken until Friday. Marikina has a free bay today.',
-    issue: {
-      category: 'Suspension',
-      priority: RepairPriority.MEDIUM,
-      rootCause: 'Rear leaf spring shackle bushings worn',
-      report:
-        'Heavy knocking from the rear suspension over humps; needs a lift bay to drop the spring pack.',
-    },
-  },
   {
     // waiting on a part the other garage has; the mechanic goes along (borrowed there)
     from: 'Marikina',
@@ -136,24 +92,6 @@ export const MOVES: MoveStory[] = [
     },
     holdNote:
       'Waiting for replacement fuel feed pump seal kit; Marikina parts room is out of stock.',
-  },
-  {
-    // the work moves, the crew stays home
-    from: 'Pulilan',
-    to: 'Sta. Rosa',
-    status: RepairStatus.ON_HOLD,
-    keep: false,
-    reason:
-      'Sta. Rosa has the alignment rig. Pulilan will not be sending a mechanic along.',
-    issue: {
-      category: 'Suspension',
-      priority: RepairPriority.MEDIUM,
-      rootCause: 'Front tie rod ends loose and tires feathering',
-      report:
-        'Truck pulls left on NLEX and both front tires show uneven inner tread wear.',
-    },
-    holdNote:
-      'Installed new tie rod ends; waiting for wheel alignment bench before road test.',
   },
 ];
 
@@ -266,25 +204,6 @@ function openTimeline(now: number, after: number) {
   return { createdAt: start, moveAt: Math.floor((start + now) / 2) };
 }
 
-function assignedTimeline(now: number, after: number, index: number) {
-  const floor = Number.isFinite(after) ? after + 10 * MIN : -Infinity;
-  const createdAt = Math.max(subtractWorkHours(now, 3 + index * 0.5), floor);
-  const assignAt = addWorkHours(createdAt, 0.5);
-  const lendAt = Math.min(addWorkHours(assignAt, 0.5), now - 10 * MIN);
-  if (createdAt < assignAt && assignAt < lendAt && lendAt < now) {
-    return { createdAt, assignAt, lendAt };
-  }
-  const start = Math.max(floor, now - 60 * MIN);
-  const end = now - 1000;
-  if (end - start < 3) return null;
-  const step = Math.floor((end - start) / 3);
-  return {
-    createdAt: start,
-    assignAt: start + step,
-    lendAt: start + step * 2,
-  };
-}
-
 function onHoldTimeline(now: number, after: number, index: number) {
   const floor = Number.isFinite(after) ? after + 10 * MIN : -Infinity;
   const createdAt = Math.max(subtractWorkHours(now, 7 + index * 1.5), floor);
@@ -368,7 +287,14 @@ export async function seedGarageMoves(prisma: PrismaClient, now: number) {
         select: { id: true, name: true, fixHours: true },
       }),
       prisma.repairTicket.findMany({
-        select: { repairNumber: true },
+        select: {
+          id: true,
+          repairNumber: true,
+          garageId: true,
+          repairStatus: true,
+          createdAt: true,
+          statusChangedAt: true,
+        },
       }),
     ]);
 
@@ -548,88 +474,49 @@ export async function seedGarageMoves(prisma: PrismaClient, now: number) {
 
   const adminActor = seedActor(VRMS_ADMIN.email);
 
-  // ── Lent mechanics: one extra hand on an Assigned ticket at each garage, from the next garage
-  // round (Sta. Rosa from Marikina, Marikina from Pulilan, Pulilan from Sta. Rosa). The pickers
-  // then read "from Marikina" and the Team section lists them at the garage they work in.
+  // ── Lent mechanics: one extra hand on each garage's Assigned showcase ticket (its late job),
+  // from the next garage round (Sta. Rosa from Marikina, Marikina from Pulilan, Pulilan from Sta.
+  // Rosa). The pickers then read "from Marikina" and the Team section lists them at the garage
+  // they work in. No ticket of its own, so the fleet's open count stays at about a third.
   let lent = 0;
-  for (const [i, story] of LENDINGS.entries()) {
+  for (const story of LENDINGS) {
     const homeGarageId = garageId.get(story.garage);
     const lenderGarageId = garageId.get(story.lender);
-    const truck = homeGarageId ? findFreeTruck(story.garage) : undefined;
-    if (!homeGarageId || !lenderGarageId || !truck) {
+    const host = existingTickets
+      .filter(
+        (t) =>
+          t.garageId === homeGarageId &&
+          t.repairStatus === RepairStatus.ASSIGNED,
+      )
+      .sort(
+        (a, b) => +a.createdAt - +b.createdAt || a.id.localeCompare(b.id),
+      )[0];
+    const lentMech = lenderGarageId ? peekMechanic(lenderGarageId) : undefined;
+    if (!homeGarageId || !lenderGarageId || !host || !lentMech) {
       console.log(
-        `  No free truck at ${story.garage} for lent mechanic; skipped.`,
+        `  No Assigned ticket or eligible mechanic to lend from ${story.lender} to ${story.garage}; skipped.`,
       );
       continue;
     }
-    const homeMech = peekMechanic(homeGarageId);
-    const lentMech = peekMechanic(lenderGarageId, homeMech?.id);
-    if (!homeMech || !lentMech) {
-      console.log(
-        `  No eligible mechanic to lend from ${story.lender} to ${story.garage}; skipped.`,
-      );
-      continue;
-    }
-    const times = assignedTimeline(now, lastTicketEnd(truck), i);
-    if (!times) {
-      console.log(
-        `  No timeline room on ${truck.plateNumber} at ${story.garage}; skipped.`,
-      );
-      continue;
-    }
-
-    usedTrucks.add(truck.id);
-    consumeMechanic(homeGarageId);
     consumeMechanic(lenderGarageId);
-
-    const chief = CHIEF_AT[story.garage] ?? chiefOf(story.garage);
-    const chiefActor = seedActor(chief);
-    const ticketId = buildTicketAndIssue({
-      seedKey: `lend:${story.garage}`,
-      truck,
-      garageId: homeGarageId,
-      status: RepairStatus.ASSIGNED,
-      issue: story.issue,
-      createdAt: times.createdAt,
-      statusChangedAt: times.assignAt,
-      workStartedAt: null,
-      lastActivityAt: times.lendAt,
-      editedAt: times.lendAt,
-      editedBy: chiefActor,
+    const chiefActor = seedActor(
+      CHIEF_AT[story.garage] ?? chiefOf(story.garage),
+    );
+    const lendAt = Math.min(
+      Math.max(now - 10 * MIN, +host.statusChangedAt + MIN),
+      now - 1000,
+    );
+    assignments.push({
+      id: fixedId(3, ++assignmentSeq),
+      repairTicketId: host.id,
+      mechanicId: lentMech.id,
+      assignedAt: new Date(lendAt),
+      assignedByUserId: chiefActor.actorUserId,
+      assignedByName: chiefActor.actorName,
     });
-
-    assignments.push(
-      {
-        id: fixedId(3, ++assignmentSeq),
-        repairTicketId: ticketId,
-        mechanicId: homeMech.id,
-        assignedAt: new Date(times.assignAt),
-        assignedByUserId: chiefActor.actorUserId,
-        assignedByName: chiefActor.actorName,
-      },
-      {
-        id: fixedId(3, ++assignmentSeq),
-        repairTicketId: ticketId,
-        mechanicId: lentMech.id,
-        assignedAt: new Date(times.lendAt),
-        assignedByUserId: chiefActor.actorUserId,
-        assignedByName: chiefActor.actorName,
-      },
-    );
-
-    pushAudit(ticketId, times.createdAt, adminActor, createdEvent());
     pushAudit(
-      ticketId,
-      times.assignAt,
-      chiefActor,
-      mechanicsChangedEvent('added', [homeMech.name], {
-        from: RepairStatus.OPEN,
-        to: RepairStatus.ASSIGNED,
-      }),
-    );
-    pushAudit(
-      ticketId,
-      times.lendAt,
+      host.id,
+      lendAt,
       chiefActor,
       mechanicsChangedEvent('added', [lentMech.name]),
     );
