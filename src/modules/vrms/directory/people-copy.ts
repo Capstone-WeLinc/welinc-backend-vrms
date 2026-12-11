@@ -36,6 +36,10 @@ export type TeamPerson = {
   deleted: boolean;
   limited: boolean;
   garages: PersonGarageItem[];
+  /** Spec 0050, AC-27: last authenticated VRMS request (polls excluded), ISO; null if never. */
+  lastActiveAt: string | null;
+  /** Spec 0050, AC-27: when the account last turned active, inactive, deleted or restored, ISO. */
+  statusChangedAt: string | null;
 };
 
 type Writer = Pick<Prisma.TransactionClient, 'vrmsPerson'>;
@@ -67,7 +71,12 @@ export async function applyPerson(
   }
   const before = await tx.vrmsPerson.findUnique({
     where: { authUserId: user.id },
-    select: { roles: true, temporaryRoles: true },
+    select: {
+      roles: true,
+      temporaryRoles: true,
+      isActive: true,
+      deleted: true,
+    },
   });
   const temporary = user.temporaryRoles ?? [];
   const data = {
@@ -79,10 +88,15 @@ export async function applyPerson(
     isActive: user.isActive,
     deleted: user.deleted,
   };
+  // Spec 0050, AC-27: stamped only when the account's state changes; left null on create, and
+  // lastActiveAt is never written here, so the sync can't wipe it
+  const stateChanged =
+    before !== null &&
+    (before.isActive !== data.isActive || before.deleted !== data.deleted);
   await tx.vrmsPerson.upsert({
     where: { authUserId: user.id },
     create: { authUserId: user.id, ...data },
-    update: data,
+    update: stateChanged ? { ...data, statusChangedAt: new Date() } : data,
   });
   if (
     before &&
@@ -125,6 +139,8 @@ export function toTeamPerson(
     isActive: boolean;
     deleted: boolean;
     personGarages?: { garage: PersonGarageItem }[];
+    lastActiveAt?: Date | null;
+    statusChangedAt?: Date | null;
   },
   limited = false,
 ): TeamPerson {
@@ -139,6 +155,8 @@ export function toTeamPerson(
     deleted: row.deleted,
     limited,
     garages: (row.personGarages ?? []).map((pg) => pg.garage),
+    lastActiveAt: row.lastActiveAt?.toISOString() ?? null,
+    statusChangedAt: row.statusChangedAt?.toISOString() ?? null,
   };
 }
 
