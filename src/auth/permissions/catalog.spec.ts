@@ -96,6 +96,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'ticket.work',
       'ticket.verify',
       'ticket.costs.view',
+      'ticket.costs.edit',
       'ticket.assign',
       'ticket.assignable',
       'ticket.due_date.edit',

@@ -17,7 +17,7 @@ const DEFAULTS: Record<PermissionKey, [boolean, boolean, boolean]> = {
   'ticket.administer': [true, false, false],
   'ticket.verify': [true, true, false],
   'ticket.costs.view': [true, true, false],
-  'ticket.costs.edit': [true, false, false],
+  'ticket.costs.edit': [true, true, false],
   'ticket.assign': [true, true, false],
   'ticket.assignable': [false, true, true],
   'ticket.edit': [true, false, false],
