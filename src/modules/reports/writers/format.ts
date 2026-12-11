@@ -24,11 +24,18 @@ export function codeLabel(code: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** Spec 0049, AC-24: whole minutes as days and hours, "2 d 5 h", "5 h"; under an hour "0 h". */
+/**
+ * Spec 0049, AC-24: the web's `formatMinutesSpan` rule, so a file reads as the screen does:
+ * "2 d 5 h", "3 d", "5 h 20 min", "2 h", "45 min".
+ */
 export function durationText(minutes: number): string {
-  const hours = Math.floor(Math.max(0, minutes) / 60);
-  const days = Math.floor(hours / 24);
-  return days > 0 ? `${days} d ${hours % 24} h` : `${hours} h`;
+  const total = Math.max(0, Math.floor(Number.isFinite(minutes) ? minutes : 0));
+  const days = Math.floor(total / 1440);
+  const hours = Math.floor((total % 1440) / 60);
+  const mins = total % 60;
+  if (days > 0) return hours > 0 ? `${days} d ${hours} h` : `${days} d`;
+  if (hours > 0) return mins > 0 ? `${hours} h ${mins} min` : `${hours} h`;
+  return `${mins} min`;
 }
 
 /** The plain text of a cell, numbers without separators; empty for null. */
