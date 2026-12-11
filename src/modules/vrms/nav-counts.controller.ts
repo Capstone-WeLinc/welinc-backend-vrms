@@ -47,6 +47,20 @@ export class NavCountsResponse {
 
   @ApiProperty({
     required: false,
+    description:
+      'At outside shops: Outsourced and Pending approval tickets, the same list as view=atShop (ticket.view_all); follows garageId',
+  })
+  atShop?: number;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Referrals from VMMS waiting for a decision, scoped like GET /vrms/referrals (integration.respond); follows garageId',
+  })
+  referrals?: number;
+
+  @ApiProperty({
+    required: false,
     description: 'Fix library suggestions waiting for review (knowledge.edit)',
   })
   suggestions?: number;

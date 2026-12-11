@@ -121,7 +121,14 @@ import {
 import type { RepeatRule } from '../integrations/repeat-repairs';
 import { assertNoRetirementWaiting } from '../integrations/retirement-requests';
 import { referralLabel } from '../integrations/referrals/referral-intake';
-import { followsPicker, isInRoster, readView, viewWhere } from './repair-views';
+import {
+  assignedTo,
+  followsPicker,
+  isInRoster,
+  readView,
+  viewWhere,
+} from './repair-views';
+import { repairSortOrder } from './repair-sort';
 import {
   belowVmmsProblem,
   closingOdometerProblem,
@@ -1079,7 +1086,7 @@ export class RepairsService {
 
     // Spec 0049, AC-20: On hold sorts late first, then the oldest hold. The sort reads the open
     // hold, which an orderBy can't, so the (small) view is sorted here and paged after
-    if (view === 'onhold') {
+    if (view === 'onhold' && !query.sort) {
       const all = await this.prisma.repairTicket.findMany({
         where,
         include: ticketInclude,
@@ -1099,8 +1106,9 @@ export class RepairsService {
         where,
         include: ticketInclude,
         // Most urgent first; id last so pages never repeat or skip a row
-        orderBy:
-          status === RepairStatus.FOR_VERIFICATION || view === 'signoff'
+        orderBy: query.sort
+          ? repairSortOrder(query.sort, query.dir)
+          : status === RepairStatus.FOR_VERIFICATION || view === 'signoff'
             ? // Spec 0015, AC-9: oldest waiting first
               [{ statusChangedAt: 'asc' }, { id: 'asc' }]
             : [
@@ -1120,7 +1128,7 @@ export class RepairsService {
 
   // ── Repair history (closed + cancelled) ──────────────────────────────────
 
-  async findHistory(query: HistoryQueryDto, ability: AppAbility) {
+  async findHistory(query: HistoryQueryDto, ability: AppAbility, sub = '') {
     const { search, status, garageId, verifiedBy, page, limit } = query;
     const { from, to } = parseRange(query.from, query.to);
     const hideCosts = !visibleCostFields(ability).has('totalCost');
@@ -1135,8 +1143,9 @@ export class RepairsService {
     }
 
     // One where for rows, count and summary, so a tile never disagrees with the list
+    // `mechanic=me` sits inside the scope, never a way around it: the caller's own finished work
     const where: Prisma.RepairTicketWhereInput = {
-      AND: [scope],
+      AND: [scope, ...(query.mechanic === 'me' ? [assignedTo(sub)] : [])],
       repairStatus: status ?? { in: FINISHED_STATUSES },
     };
 

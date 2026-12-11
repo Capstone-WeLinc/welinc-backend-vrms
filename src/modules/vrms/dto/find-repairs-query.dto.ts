@@ -12,6 +12,12 @@ import {
 } from 'class-validator';
 import { RepairStatus } from '@prisma/client';
 import { REPAIR_STAGES, type RepairStage } from '../is-late';
+import {
+  REPAIR_SORTS,
+  SORT_DIRS,
+  type RepairSort,
+  type SortDir,
+} from '../repair-sort';
 
 export class FindRepairsQueryDto {
   @IsOptional()
@@ -71,6 +77,15 @@ export class FindRepairsQueryDto {
   @IsString()
   @MaxLength(20)
   view?: string;
+
+  // The header sort; without it the list keeps its built in order. `dir` alone is ignored
+  @IsOptional()
+  @IsIn(REPAIR_SORTS)
+  sort?: RepairSort;
+
+  @IsOptional()
+  @IsIn(SORT_DIRS)
+  dir?: SortDir;
 
   @IsOptional()
   @Type(() => Number)
