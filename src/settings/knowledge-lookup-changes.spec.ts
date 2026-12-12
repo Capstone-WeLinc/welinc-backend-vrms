@@ -107,7 +107,7 @@ describe('knowledgeLookupRow', () => {
       categoryName: 'Brakes',
     });
     expect(row).toMatchObject({
-      label: 'Components: Air dryer (Brakes)',
+      label: 'Components: Air dryer in Brakes',
       action: 'DEACTIVATE',
     });
     expect(row.changes).toHaveLength(1);

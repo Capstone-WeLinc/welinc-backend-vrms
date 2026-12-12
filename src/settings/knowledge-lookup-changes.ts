@@ -138,10 +138,8 @@ export function knowledgeLookupRow(input: {
   const title = TITLES[input.key] ?? input.key;
   let label: string;
   if (input.key === KNOWLEDGE_LOOKUP_KEYS.COMPONENT) {
-    const system = input.categoryName ? ` (${input.categoryName})` : '';
-    label = name
-      ? `${title}: ${name}${system}`
-      : `${title}${input.categoryName ? ` in ${input.categoryName}` : ''}`;
+    const system = input.categoryName ? ` in ${input.categoryName}` : '';
+    label = name ? `${title}: ${name}${system}` : `${title}${system}`;
   } else {
     label = `${title}: ${name ?? ''}`.trimEnd();
   }

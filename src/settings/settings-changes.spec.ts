@@ -199,7 +199,7 @@ describe('SettingsAdminService.changes: issue categories, components and search 
       id: ID(2),
       kind: 'lookup',
       key: 'lookup.knowledge_component',
-      label: 'Components: Air dryer (Brakes)',
+      label: 'Components: Air dryer in Brakes',
       role: null,
       roleLabel: null,
       action: 'DEACTIVATE',
