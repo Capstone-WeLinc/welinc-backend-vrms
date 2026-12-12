@@ -1,7 +1,8 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
-  IsEnum,
+  ArrayMinSize,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -9,7 +10,8 @@ import {
   Max,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+import { ReferralStatus } from '@prisma/client';
 import { RequirePermission } from '../../../auth/permissions/permission.decorators';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
 import { CurrentAbility } from '../../../auth/permissions/current-ability.decorator';
@@ -18,12 +20,16 @@ import {
   ApiGenericErrors,
   ApiUserToken,
 } from '../../../openapi/decorators';
+import { commaList } from '../../vrms/dto/timeline-query.dto';
 import { ReferralsService } from './referrals.service';
 
 export class ReferralListQueryDto {
   @IsOptional()
-  @IsEnum(['WAITING', 'OPENED_TICKET', 'ADDED_TO_TICKET', 'REJECTED'])
-  status?: 'WAITING' | 'OPENED_TICKET' | 'ADDED_TO_TICKET' | 'REJECTED';
+  // One status, or several as a comma list: Accepted is OPENED_TICKET,ADDED_TO_TICKET
+  @Transform(commaList)
+  @ArrayMinSize(1)
+  @IsIn(Object.values(ReferralStatus), { each: true })
+  status?: ReferralStatus[];
 
   @IsOptional()
   @IsString()

@@ -52,6 +52,9 @@ function fakePrisma(inRoster: boolean) {
     referral: {
       count: jest.fn().mockResolvedValue(3),
       findMany: jest.fn().mockResolvedValue([]),
+      groupBy: jest
+        .fn()
+        .mockResolvedValue([{ status: 'WAITING', _count: { _all: 3 } }]),
     },
     $transaction: jest.fn((queries: Promise<number>[]) => Promise.all(queries)),
   };
@@ -291,27 +294,25 @@ describe('NavCountsService', () => {
 
   it('counts the waiting referrals with the where the Referrals list uses, picker included', async () => {
     const counts = fakePrisma(true);
-    await new NavCountsService(counts as unknown as PrismaService).counts(
-      'c',
-      chief,
-      'g1',
-    );
+    const nav = await new NavCountsService(
+      counts as unknown as PrismaService,
+    ).counts('c', chief, 'g1');
     const list = fakePrisma(true);
-    await new ReferralsService(list as unknown as PrismaService).list(
-      { garageId: 'g1' },
-      chief,
-    );
+    const referrals = await new ReferralsService(
+      list as unknown as PrismaService,
+    ).list({ garageId: 'g1' }, chief);
     const countWhere = (
       counts.referral.count.mock.calls[0] as [{ where: unknown }]
     )[0].where;
-    // The list's own waitingCount is that same count
-    const listWaiting = (
-      list.referral.count.mock.calls[0] as [{ where: unknown }]
+    // The list counts every status over the same scope, and its waiting group is that same count
+    const listWhere = (
+      list.referral.groupBy.mock.calls[0] as [{ where: object }]
     )[0].where;
-    expect(countWhere).toEqual(listWaiting);
+    expect(countWhere).toEqual({ ...listWhere, status: 'WAITING' });
     expect(countWhere).toEqual({
       vehicle: { garageId: { in: ['g1'] } },
       status: 'WAITING',
     });
+    expect(nav.referrals).toBe(referrals.counts.waiting);
   });
 });

@@ -11,11 +11,27 @@ import { inCallerGarages, pickedGarageFilter } from '../../vrms/ticket-access';
 // Spec 0046, Coverage: a limited holder sees the referrals of trucks in their garages.
 
 export type ReferralListQuery = {
-  status?: ReferralStatus;
+  /** Any of these; WAITING when left out. */
+  status?: ReferralStatus[];
   cursor?: string;
   limit?: number;
   /** Spec 0046, AC-12: the top bar's picked garage. */
   garageId?: string;
+};
+
+/** How many referrals each tab of the Referrals page holds. */
+export type ReferralCounts = {
+  waiting: number;
+  accepted: number;
+  declined: number;
+};
+
+/** The tab each status is on: an accepted referral opened a ticket or joined an open one. */
+const COUNTED_AS: Record<ReferralStatus, keyof ReferralCounts> = {
+  WAITING: 'waiting',
+  OPENED_TICKET: 'accepted',
+  ADDED_TO_TICKET: 'accepted',
+  REJECTED: 'declined',
 };
 
 /** A finding as one line: its label, plus the note when it has one. Null with no finding. */
@@ -40,16 +56,19 @@ export function referralScope(
 export class ReferralsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Newest first; `status` defaults to WAITING. `waitingCount` is for the tab label. */
+  /**
+   * Newest first; `status` defaults to WAITING. `counts` is for the tab labels, whatever the
+   * filter; `waitingCount` is `counts.waiting`, kept for clients from before `counts`.
+   */
   async list(query: ReferralListQuery, ability: AppAbility) {
-    const status = query.status ?? 'WAITING';
+    const status = query.status ?? ['WAITING'];
     // Spec 0046, AC-12: the top bar's picked garage narrows it
     const mine = referralScope(ability, query.garageId);
     const limit = Math.min(Math.max(query.limit ?? 25, 1), 100);
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     const where: Prisma.ReferralWhereInput = {
       ...mine,
-      status,
+      status: { in: status },
       ...(after
         ? {
             OR: [
@@ -59,7 +78,7 @@ export class ReferralsService {
           }
         : {}),
     };
-    const [rows, waitingCount] = await Promise.all([
+    const [rows, counts] = await Promise.all([
       this.prisma.referral.findMany({
         where,
         orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
@@ -82,7 +101,7 @@ export class ReferralsService {
           },
         },
       }),
-      this.prisma.referral.count({ where: { ...mine, status: 'WAITING' } }),
+      this.counts(mine),
     ]);
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
@@ -108,8 +127,25 @@ export class ReferralsService {
         rows.length > limit && last
           ? encodeCursor({ createdAt: last.receivedAt, id: last.id })
           : null,
-      waitingCount,
+      waitingCount: counts.waiting,
+      counts,
     };
+  }
+
+  /** The three tab counts in one grouped read; a status with no rows counts 0. */
+  private async counts(
+    where: Prisma.ReferralWhereInput,
+  ): Promise<ReferralCounts> {
+    const groups = await this.prisma.referral.groupBy({
+      by: ['status'],
+      where,
+      _count: { _all: true },
+    });
+    const counts: ReferralCounts = { waiting: 0, accepted: 0, declined: 0 };
+    for (const group of groups) {
+      counts[COUNTED_AS[group.status]] += group._count._all;
+    }
+    return counts;
   }
 
   /** One referral with its truck: garage and open ticket decide the side panel's action. */
