@@ -21,6 +21,7 @@ import type { SettingsService } from '../../settings/settings.service';
 // the boundaries and are faked; the image pipeline, the sniffing and CASL run for real.
 
 const TICKET = 'aaaaaaaa-0000-4000-8000-000000000001';
+const UNLOCK_REASON = 'The shop sent its invoice late';
 const ISSUE = 'cccccccc-0000-4000-8000-000000000003';
 const ME: AuthUser = {
   sub: 'me',
@@ -95,6 +96,9 @@ function row(over: Partial<Row> = {}): Row {
 type Setup = {
   status?: string;
   lockedStatus?: string;
+  /** A finished ticket an Admin unlocked, as first read and as read under the lock. */
+  unlocked?: boolean;
+  lockedUnlocked?: boolean;
   visible?: boolean;
   addCount?: number;
   existing?: Row | null;
@@ -155,6 +159,8 @@ function setup(opts: Setup = {}) {
                   opts.lockedWorkStartedAt !== undefined
                     ? opts.lockedWorkStartedAt
                     : (opts.workStartedAt ?? null),
+                is_unlocked: opts.lockedUnlocked ?? opts.unlocked ?? false,
+                unlock_reason: UNLOCK_REASON,
               },
             ],
       ),
@@ -214,6 +220,7 @@ function setup(opts: Setup = {}) {
             : {
                 id: TICKET,
                 repairStatus: opts.status ?? 'IN_PROGRESS',
+                isUnlocked: opts.unlocked ?? false,
                 workStartedAt: opts.workStartedAt ?? null,
               },
         ),
@@ -1621,7 +1628,12 @@ describe('AttachmentsService.list (AC-16, Value sourcing)', () => {
   it('turns every can flag and canRemove off on a finished ticket', async () => {
     const s = listSetup([row()], { status: 'CLOSED' });
     const result = await s.service.list(TICKET, ME, abilityOf(CHIEF_KEYS));
-    expect(result.can).toEqual({ addFiles: false, addDocuments: false });
+    expect(result.can).toEqual({
+      addFiles: false,
+      addDocuments: false,
+      addBeforePhotos: false,
+      addAfterPhotos: false,
+    });
     expect(result.items[0].canRemove).toBe(false);
   });
 
@@ -1633,7 +1645,12 @@ describe('AttachmentsService.list (AC-16, Value sourcing)', () => {
       'ticket.documents.add',
     ];
     const result = await s.service.list(TICKET, ME, abilityOf(keys));
-    expect(result.can).toEqual({ addFiles: true, addDocuments: false });
+    expect(result.can).toEqual({
+      addFiles: true,
+      addDocuments: false,
+      addBeforePhotos: true,
+      addAfterPhotos: true,
+    });
   });
 
   it('sets canRemove per row: own file yes, someone else’s no, remove_any yes', async () => {
@@ -1911,6 +1928,195 @@ describe('evidence signals (spec 0018, AC-12 to AC-14)', () => {
           s.service.remove(TICKET, row().id, ME, abilityOf(MECHANIC_KEYS)),
         ),
       ).toEqual({ status: 403, code: 'BEFORE_PHOTO_PROTECTED' });
+    });
+  });
+});
+
+describe('a finished ticket an Admin unlocked (spec 0017, AC-10)', () => {
+  const ATT = 'dddddddd-0000-4000-8000-000000000004';
+  const STARTED = new Date('2026-11-01T02:00:00Z');
+  const unlocked: Setup = {
+    status: 'CLOSED',
+    lockedStatus: 'CLOSED',
+    unlocked: true,
+    workStartedAt: STARTED,
+  };
+  const changeSetup = (attachment: Row, opts: Setup = unlocked) => {
+    const s = setup(opts);
+    s.prisma.attachment.findFirst.mockResolvedValue(attachment);
+    s.tx.attachment.findUnique.mockResolvedValue(attachment);
+    return s;
+  };
+  const invoice = () =>
+    row({
+      kind: 'OTHER_DOCUMENT',
+      fileName: 'invoice.pdf',
+      thumbnailKey: null,
+    });
+  async function upload(
+    s: ReturnType<typeof setup>,
+    body: Record<string, unknown>,
+    keys = CHIEF_KEYS,
+  ) {
+    return s.service.upload(
+      TICKET,
+      await photo(),
+      dto(body),
+      ME,
+      abilityOf(keys),
+    );
+  }
+
+  it('adds an After photo, with the unlock reason on its audit row', async () => {
+    const s = setup(unlocked);
+    const { attachment } = await upload(s, { kind: 'PHOTO' }, MECHANIC_KEYS);
+    expect(s.created[0]).toMatchObject({ kind: 'PROOF' });
+    expect(s.audits).toEqual([
+      {
+        data: expect.objectContaining({
+          action: 'ATTACHMENT_ADDED',
+          note: UNLOCK_REASON,
+        }) as unknown,
+      },
+    ]);
+    // What was just added stays, like every photo on a finished ticket
+    expect(attachment).toMatchObject({ canRemove: false, canMove: false });
+  });
+
+  it('adds a receipt, with the unlock reason on its audit row', async () => {
+    const s = setup(unlocked);
+    const { attachment } = await upload(s, { kind: 'RECEIPT' });
+    expect(s.audits[0]).toMatchObject({
+      data: { action: 'ATTACHMENT_ADDED', note: UNLOCK_REASON },
+    });
+    expect(attachment.canRemove).toBe(true);
+  });
+
+  it('removes a document, with the unlock reason on its audit row', async () => {
+    const s = changeSetup(invoice());
+    await s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS));
+    expect(s.audits[0]).toMatchObject({
+      data: { action: 'ATTACHMENT_REMOVED', note: UNLOCK_REASON },
+    });
+  });
+
+  it('writes no note on an open ticket', async () => {
+    const s = setup();
+    await upload(s, { kind: 'PHOTO' });
+    expect(s.audits[0]).toMatchObject({ data: { note: null } });
+  });
+
+  it.each([
+    ['named', { kind: 'PHOTO', group: 'BEFORE' }, STARTED],
+    ['picked, as work never started', { kind: 'PHOTO' }, null],
+  ])('refuses a Before photo (%s)', async (_, body, workStartedAt) => {
+    const s = setup({ ...unlocked, workStartedAt });
+    await expect(upload(s, body)).rejects.toMatchObject({
+      response: {
+        code: 'TICKET_FINISHED',
+        message: 'This ticket is Closed. Before photos can no longer change.',
+      },
+    });
+    expect(s.puts).toHaveLength(0);
+  });
+
+  it('adds a named After photo even when work never started', async () => {
+    const s = setup({ ...unlocked, workStartedAt: null });
+    await upload(s, { kind: 'PHOTO', group: 'AFTER' });
+    expect(s.created[0]).toMatchObject({ kind: 'PROOF' });
+  });
+
+  it('never removes or moves a photo, even with remove_any', async () => {
+    for (const kind of ['VEHICLE_PHOTO', 'PROOF']) {
+      const s = changeSetup(row({ kind }));
+      const refused = { status: 409, code: 'TICKET_FINISHED' };
+      expect(
+        await codeOf(s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS))),
+      ).toEqual(refused);
+      const other = kind === 'PROOF' ? 'VEHICLE_PHOTO' : 'PROOF';
+      expect(
+        await codeOf(
+          s.service.move(TICKET, ATT, other, ME, abilityOf(CHIEF_KEYS)),
+        ),
+      ).toEqual(refused);
+      expect(s.audits).toHaveLength(0);
+    }
+  });
+
+  it('never removes a job order', async () => {
+    const s = changeSetup(row({ kind: 'JOB_ORDER' }));
+    expect(
+      await codeOf(s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS))),
+    ).toEqual({ status: 409, code: 'TICKET_FINISHED' });
+  });
+
+  it('keeps the existing rights: no documents for a mechanic, only your own file without remove_any', async () => {
+    const s = setup(unlocked);
+    expect(await codeOf(upload(s, { kind: 'RECEIPT' }, MECHANIC_KEYS))).toEqual(
+      { status: 403, code: 'FORBIDDEN_KIND' },
+    );
+    const keys: PermissionKey[] = [
+      'ticket.view_all',
+      'ticket.documents.add',
+      'ticket.costs.view',
+    ];
+    const theirs = changeSetup({ ...invoice(), uploadedByUserId: 'chief' });
+    expect(
+      await codeOf(theirs.service.remove(TICKET, ATT, ME, abilityOf(keys))),
+    ).toEqual({ status: 403, code: 'NOT_YOUR_FILE' });
+  });
+
+  it('refuses when the ticket locked again after the first check (row lock)', async () => {
+    const relocked = { ...unlocked, lockedUnlocked: false };
+    const refused = { status: 409, code: 'TICKET_FINISHED' };
+    const s = setup(relocked);
+    expect(await codeOf(upload(s, { kind: 'RECEIPT' }))).toEqual(refused);
+    expect(s.created).toHaveLength(0);
+    expect(s.deletes).toEqual(s.puts);
+    const gone = changeSetup(invoice(), relocked);
+    expect(
+      await codeOf(gone.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS))),
+    ).toEqual(refused);
+    expect(gone.audits).toHaveLength(0);
+  });
+
+  describe('the list’s flags', () => {
+    const flags = async (opts: Setup, keys = CHIEF_KEYS) => {
+      const s = setup(opts);
+      s.prisma.attachment.findMany.mockResolvedValue([
+        row({ id: 'before' }),
+        row({ id: 'after', kind: 'PROOF' }),
+        row({ id: 'doc', kind: 'RECEIPT' }),
+      ]);
+      const list = await s.service.list(TICKET, ME, abilityOf(keys));
+      return {
+        can: list.can,
+        removable: list.items.filter((i) => i.canRemove).map((i) => i.id),
+        movable: list.items.filter((i) => i.canMove).map((i) => i.id),
+      };
+    };
+
+    it('offer documents and After photos only', async () => {
+      expect(await flags(unlocked)).toEqual({
+        can: {
+          addFiles: true,
+          addDocuments: true,
+          addBeforePhotos: false,
+          addAfterPhotos: true,
+        },
+        removable: ['doc'],
+        movable: [],
+      });
+    });
+
+    it('keep addFiles off when work never started: a plain upload would land in Before', async () => {
+      const { can } = await flags({ ...unlocked, workStartedAt: null });
+      expect(can).toMatchObject({ addFiles: false, addAfterPhotos: true });
+    });
+
+    it('stay off for someone without the add rights', async () => {
+      const { can } = await flags(unlocked, ['ticket.view_all']);
+      expect(Object.values(can)).toEqual([false, false, false, false]);
     });
   });
 });

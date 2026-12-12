@@ -4,6 +4,7 @@ import { accessibleBy } from '@casl/prisma';
 import {
   Attachment,
   AttachmentKind,
+  OutsourcedJobState,
   Prisma,
   RepairStatus,
 } from '@prisma/client';
@@ -49,6 +50,7 @@ import {
   photoAlreadyThere,
   fileTooLarge,
   fileEncrypted,
+  fileStays,
   fileTypeNotAllowed,
   fileUnreadable,
   pdfTooManyPages,
@@ -184,21 +186,63 @@ export function isAddedAfterWorkStarted(
   );
 }
 
-type Ticket = {
-  id: string;
+/** What the file rules read from the ticket, before the lock and again under it. */
+type TicketState = {
   repairStatus: RepairStatus;
+  isUnlocked: boolean;
   workStartedAt: Date | null;
-  garageId: string;
 };
 
+type Ticket = TicketState & { id: string; garageId: string };
+
 /** The ticket row as read under its lock. */
-type LockedTicket = { repairStatus: RepairStatus; workStartedAt: Date | null };
+type LockedTicket = TicketState & { unlockReason: string | null };
+
+type FileChange = 'add' | 'remove' | 'move';
+
+/**
+ * Which files may change on a ticket (spec 0017, AC-10). An open ticket takes every change and a
+ * locked finished one takes none. A finished ticket an Admin unlocked takes documents (add and
+ * remove) and new After photos; its Before photos (spec 0018, AC-10), the photos it closed with
+ * and its job orders stay as they are.
+ */
+export function fileMayChange(
+  ticket: Pick<TicketState, 'repairStatus' | 'isUnlocked'>,
+  kind: AttachmentKind,
+  change: FileChange,
+): boolean {
+  if (!isFinished(ticket.repairStatus)) return true;
+  if (!ticket.isUnlocked) return false;
+  if (DOCUMENT_KINDS.includes(kind)) return true;
+  return kind === AttachmentKind.PROOF && change === 'add';
+}
+
+/** The 409 of a change `fileMayChange` refuses. */
+function assertFileMayChange(
+  ticket: Pick<TicketState, 'repairStatus' | 'isUnlocked'>,
+  kind: AttachmentKind,
+  change: FileChange,
+): void {
+  if (fileMayChange(ticket, kind, change)) return;
+  const label = STATUS_LABELS[ticket.repairStatus];
+  throw ticket.isUnlocked ? fileStays(label, kind) : ticketFinished(label);
+}
+
+/** An edit on an unlocked finished ticket carries the unlock reason as its note (spec 0021). */
+function withUnlockNote(
+  event: AuditEventData,
+  ticket: LockedTicket,
+): AuditEventData {
+  return isFinished(ticket.repairStatus) && ticket.isUnlocked
+    ? { ...event, note: ticket.unlockReason }
+    : event;
+}
 
 /** What AC-17's remove rule reads, worked out once per request. */
 export type RemoveRights = {
   userId: string;
-  /** The ticket is in an open status (AC-10). */
-  open: boolean;
+  /** The ticket's status and lock, which decide what may change at all (AC-10). */
+  ticket: Pick<TicketState, 'repairStatus' | 'isUnlocked'>;
   removeAny: boolean;
   /** The add right for each add action on this ticket (AC-15), documents including costs. */
   add: Record<AddAction, boolean>;
@@ -209,16 +253,18 @@ export type RemoveRights = {
 };
 
 /** The caller's side of RemoveRights; the ticket side comes from the row read (or locked). */
-type ChangeRights = Omit<RemoveRights, 'open' | 'workStartedAt'>;
+type ChangeRights = Omit<RemoveRights, 'ticket' | 'workStartedAt'>;
 
 /** The full rights against one read of the ticket. */
-function rightsOn(rights: ChangeRights, ticket: LockedTicket): RemoveRights {
-  return {
-    ...rights,
-    open: !isFinished(ticket.repairStatus),
-    workStartedAt: ticket.workStartedAt,
-  };
+function rightsOn(rights: ChangeRights, ticket: TicketState): RemoveRights {
+  return { ...rights, ticket, workStartedAt: ticket.workStartedAt };
 }
+
+/** A row with the state of the shop job it belongs to, when it was read with it. */
+type JobLinked = { outsourcedJob?: { state: OutsourcedJobState } | null };
+const withJobState = {
+  outsourcedJob: { select: { state: true } },
+} satisfies Prisma.AttachmentInclude;
 
 /**
  * Spec 0018, AC-10, narrowed by spec 0024, AC-22: a Before photo uploaded at or before the work
@@ -249,17 +295,20 @@ function ownsWithRight(
 
 /**
  * Spec 0017, AC-17: anyone with ticket.files.remove_any removes any file they can see; the
- * uploader removes their own while they still hold the add right for its kind. Never on a
- * finished ticket. Spec 0018, AC-10: a protected Before photo needs remove_any.
+ * uploader removes their own while they still hold the add right for its kind. On a finished
+ * ticket only documents go, and only while it is unlocked. Spec 0018, AC-10: a protected Before
+ * photo needs remove_any.
  */
 export function canRemove(
-  row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'>,
+  row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'> & JobLinked,
   rights: RemoveRights,
 ): boolean {
   // Spec 0038 (0002 AC-27): a job order is what was handed over, so nobody removes it
   if (row.kind === 'JOB_ORDER') return false;
-  if (!rights.open) return false;
+  if (!fileMayChange(rights.ticket, row.kind, 'remove')) return false;
   if (rights.removeAny) return true;
+  // Spec 0038, 0003 AC-33: a closed shop job keeps its receipts for everyone else
+  if (row.outsourcedJob?.state === 'CLOSED') return false;
   return ownsWithRight(row, rights) && !isProtectedBefore(row, rights);
 }
 
@@ -272,7 +321,8 @@ export function canMove(
   row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'>,
   rights: RemoveRights,
 ): boolean {
-  if (!rights.open || !isPhotoKind(row.kind)) return false;
+  if (!isPhotoKind(row.kind)) return false;
+  if (!fileMayChange(rights.ticket, row.kind, 'move')) return false;
   if (rights.removeAny) return true;
   return ownsWithRight(row, rights) && !isProtectedBefore(row, rights);
 }
@@ -428,6 +478,7 @@ export class AttachmentsService {
             select: {
               id: true,
               repairStatus: true,
+              isUnlocked: true,
               workStartedAt: true,
               garageId: true,
             },
@@ -480,6 +531,7 @@ export class AttachmentsService {
           purgedAt: null,
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        include: withJobState,
       }),
       this.liveCount(this.prisma, ticketId, ['VEHICLE_PHOTO']),
       this.liveCount(this.prisma, ticketId, ['PROOF']),
@@ -489,10 +541,10 @@ export class AttachmentsService {
       this.evidence(ticketId, ticket.workStartedAt, ticket.garageId, ability),
     ]);
 
-    const open = !isFinished(ticket.repairStatus);
+    const mayAdd = (kind: AttachmentKind) => fileMayChange(ticket, kind, 'add');
     const rights: RemoveRights = {
       userId: user.sub,
-      open,
+      ticket,
       removeAny: atGarage(ability, 'removeAny', ticket.garageId),
       add: { addFiles, addDocuments },
       workStartedAt: ticket.workStartedAt,
@@ -525,8 +577,12 @@ export class AttachmentsService {
           })),
       ],
       can: {
-        addFiles: open && addFiles,
-        addDocuments: open && addDocuments,
+        // A photo sent with no group, or with the one work start picks (the web and the phone)
+        addFiles: addFiles && mayAdd(photoKindFor(workStarted(ticket))),
+        addDocuments: addDocuments && mayAdd('OTHER_DOCUMENT'),
+        // Per group: an unlocked finished ticket takes After photos only
+        addBeforePhotos: addFiles && mayAdd('VEHICLE_PHOTO'),
+        addAfterPhotos: addFiles && mayAdd('PROOF'),
       },
     };
   }
@@ -563,9 +619,7 @@ export class AttachmentsService {
     if (!forJob && !(await this.canAdd(ability, ticketId, earlyKind))) {
       throw forbiddenKind();
     }
-    if (isFinished(ticket.repairStatus)) {
-      throw ticketFinished(STATUS_LABELS[ticket.repairStatus]);
-    }
+    assertFileMayChange(ticket, earlyKind, 'add');
     // Spec 0024, AC-21: a bad value already answered 400 in the DTO; a document never has a group
     if (dto.group && !photo) throw groupNotForDocuments();
     if (file && file.buffer.length > limits.maxFileMb * MB) {
@@ -588,22 +642,27 @@ export class AttachmentsService {
     // document never took one (spec 0017, AC-11)
     if (dto.issueId && !photo) throw issueNotOnTicket();
 
-    // AC-17 here: the caller just passed the add check for this kind on an open ticket. Spec
-    // 0018: the work start is the one read under the lock once the transaction ran.
-    let startedAt = ticket.workStartedAt;
-    const answer = async (row: Attachment, duplicate: boolean) => ({
+    // AC-17 here: the caller just passed the add check for this kind. Spec 0018: the ticket is
+    // the one read under the lock once the transaction ran.
+    let current: TicketState = ticket;
+    const answer = async (row: Attachment & JobLinked, duplicate: boolean) => ({
       attachment: await this.view(
         row,
         new Date(),
         {
           userId: user.sub,
-          open: true,
+          ticket: current,
           removeAny: atGarage(ability, 'removeAny', ticket.garageId),
           add: { addFiles: photo, addDocuments: !photo || forJob },
-          workStartedAt: startedAt,
+          workStartedAt: current.workStartedAt,
           protectBefore: this.settings.get('tickets.protect_before_photos'),
         },
-        await this.evidence(ticketId, startedAt, ticket.garageId, ability),
+        await this.evidence(
+          ticketId,
+          current.workStartedAt,
+          ticket.garageId,
+          ability,
+        ),
       ),
       duplicate,
     });
@@ -652,10 +711,12 @@ export class AttachmentsService {
 
       const result = await this.prisma.$transaction(
         async (tx) => {
-          const locked = await this.lockOpenTicket(tx, ticketId);
+          const locked = await this.lockTicket(tx, ticketId);
           // Spec 0018, AC-1: the kind again from the locked row; the checks below run for it
-          startedAt = locked.workStartedAt;
+          current = locked;
           kind = photo ? photoKind(workStarted(locked)) : earlyKind;
+          // AC-10: again on the locked row, which may have closed or locked again since
+          assertFileMayChange(locked, kind, 'add');
           const duplicate = await this.findDuplicate(
             tx,
             ticketId,
@@ -698,7 +759,14 @@ export class AttachmentsService {
           await tx.auditLog.create({
             data: {
               repairTicketId: ticketId,
-              ...auditData(user, attachmentAddedEvent(attachmentRef(row)), now),
+              ...auditData(
+                user,
+                withUnlockNote(
+                  attachmentAddedEvent(attachmentRef(row)),
+                  locked,
+                ),
+                now,
+              ),
             },
           });
           return { row, duplicate: false };
@@ -860,7 +928,10 @@ export class AttachmentsService {
             repairTicketId: ticketId,
             ...auditData(
               user,
-              attachmentRemovedEvent(attachmentRef(fresh)),
+              withUnlockNote(
+                attachmentRemovedEvent(attachmentRef(fresh)),
+                locked,
+              ),
               now,
             ),
           },
@@ -1019,7 +1090,7 @@ export class AttachmentsService {
   /** The 403s and the 409 of a remove or move, in their order (spec 0018, AC-10). */
   private checkChange(
     row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'>,
-    ticket: LockedTicket,
+    ticket: TicketState,
     rights: ChangeRights,
     action: 'remove' | 'move',
   ) {
@@ -1028,9 +1099,7 @@ export class AttachmentsService {
       if (!ownsWithRight(row, full)) throw notYourFile(action);
       if (isProtectedBefore(row, full)) throw beforePhotoProtected();
     }
-    if (isFinished(ticket.repairStatus)) {
-      throw ticketFinished(STATUS_LABELS[ticket.repairStatus]);
-    }
+    assertFileMayChange(ticket, row.kind, action);
   }
 
   /** AC-6 and AC-7: the bytes that get stored. No uploaded bytes are stored unchanged. */
@@ -1077,23 +1146,8 @@ export class AttachmentsService {
   }
 
   /**
-   * AC-9 and AC-10: locks the ticket row (never writes it, AC-13) and checks it is still open.
-   * Answers the locked status and work start (spec 0018), the values every check under the lock reads.
-   */
-  private async lockOpenTicket(
-    tx: Prisma.TransactionClient,
-    ticketId: string,
-  ): Promise<LockedTicket> {
-    const locked = await this.lockTicket(tx, ticketId);
-    if (isFinished(locked.repairStatus)) {
-      throw ticketFinished(STATUS_LABELS[locked.repairStatus]);
-    }
-    return locked;
-  }
-
-  /**
-   * The ticket row lock alone, for a caller that checks the finished status in its own error
-   * order (spec 0018, the remove and move paths).
+   * AC-9 and AC-10: locks the ticket row (never writes it, AC-13) and answers the status, lock
+   * and work start every check under the lock reads. The caller checks them in its own error order.
    */
   private async lockTicket(
     tx: Prisma.TransactionClient,
@@ -1104,12 +1158,16 @@ export class AttachmentsService {
         id: string;
         repair_status: RepairStatus;
         work_started_at: Date | null;
+        is_unlocked: boolean;
+        unlock_reason: string | null;
       }[]
-    >`SELECT id, repair_status, work_started_at FROM repair_tickets WHERE id = ${ticketId}::uuid FOR NO KEY UPDATE`;
+    >`SELECT id, repair_status, work_started_at, is_unlocked, unlock_reason FROM repair_tickets WHERE id = ${ticketId}::uuid FOR NO KEY UPDATE`;
     if (!locked) throw new NotFoundException('Repair ticket not found');
     return {
       repairStatus: locked.repair_status,
       workStartedAt: locked.work_started_at,
+      isUnlocked: locked.is_unlocked,
+      unlockReason: locked.unlock_reason,
     };
   }
 
@@ -1127,6 +1185,7 @@ export class AttachmentsService {
         sha256,
         deletedAt: null,
       },
+      include: withJobState,
     });
   }
 
@@ -1187,7 +1246,7 @@ export class AttachmentsService {
   }
 
   private async view(
-    row: Attachment,
+    row: Attachment & JobLinked,
     now: Date,
     rights: RemoveRights,
     evidence: Evidence,

@@ -83,6 +83,18 @@ export const ticketFinished = (statusLabel: string) =>
     `This ticket is ${statusLabel}. Files can no longer change.`,
   );
 
+/** An unlocked finished ticket takes documents and new After photos; the rest of its files stay. */
+export const fileStays = (statusLabel: string, kind: AttachmentKind) =>
+  attachmentError(
+    HttpStatus.CONFLICT,
+    'TICKET_FINISHED',
+    kind === 'PROOF'
+      ? `This ticket is ${statusLabel}. After photos can be added, but not moved or removed.`
+      : kind === 'VEHICLE_PHOTO'
+        ? `This ticket is ${statusLabel}. Before photos can no longer change.`
+        : `This ticket is ${statusLabel}. Its job order can no longer change.`,
+  );
+
 /** Spec 0018, AC-3: the message names the group that is full. */
 export const photoLimitReached = (kind: AttachmentKind, max: number) =>
   attachmentError(
