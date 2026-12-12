@@ -12,6 +12,11 @@ import {
   isLookupList,
 } from '../modules/vrms/lookups/lookup-lists';
 import { SETTINGS_CATALOG, settingEntry } from './catalog';
+import {
+  KNOWLEDGE_LOOKUP_ACTIONS,
+  KNOWLEDGE_LOOKUP_KEYS,
+  knowledgeLookupRow,
+} from './knowledge-lookup-changes';
 import { parseKeys, type ListChangesQueryDto } from './dto/list-changes.dto';
 import type { UpdateSettingsDto } from './dto/update-settings.dto';
 import { effectiveValue, planSave } from './settings-rules';
@@ -34,6 +39,8 @@ function lookupLabel(key: string, before: unknown, after: unknown): string {
 
 type ChangeRow = {
   kind: 'setting' | 'lookup';
+  /** The table: issue category, component and search word rows come from the knowledge log. */
+  source: 'setting' | 'lookup' | 'knowledge';
   id: string;
   key: string;
   role: string | null;
@@ -44,6 +51,7 @@ type ChangeRow = {
   actor_email: string | null;
   note: string | null;
   created_at: Date;
+  category_name: string | null;
 };
 
 /**
@@ -183,7 +191,8 @@ export class SettingsAdminService {
   }
   /**
    * Setting and lookup changes merged, newest first (spec 0012, AC-26). One UNION ALL projects
-   * the same columns from both tables, filters by kind and by keys (AC-31) before the limit and
+   * the same columns from the setting and lookup tables and from the knowledge log's issue
+   * category, component and search word rows (shown as lookup changes), filters by kind and by keys (AC-31) before the limit and
    * pages on (createdAt, id). Permission changes left with the matrix editor (suite spec 0013,
    * AC-30): their history is in the portal's Permissions view.
    */
@@ -199,14 +208,27 @@ export class SettingsAdminService {
 
     const rows = await this.prisma.$queryRaw<ChangeRow[]>`
       SELECT * FROM (
-        SELECT 'setting'::text AS kind, id, key, NULL::text AS role, before, after,
-               action::text AS action, actor_name, actor_email, note, created_at
+        SELECT 'setting'::text AS kind, 'setting'::text AS source, id, key, NULL::text AS role,
+               before, after, action::text AS action, actor_name, actor_email, note, created_at,
+               NULL::text AS category_name
         FROM setting_changes
         UNION ALL
-        SELECT 'lookup'::text, l.id, 'lookup.' || v.list, NULL::text, l.before, l.after,
-               l.action, l.actor_name, l.actor_email, NULL::text, l.created_at
+        SELECT 'lookup'::text, 'lookup'::text, l.id, 'lookup.' || v.list, NULL::text, l.before,
+               l.after, l.action, l.actor_name, l.actor_email, NULL::text, l.created_at, NULL::text
         FROM lookup_value_changes l
         JOIN lookup_values v ON v.id = l.lookup_value_id
+        UNION ALL
+        SELECT 'lookup'::text, 'knowledge'::text, k.id,
+               CASE
+                 WHEN k.action LIKE 'CATEGORY%' THEN ${KNOWLEDGE_LOOKUP_KEYS.CATEGORY}
+                 WHEN k.action LIKE 'COMPONENT%' THEN ${KNOWLEDGE_LOOKUP_KEYS.COMPONENT}
+                 ELSE ${KNOWLEDGE_LOOKUP_KEYS.SYNONYMS}
+               END,
+               NULL::text, k.changes, NULL::jsonb, k.action::text, k.actor_name, k.actor_email,
+               k.note, k.created_at, ic.name::text
+        FROM knowledge_entry_changes k
+        LEFT JOIN issue_categories ic ON ic.id = k.category_id
+        WHERE k.action IN (${Prisma.join([...KNOWLEDGE_LOOKUP_ACTIONS])})
       ) c
       WHERE c.kind IN (${Prisma.join(kinds)})
       ${keys ? Prisma.sql`AND c.key IN (${Prisma.join(keys)})` : Prisma.empty}
@@ -221,27 +243,43 @@ export class SettingsAdminService {
 
     const page = rows.slice(0, limit);
     return {
-      data: page.map((row) => ({
-        id: row.id,
-        kind: row.kind,
-        key: row.key,
-        // The label from the catalog the key belongs to, else the raw key (Value sourcing)
-        label:
-          row.kind === 'lookup'
-            ? lookupLabel(row.key, row.before, row.after)
-            : (settingEntry(row.key)?.label ?? row.key),
-        role: row.role,
-        roleLabel: null,
-        before: row.before,
-        after: row.after,
-        action: row.action,
-        actor:
-          row.actor_name || row.actor_email
-            ? { name: row.actor_name, email: row.actor_email }
-            : null,
-        note: row.note,
-        createdAt: row.created_at,
-      })),
+      data: page.map((row) => {
+        const base = {
+          id: row.id,
+          kind: row.kind,
+          key: row.key,
+          role: row.role,
+          roleLabel: null,
+          actor:
+            row.actor_name || row.actor_email
+              ? { name: row.actor_name, email: row.actor_email }
+              : null,
+          note: row.note,
+          createdAt: row.created_at,
+        };
+        if (row.source === 'knowledge') {
+          // Issue categories, components and search words: label, action, sides and each field
+          const shaped = knowledgeLookupRow({
+            key: row.key,
+            action: row.action ?? '',
+            changes: row.before,
+            categoryName: row.category_name,
+          });
+          return { ...base, ...shaped };
+        }
+        return {
+          ...base,
+          // The label from the catalog the key belongs to, else the raw key (Value sourcing)
+          label:
+            row.kind === 'lookup'
+              ? lookupLabel(row.key, row.before, row.after)
+              : (settingEntry(row.key)?.label ?? row.key),
+          before: row.before,
+          after: row.after,
+          action: row.action,
+          changes: null,
+        };
+      }),
       nextCursor:
         rows.length > limit
           ? encodeCursor({
