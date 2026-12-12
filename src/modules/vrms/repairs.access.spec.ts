@@ -216,6 +216,7 @@ describe('ticket can flags (AC-12a)', () => {
       editDueDate: false,
       outsource: false,
       bringBack: false,
+      editShopCost: false,
       // Spec 0035 child 0002: only while For verification
       reviewIssues: false,
     };
@@ -262,6 +263,7 @@ describe('ticket can flags (AC-12a)', () => {
       editDueDate: true,
       outsource: true,
       bringBack: false,
+      editShopCost: false,
       reviewIssues: false,
     });
   });

@@ -289,6 +289,12 @@ export class TicketAbilitiesView {
       'Spec 0038, 0002 AC-29: may bring it back in house (ticket.outsource, status Outsourced).',
   })
   bringBack!: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Spec 0038, 0003 AC-39: may correct the outside shop cost in the costs save (a closed shop job, the ticket unlocked, ticket.costs.edit and ticket.outsource.costs). Single ticket answers only.',
+  })
+  editShopCost?: boolean;
 }
 
 /** One ticket as a list row. */
@@ -620,6 +626,14 @@ export class TicketView {
     description: 'Only for a caller who may read the total cost',
   })
   isLumpSum?: boolean;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description:
+      'What the outside shops charged, part of the total (spec 0038, AC-6). Only for a caller who may read the total cost',
+  })
+  outsourcedCost?: number | null;
 
   @ApiPropertyOptional({
     type: String,

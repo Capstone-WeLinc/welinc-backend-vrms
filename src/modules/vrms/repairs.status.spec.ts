@@ -4,9 +4,16 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { RepairStatus } from '@prisma/client';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { UserRole } from '../../auth/built-in-roles.testing';
 import { PrismaService } from '../../shared/prisma.service';
+import {
+  type AppAbility,
+  buildAbility,
+} from '../../auth/permissions/ability.factory';
 import { defaultAbility } from '../../auth/permissions/permissions.fake';
+import { UpdateCostsDto } from './dto/update-costs.dto';
 import { RepairsService } from './repairs.service';
 import { FINISHED_STATUSES, OPEN_STATUSES } from './ticket-statuses';
 import { FakeSettings } from '../../settings/settings.fake';
@@ -853,6 +860,254 @@ describe('RepairsService.updateCosts (spec 0010, AC-6, AC-10; spec 0014, AC-12)'
       note: null,
     });
     expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RepairsService.updateCosts, the outside shop cost (spec 0038, 0003 AC-39)', () => {
+  const REASON = 'The shop sent a corrected receipt';
+  const closedJob = (over: Data = {}) => ({
+    id: 'job-1',
+    sequence: 1,
+    state: 'CLOSED',
+    finalCost: 8000,
+    authorizedAmount: null,
+    closedByUserId: chief.sub,
+    ...over,
+  });
+  const shopTicket = {
+    partsCost: 3000,
+    laborCost: 1000,
+    outsourcedCost: 8000,
+    totalCost: 12000,
+    isLumpSum: true,
+    isUnlocked: true,
+    unlockReason: REASON,
+  };
+
+  function shopSetup(
+    over: Data = {},
+    jobs = [closedJob()],
+    opts: Parameters<typeof setup>[2] = {},
+    status: RepairStatus = RepairStatus.CLOSED,
+  ) {
+    const s = setup(status, { ...shopTicket, ...over }, opts);
+    s.prisma.outsourcedJob.findMany.mockResolvedValue(jobs);
+    s.tx.outsourcedJob.updateMany.mockResolvedValue({ count: 1 });
+    return s;
+  }
+  const save = (
+    s: ReturnType<typeof setup>,
+    outsourcedCost?: number,
+    over: { user?: typeof admin; ability?: AppAbility; at?: string } = {},
+  ) => {
+    const user = over.user ?? admin;
+    return s.service.updateCosts(
+      TICKET,
+      {
+        isLumpSum: true,
+        partsCost: 3000,
+        laborCost: 1000,
+        outsourcedCost,
+        lastUpdatedAt: over.at ?? AT,
+      },
+      user,
+      over.ability ?? defaultAbility(user),
+    );
+  };
+  const expectUntouched = (s: ReturnType<typeof setup>) =>
+    expect(s.prisma.$transaction).not.toHaveBeenCalled();
+
+  it('corrects it on an unlocked ticket: total, job, audit row and relock', async () => {
+    const s = shopSetup();
+    await save(s, 9500.5);
+    expect(firstData(s.tx.repairTicket.updateMany)).toMatchObject({
+      partsCost: 3000,
+      laborCost: 1000,
+      outsourcedCost: 9500.5,
+      totalCost: 13500.5,
+      isUnlocked: false,
+    });
+    expect(s.tx.outsourcedJob.updateMany).toHaveBeenCalledWith({
+      where: { id: 'job-1', state: 'CLOSED' },
+      data: { finalCost: 9500.5 },
+    });
+    const rows = s.tx.auditLog.create.mock.calls.map(
+      ([arg]) => (arg as { data: Data }).data,
+    );
+    expect(rows).toEqual([
+      expect.objectContaining({
+        action: 'COST_UPDATE',
+        note: REASON,
+        changes: [
+          { field: 'outsourcedCost', before: '8000.00', after: '9500.50' },
+          { field: 'totalCost', before: '12000.00', after: '13500.50' },
+        ],
+      }),
+      expect.objectContaining({ action: 'LOCKED' }),
+    ]);
+  });
+
+  it('keeps it when the save leaves it out, as the phone app does', async () => {
+    const s = shopSetup();
+    await save(s);
+    const data = firstData(s.tx.repairTicket.updateMany);
+    expect(data).not.toHaveProperty('outsourcedCost');
+    expect(data.totalCost).toBe(12000);
+    expect(s.tx.outsourcedJob.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('writes no job and no cost row when the amount is the same', async () => {
+    const s = shopSetup();
+    await save(s, 8000);
+    expect(s.tx.outsourcedJob.updateMany).not.toHaveBeenCalled();
+    expect(firstData(s.tx.auditLog.create).action).toBe('LOCKED');
+  });
+
+  it('corrects the newest job when the ticket went out more than once', async () => {
+    const jobs = [
+      closedJob({ id: 'job-2', sequence: 2, finalCost: 5000 }),
+      closedJob({ finalCost: 3000 }),
+    ];
+    const s = shopSetup({}, jobs);
+    await save(s, 9000);
+    expect(s.tx.outsourcedJob.updateMany).toHaveBeenCalledWith({
+      where: { id: 'job-2', state: 'CLOSED' },
+      data: { finalCost: 6000 },
+    });
+    const low = shopSetup({}, jobs);
+    await expect(save(low, 3000)).rejects.toBeInstanceOf(BadRequestException);
+    expectUntouched(low);
+  });
+
+  it('refuses it on a locked ticket', async () => {
+    const s = shopSetup({ isUnlocked: false });
+    await expect(save(s, 9000)).rejects.toBeInstanceOf(BadRequestException);
+    expectUntouched(s);
+  });
+
+  it('refuses it on an open ticket, and on one with no closed shop job', async () => {
+    const open = shopSetup({}, undefined, {}, RepairStatus.OUTSOURCED);
+    await expect(save(open, 9000)).rejects.toBeInstanceOf(BadRequestException);
+    expectUntouched(open);
+    const none = shopSetup({}, []);
+    await expect(save(none, 9000)).rejects.toBeInstanceOf(BadRequestException);
+    expectUntouched(none);
+  });
+
+  it('refuses it without ticket.outsource.costs, while the other costs still save', async () => {
+    const ability = buildAbility(
+      admin.sub,
+      new Set(['ticket.view_all', 'ticket.costs.view', 'ticket.costs.edit']),
+    );
+    const s = shopSetup();
+    await expect(save(s, 9000, { ability })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expectUntouched(s);
+    await expect(save(s, undefined, { ability })).resolves.toBeDefined();
+  });
+
+  it('answers 409 for a stale ticket, first and inside the transaction', async () => {
+    const s = shopSetup();
+    await expect(
+      save(s, 9000, { at: '2026-10-28T00:00:00.000Z' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expectUntouched(s);
+    const raced = shopSetup({}, undefined, { stale: true });
+    await expect(save(raced, 9000)).rejects.toBeInstanceOf(ConflictException);
+    expect(raced.tx.outsourcedJob.updateMany).not.toHaveBeenCalled();
+    expect(raced.tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  describe('approval (0004 AC-41 and AC-43)', () => {
+    const settings = { 'outsource.approvalThreshold': 20000 } as const;
+
+    it('lets an approver who did not close the job raise it past the threshold', async () => {
+      const s = shopSetup({}, undefined, { settings });
+      await save(s, 25000);
+      expect(s.tx.outsourcedJob.updateMany).toHaveBeenCalled();
+    });
+
+    it('refuses the raise from someone who cannot approve, and from the closer', async () => {
+      const s = shopSetup({}, undefined, { settings });
+      await expect(save(s, 25000, { user: chief })).rejects.toMatchObject({
+        response: { statusCode: 422, code: 'APPROVAL_NEEDED' },
+      });
+      const own = shopSetup({}, [closedJob({ closedByUserId: admin.sub })], {
+        settings,
+      });
+      await expect(save(own, 25000)).rejects.toMatchObject({
+        response: { statusCode: 422, code: 'SELF_APPROVAL' },
+      });
+      expectUntouched(s);
+      expectUntouched(own);
+    });
+
+    it('checks a raise over the authorized amount too', async () => {
+      const job = closedJob({ authorizedAmount: 8000 });
+      const s = shopSetup({}, [job], {
+        settings: { ...settings, 'outsource.overAuthorizedPercent': 10 },
+      });
+      await expect(save(s, 9000, { user: chief })).rejects.toMatchObject({
+        response: { statusCode: 422, code: 'APPROVAL_NEEDED' },
+      });
+      await expect(save(s, 8800, { user: chief })).resolves.toBeDefined();
+    });
+
+    it('needs no approver to lower an approved cost', async () => {
+      const s = shopSetup(
+        { outsourcedCost: 30000, totalCost: 34000 },
+        [closedJob({ finalCost: 30000, closedByUserId: admin.sub })],
+        { settings },
+      );
+      await expect(save(s, 25000)).resolves.toBeDefined();
+    });
+  });
+
+  it('offers can.editShopCost only where the save takes it', async () => {
+    const flag = async (
+      over: Data = {},
+      jobs = [closedJob()],
+      ability = defaultAbility(admin),
+      status: RepairStatus = RepairStatus.CLOSED,
+    ) => {
+      const s = shopSetup(over, jobs, {}, status);
+      const view = await s.service.present(
+        { ...fullTicket(status), ...shopTicket, ...over } as never,
+        ability,
+      );
+      return view.can.editShopCost;
+    };
+    expect(await flag()).toBe(true);
+    expect(await flag({ isUnlocked: false })).toBe(false);
+    expect(await flag({}, [])).toBe(false);
+    expect(await flag({}, [closedJob({ state: 'CANCELLED' })])).toBe(false);
+    expect(await flag({}, undefined, undefined, RepairStatus.OUTSOURCED)).toBe(
+      false,
+    );
+    const noShopKey = buildAbility(
+      admin.sub,
+      new Set(['ticket.view_all', 'ticket.costs.view', 'ticket.costs.edit']),
+    );
+    expect(await flag({}, undefined, noShopKey)).toBe(false);
+  });
+
+  it('takes a positive amount with two decimals only', async () => {
+    const problems = async (outsourcedCost: unknown) =>
+      (
+        await validate(
+          plainToInstance(UpdateCostsDto, {
+            isLumpSum: true,
+            lastUpdatedAt: AT,
+            outsourcedCost,
+          }),
+        )
+      ).map((e) => e.property);
+    expect(await problems(undefined)).toEqual([]);
+    expect(await problems(9500.5)).toEqual([]);
+    for (const bad of [0, -1, 1.234, 10_000_001, '9500']) {
+      expect(await problems(bad)).toEqual(['outsourcedCost']);
+    }
   });
 });
 

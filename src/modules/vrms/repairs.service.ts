@@ -100,9 +100,15 @@ import {
 import { ticketTotal } from './ticket-total';
 import {
   type ApprovalPolicy,
+  approvalRuleFor,
+  badOutsource,
+  correctionNeedsApprover,
+  correctionSelfApproval,
   OPEN_JOB_STATES,
   presentJob,
   SENDABLE_STATUSES,
+  shopCostCorrectable,
+  shopCostLocked,
 } from './outsourcing/outsource-rules';
 import {
   FINISHED_STATUSES,
@@ -2097,6 +2103,10 @@ export class RepairsService {
     if (!ticket) throw new NotFoundException('Repair ticket not found');
     // Spec 0046, AC-3: the key alone is not enough; the ticket must be in the caller's garages
     assertTicketAction(ability, ticket, 'editCosts');
+    // Spec 0038, AC-3: shop job money has its own key
+    if (dto.outsourcedCost != null) {
+      assertTicketAction(ability, ticket, 'outsourceCosts');
+    }
 
     if (ticket.updatedAt.toISOString() !== dto.lastUpdatedAt) {
       throw new ConflictException(STALE_TICKET);
@@ -2116,6 +2126,16 @@ export class RepairsService {
         'This ticket is locked. You must unlock the ticket first to edit costs.',
       );
     }
+
+    const shopCost =
+      dto.outsourcedCost == null
+        ? null
+        : await this.shopCostCorrection(
+            ticket,
+            dto.outsourcedCost,
+            user,
+            ability,
+          );
 
     let partsCost: number;
     const laborCost = dto.laborCost ?? Number(ticket.laborCost ?? 0);
@@ -2155,8 +2175,10 @@ export class RepairsService {
       partsCost = partsData.reduce((sum, p) => sum + Number(p.subtotal), 0);
     }
 
-    // Spec 0038, AC-6 and 0003 AC-39: parts and labour only; the shop cost stays as it is
-    const totalCost = ticketTotal(partsCost, laborCost, ticket.outsourcedCost);
+    // Spec 0038, AC-6 and 0003 AC-39: the shop cost stays as it is unless it is being corrected
+    const outsourcedCost =
+      dto.outsourcedCost ?? storedCosts(ticket).outsourcedCost;
+    const totalCost = ticketTotal(partsCost, laborCost, outsourcedCost);
     // One COST_UPDATE row for the whole save, with every field that changed (spec 0010, AC-6),
     // then LOCKED when the save relocks an unlocked ticket (spec 0021, AC-1, AC-3, AC-3b)
     const note = ticket.isUnlocked ? ticket.unlockReason : null;
@@ -2166,7 +2188,7 @@ export class RepairsService {
         {
           partsCost,
           laborCost,
-          outsourcedCost: storedCosts(ticket).outsourcedCost,
+          outsourcedCost,
           totalCost,
           isLumpSum: dto.isLumpSum,
         },
@@ -2188,6 +2210,7 @@ export class RepairsService {
           isLumpSum: dto.isLumpSum,
           partsCost,
           laborCost,
+          ...(shopCost && { outsourcedCost }),
           totalCost,
           isUnlocked: false,
           updatedAt: now,
@@ -2198,6 +2221,15 @@ export class RepairsService {
         },
       });
       if (count === 0) throw new ConflictException(STALE_TICKET);
+
+      // The job keeps its own final cost: the shop reports, and any later close, add these up
+      if (shopCost) {
+        const corrected = await tx.outsourcedJob.updateMany({
+          where: { id: shopCost.jobId, state: 'CLOSED' },
+          data: { finalCost: shopCost.finalCost },
+        });
+        if (corrected.count === 0) throw new ConflictException(STALE_TICKET);
+      }
 
       // Clear existing itemized parts, then re-create them if itemized
       await tx.repairPart.deleteMany({ where: { repairTicketId: id } });
@@ -2216,6 +2248,51 @@ export class RepairsService {
       `Costs updated on ticket ${ticket.repairNumber} by ${user.email}`,
     );
     return this.present(updated, ability);
+  }
+
+  /**
+   * Spec 0038, 0003 AC-39: the correction of what the outside shops charged, as the final cost of
+   * the ticket's newest closed shop job; null when the amount is the stored one. `outsourcedCost`
+   * is the sum of the closed jobs, so earlier rounds keep theirs. A raise that a close would need
+   * approval for (0004 AC-41) needs an approver who isn't the job's closer (0004 AC-43).
+   */
+  private async shopCostCorrection(
+    ticket: RepairTicket,
+    outsourcedCost: number,
+    user: JwtUser,
+    ability: AppAbility,
+  ): Promise<{ jobId: string; finalCost: number } | null> {
+    const closed = await this.prisma.outsourcedJob.findMany({
+      where: { repairTicketId: ticket.id, state: 'CLOSED' },
+      orderBy: { sequence: 'desc' },
+    });
+    if (!shopCostCorrectable(ticket, closed)) throw shopCostLocked();
+    if (outsourcedCost === storedCosts(ticket).outsourcedCost) return null;
+
+    const [job, ...earlier] = closed;
+    const others = earlier.reduce(
+      (sum, j) => sum + Number(j.finalCost ?? 0),
+      0,
+    );
+    const finalCost = Math.round((outsourcedCost - others) * 100) / 100;
+    if (finalCost <= 0) {
+      throw badOutsource(
+        `Earlier shop jobs on this ticket cost PHP ${others.toFixed(2)}, so the outside shop cost must be more than that.`,
+      );
+    }
+    const raised = finalCost > Number(job.finalCost ?? 0);
+    const rule = approvalRuleFor(
+      finalCost,
+      job.authorizedAmount == null ? null : Number(job.authorizedAmount),
+      this.outsourceApprovalPolicy(),
+    );
+    if (raised && rule) {
+      if (!ability.can('outsourceApprove', subject('RepairTicket', ticket))) {
+        throw correctionNeedsApprover();
+      }
+      if (job.closedByUserId === user.sub) throw correctionSelfApproval();
+    }
+    return { jobId: job.id, finalCost };
   }
 
   // ── Unlock terminal ticket ────────────────────────────────────────────────
@@ -2436,6 +2513,14 @@ export class RepairsService {
     });
     return {
       ...base,
+      can: {
+        ...base.can,
+        // Spec 0038, 0003 AC-39: the shop cost field of the costs form, with both money keys
+        editShopCost:
+          base.can.editCosts &&
+          ability.can('outsourceCosts', subject('RepairTicket', ticket)) &&
+          shopCostCorrectable(ticket, outsourceJobs),
+      },
       issues: base.issues.map((issue) => ({
         ...issue,
         knowledgeHint: knowledgeHints?.get(issue.id) ?? null,
@@ -2809,6 +2894,8 @@ export class RepairsService {
       return {
         ...base,
         isLumpSum: ticket.isLumpSum,
+        // Spec 0038, AC-6: the part of the total the outside shops charged
+        outsourcedCost: storedCosts(ticket).outsourcedCost,
         unlockReason: ticket.unlockReason,
         driverIsVerified: ticket.driver?.isVerified,
         repairParts: ticket.repairParts.map((p) => ({
