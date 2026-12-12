@@ -143,6 +143,32 @@ describe('fileMayChange (spec 0017, AC-10)', () => {
       expected,
     );
   });
+  it('removes an After photo only when it was added after the current unlock began', () => {
+    const since = { ...UNLOCKED, unlockedAt: STARTED };
+    expect(fileMayChange(since, 'PROOF', 'remove', AFTER_START)).toBe(true);
+    // Strictly after: the same millisecond, or earlier, stays
+    expect(fileMayChange(since, 'PROOF', 'remove', STARTED)).toBe(false);
+    expect(fileMayChange(since, 'PROOF', 'remove', BEFORE_START)).toBe(false);
+    // Never a move, never a Before photo, never without the unlock time or upload time
+    expect(fileMayChange(since, 'PROOF', 'move', AFTER_START)).toBe(false);
+    expect(fileMayChange(since, 'VEHICLE_PHOTO', 'remove', AFTER_START)).toBe(
+      false,
+    );
+    expect(fileMayChange(since, 'JOB_ORDER', 'remove', AFTER_START)).toBe(
+      false,
+    );
+    expect(fileMayChange(UNLOCKED, 'PROOF', 'remove', AFTER_START)).toBe(false);
+    expect(fileMayChange(since, 'PROOF', 'remove')).toBe(false);
+    // A locked ticket keeps them whatever its last unlock was
+    expect(
+      fileMayChange(
+        { ...LOCKED, unlockedAt: STARTED },
+        'PROOF',
+        'remove',
+        AFTER_START,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('canRemove (AC-17)', () => {
@@ -220,6 +246,23 @@ describe('canRemove (AC-17)', () => {
     expect(canRemove(doc, all)).toBe(true);
     expect(canRemove(photo, all)).toBe(false);
     expect(canRemove({ ...photo, kind: 'PROOF' as const }, all)).toBe(false);
+  });
+
+  it('removes an After photo added since the unlock, for remove_any or its uploader with the add right', () => {
+    const ticket = { ...UNLOCKED, unlockedAt: STARTED };
+    const after = { ...photo, kind: 'PROOF' as const, createdAt: AFTER_START };
+    const old = { ...after, createdAt: BEFORE_START };
+    expect(canRemove(after, rights({ ticket }))).toBe(true);
+    expect(canRemove(old, rights({ ticket, removeAny: true }))).toBe(false);
+    const theirs = { ...after, uploadedByUserId: 'someone' };
+    expect(canRemove(theirs, rights({ ticket }))).toBe(false);
+    expect(canRemove(theirs, rights({ ticket, removeAny: true }))).toBe(true);
+    expect(
+      canRemove(
+        after,
+        rights({ ticket, add: { addFiles: false, addDocuments: false } }),
+      ),
+    ).toBe(false);
   });
 
   it('keeps a closed shop job’s receipt unless remove_any (spec 0038, 0003 AC-33)', () => {

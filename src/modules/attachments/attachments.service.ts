@@ -28,6 +28,7 @@ import {
 } from '../vrms/audit-events';
 import { workStarted } from '../vrms/apply-status-move';
 import { atGarage, readableTickets } from '../vrms/ticket-access';
+import { editNote } from '../vrms/ticket-edits';
 import { isFinished, STATUS_LABELS } from '../vrms/ticket-statuses';
 import {
   type AddAction,
@@ -191,6 +192,13 @@ type TicketState = {
   repairStatus: RepairStatus;
   isUnlocked: boolean;
   workStartedAt: Date | null;
+  /** When the current unlock began (its latest UNLOCK audit row); null unless finished and unlocked. */
+  unlockedAt: Date | null;
+};
+
+/** What decides whether a file may change at all (AC-10). */
+type ChangeTicket = Pick<TicketState, 'repairStatus' | 'isUnlocked'> & {
+  unlockedAt?: Date | null;
 };
 
 type Ticket = TicketState & { id: string; garageId: string };
@@ -203,29 +211,57 @@ type FileChange = 'add' | 'remove' | 'move';
 /**
  * Which files may change on a ticket (spec 0017, AC-10). An open ticket takes every change and a
  * locked finished one takes none. A finished ticket an Admin unlocked takes documents (add and
- * remove) and new After photos; its Before photos (spec 0018, AC-10), the photos it closed with
- * and its job orders stay as they are.
+ * remove) and new After photos, and an After photo added since the current unlock may be removed
+ * again (`addedAt` after `unlockedAt`); its Before photos (spec 0018, AC-10), the photos it
+ * closed with and its job orders stay as they are.
  */
 export function fileMayChange(
-  ticket: Pick<TicketState, 'repairStatus' | 'isUnlocked'>,
+  ticket: ChangeTicket,
   kind: AttachmentKind,
   change: FileChange,
+  addedAt?: Date,
 ): boolean {
   if (!isFinished(ticket.repairStatus)) return true;
   if (!ticket.isUnlocked) return false;
   if (DOCUMENT_KINDS.includes(kind)) return true;
-  return kind === AttachmentKind.PROOF && change === 'add';
+  if (kind !== AttachmentKind.PROOF) return false;
+  if (change === 'add') return true;
+  return change === 'remove' && addedSinceUnlock(ticket, addedAt);
+}
+
+/** An upload strictly after the current unlock began (both server times). */
+function addedSinceUnlock(ticket: ChangeTicket, addedAt?: Date): boolean {
+  return (
+    ticket.unlockedAt != null &&
+    addedAt != null &&
+    addedAt.getTime() > ticket.unlockedAt.getTime()
+  );
+}
+
+/**
+ * The removal of an After photo from an unlocked finished ticket: it needs its own reason
+ * (spec 0019 AC-3 rules), which becomes the audit note in place of the unlock reason.
+ */
+function needsOwnReason(ticket: ChangeTicket, kind: AttachmentKind): boolean {
+  return (
+    isFinished(ticket.repairStatus) &&
+    ticket.isUnlocked &&
+    kind === AttachmentKind.PROOF
+  );
 }
 
 /** The 409 of a change `fileMayChange` refuses. */
 function assertFileMayChange(
-  ticket: Pick<TicketState, 'repairStatus' | 'isUnlocked'>,
+  ticket: ChangeTicket,
   kind: AttachmentKind,
   change: FileChange,
+  addedAt?: Date,
 ): void {
-  if (fileMayChange(ticket, kind, change)) return;
+  if (fileMayChange(ticket, kind, change, addedAt)) return;
   const label = STATUS_LABELS[ticket.repairStatus];
-  throw ticket.isUnlocked ? fileStays(label, kind) : ticketFinished(label);
+  throw ticket.isUnlocked
+    ? fileStays(label, kind, change)
+    : ticketFinished(label);
 }
 
 /** An edit on an unlocked finished ticket carries the unlock reason as its note (spec 0021). */
@@ -241,8 +277,8 @@ function withUnlockNote(
 /** What AC-17's remove rule reads, worked out once per request. */
 export type RemoveRights = {
   userId: string;
-  /** The ticket's status and lock, which decide what may change at all (AC-10). */
-  ticket: Pick<TicketState, 'repairStatus' | 'isUnlocked'>;
+  /** The ticket's status, lock and unlock time, which decide what may change at all (AC-10). */
+  ticket: ChangeTicket;
   removeAny: boolean;
   /** The add right for each add action on this ticket (AC-15), documents including costs. */
   add: Record<AddAction, boolean>;
@@ -296,8 +332,8 @@ function ownsWithRight(
 /**
  * Spec 0017, AC-17: anyone with ticket.files.remove_any removes any file they can see; the
  * uploader removes their own while they still hold the add right for its kind. On a finished
- * ticket only documents go, and only while it is unlocked. Spec 0018, AC-10: a protected Before
- * photo needs remove_any.
+ * ticket only documents and After photos added since the current unlock go, and only while it is
+ * unlocked. Spec 0018, AC-10: a protected Before photo needs remove_any.
  */
 export function canRemove(
   row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'> & JobLinked,
@@ -305,7 +341,9 @@ export function canRemove(
 ): boolean {
   // Spec 0038 (0002 AC-27): a job order is what was handed over, so nobody removes it
   if (row.kind === 'JOB_ORDER') return false;
-  if (!fileMayChange(rights.ticket, row.kind, 'remove')) return false;
+  if (!fileMayChange(rights.ticket, row.kind, 'remove', row.createdAt)) {
+    return false;
+  }
   if (rights.removeAny) return true;
   // Spec 0038, 0003 AC-33: a closed shop job keeps its receipts for everyone else
   if (row.outsourcedJob?.state === 'CLOSED') return false;
@@ -485,7 +523,27 @@ export class AttachmentsService {
           })
         : null;
     if (!ticket) throw new NotFoundException('Repair ticket not found');
-    return ticket;
+    return {
+      ...ticket,
+      unlockedAt: await this.unlockedAt(this.prisma, ticket),
+    };
+  }
+
+  /**
+   * When the current unlock began: the ticket's latest UNLOCK audit row, read only while it is
+   * finished and unlocked (null otherwise). An unlock always writes that row in its transaction.
+   */
+  private async unlockedAt(
+    db: Prisma.TransactionClient,
+    ticket: Pick<TicketState, 'repairStatus' | 'isUnlocked'> & { id: string },
+  ): Promise<Date | null> {
+    if (!isFinished(ticket.repairStatus) || !ticket.isUnlocked) return null;
+    const row = await db.auditLog.findFirst({
+      where: { repairTicketId: ticket.id, action: 'UNLOCK' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { createdAt: true },
+    });
+    return row?.createdAt ?? null;
   }
 
   /** AC-15: the add right for this kind on this ticket. */
@@ -873,13 +931,15 @@ export class AttachmentsService {
 
   /**
    * AC-17: soft delete. Error order (AC-12b): 404 ticket or attachment not visible, 204 when
-   * already deleted, 403 NOT_YOUR_FILE, 409 TICKET_FINISHED (again under the row lock).
+   * already deleted, 403 NOT_YOUR_FILE, 409 TICKET_FINISHED, 400 REASON_REQUIRED for an After
+   * photo on an unlocked finished ticket (the 409 again under the row lock).
    */
   async remove(
     ticketId: string,
     attachmentId: string,
     user: AuthUser,
     ability: AppAbility,
+    reason?: string,
   ): Promise<void> {
     this.requireStore();
     const ticket = await this.findVisibleTicket(ability, ticketId);
@@ -904,6 +964,10 @@ export class AttachmentsService {
       }
     }
     this.checkChange(row, ticket, rights, 'remove');
+    // An After photo added since the unlock carries its own reason as its note
+    const ownNote = needsOwnReason(ticket, row.kind)
+      ? editNote(ticket, reason)
+      : null;
 
     const now = new Date();
     await this.prisma.$transaction(
@@ -923,15 +987,15 @@ export class AttachmentsService {
           },
         });
         if (count === 0) return;
+        const event = attachmentRemovedEvent(attachmentRef(fresh));
         await tx.auditLog.create({
           data: {
             repairTicketId: ticketId,
             ...auditData(
               user,
-              withUnlockNote(
-                attachmentRemovedEvent(attachmentRef(fresh)),
-                locked,
-              ),
+              ownNote !== null && needsOwnReason(locked, fresh.kind)
+                ? { ...event, note: ownNote }
+                : withUnlockNote(event, locked),
               now,
             ),
           },
@@ -1099,7 +1163,7 @@ export class AttachmentsService {
       if (!ownsWithRight(row, full)) throw notYourFile(action);
       if (isProtectedBefore(row, full)) throw beforePhotoProtected();
     }
-    assertFileMayChange(ticket, row.kind, action);
+    assertFileMayChange(ticket, row.kind, action, row.createdAt);
   }
 
   /** AC-6 and AC-7: the bytes that get stored. No uploaded bytes are stored unchanged. */
@@ -1163,11 +1227,15 @@ export class AttachmentsService {
       }[]
     >`SELECT id, repair_status, work_started_at, is_unlocked, unlock_reason FROM repair_tickets WHERE id = ${ticketId}::uuid FOR NO KEY UPDATE`;
     if (!locked) throw new NotFoundException('Repair ticket not found');
-    return {
+    const state = {
       repairStatus: locked.repair_status,
       workStartedAt: locked.work_started_at,
       isUnlocked: locked.is_unlocked,
       unlockReason: locked.unlock_reason,
+    };
+    return {
+      ...state,
+      unlockedAt: await this.unlockedAt(tx, { id: ticketId, ...state }),
     };
   }
 

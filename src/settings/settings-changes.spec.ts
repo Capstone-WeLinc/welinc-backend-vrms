@@ -146,3 +146,89 @@ describe('ListChangesQueryDto keys (AC-31)', () => {
     expect(count('value')).toBeLessThanOrEqual(150);
   });
 });
+
+describe('SettingsAdminService.changes: issue categories, components and search words', () => {
+  const knowledgeRow = (n: number, over: Record<string, unknown> = {}) => ({
+    kind: 'lookup',
+    source: 'knowledge',
+    id: ID(n),
+    key: 'lookup.knowledge_component',
+    role: null,
+    before: [
+      { field: 'component', before: 'Air dryer', after: 'Air dryer' },
+      { field: 'isActive', before: 'true', after: 'false' },
+    ],
+    after: null,
+    action: 'COMPONENT_STATUS',
+    actor_name: 'Ana',
+    actor_email: 'ana@welinc.com',
+    note: null,
+    created_at: at(n),
+    category_name: 'Brakes',
+    ...over,
+  });
+
+  it('reads the knowledge log in the same query, as lookup rows, before the limit', async () => {
+    const { service, queryRaw } = setup([]);
+    await service.changes({ kind: 'lookup' });
+    const [strings, ...values] = queryRaw.mock.calls[0] as [
+      string[],
+      ...unknown[],
+    ];
+    const sql = strings.join('?');
+    expect(sql).toContain('FROM knowledge_entry_changes k');
+    expect(sql).toContain('LEFT JOIN issue_categories');
+    const [beforeOrder] = sql.split('ORDER BY');
+    expect(beforeOrder).toContain('c.kind IN');
+    const flat = JSON.stringify(values);
+    for (const action of [
+      'CATEGORY_UPDATED',
+      'COMPONENT_STATUS',
+      'SYNONYMS_DELETED',
+    ]) {
+      expect(flat).toContain(action);
+    }
+    // Entry rows stay with the entry's own history
+    expect(flat).not.toContain('ENTRY_UPDATED');
+  });
+
+  it('shows who, when, a readable label, the action and each field before and after', async () => {
+    const { service } = setup([knowledgeRow(2), settingRow(1)]);
+    const res = await service.changes({});
+    expect(res.data[0]).toEqual({
+      id: ID(2),
+      kind: 'lookup',
+      key: 'lookup.knowledge_component',
+      label: 'Components: Air dryer in Brakes',
+      role: null,
+      roleLabel: null,
+      action: 'DEACTIVATE',
+      before: { name: 'Air dryer', isActive: true },
+      after: { name: 'Air dryer', isActive: false },
+      changes: [
+        {
+          field: 'isActive',
+          label: 'Status',
+          before: 'Active',
+          after: 'Inactive',
+        },
+      ],
+      actor: { name: 'Ana', email: 'ana@welinc.com' },
+      note: null,
+      createdAt: at(2),
+    });
+    // The other rows keep their shape, with no field list
+    expect(res.data[1]).toMatchObject({ kind: 'setting', changes: null });
+  });
+
+  it('pages knowledge rows on the same cursor', async () => {
+    const { service } = setup([
+      knowledgeRow(3),
+      knowledgeRow(2),
+      knowledgeRow(1),
+    ]);
+    const res = await service.changes({ limit: 2 });
+    expect(res.data).toHaveLength(2);
+    expect(res.nextCursor).toEqual(expect.any(String));
+  });
+});

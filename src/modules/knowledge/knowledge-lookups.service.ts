@@ -16,6 +16,7 @@ import {
   changeRows,
   diffFields,
   duplicateConflict,
+  type FieldChange,
   isUniqueViolation,
   loadedAt,
   nameKey,
@@ -30,6 +31,20 @@ import { refreshSearch } from './knowledge-content';
 const STALE = 'Someone else changed this. Reload to see their changes.';
 
 const withCount = { _count: { select: { entries: true } } } as const;
+
+/**
+ * A component row names its component even when the name stayed (before = after), so Settings,
+ * Change history can say which component was deactivated or moved. Nothing changed, no row.
+ */
+export function withComponentName(
+  changes: FieldChange[],
+  name: string,
+): FieldChange[] {
+  if (changes.length === 0 || changes.some((c) => c.field === 'component')) {
+    return changes;
+  }
+  return [{ field: 'component', before: name, after: name }, ...changes];
+}
 
 @Injectable()
 export class KnowledgeLookupsService {
@@ -160,7 +175,7 @@ export class KnowledgeLookupsService {
               ? 'COMPONENT_UPDATED'
               : 'COMPONENT_STATUS',
             { categoryId: existing.categoryId },
-            changes,
+            withComponentName(changes, existing.name),
           ),
         });
         if (name !== existing.name) {

@@ -1,4 +1,13 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  type ExecutionContext,
+  type INestApplication,
+  NotFoundException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import { ThrottlerModule } from '@nestjs/throttler';
+import request from 'supertest';
 import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -6,6 +15,8 @@ import sharp from 'sharp';
 import type { AuthUser } from '../../auth/account-check';
 import type { PermissionKey } from '../../auth/permissions/catalog';
 import { buildAbility } from '../../auth/permissions/ability.factory';
+import { defaultKeys } from '../../auth/permissions/permissions.fake';
+import { AttachmentsController } from './attachments.controller';
 import {
   AttachmentsService,
   isReturnedAfter,
@@ -22,6 +33,10 @@ import type { SettingsService } from '../../settings/settings.service';
 
 const TICKET = 'aaaaaaaa-0000-4000-8000-000000000001';
 const UNLOCK_REASON = 'The shop sent its invoice late';
+/** When the unlocked tickets here were unlocked: after the default row's createdAt. */
+const UNLOCKED_AT = new Date('2026-11-05T00:00:00Z');
+/** An upload after that unlock. */
+const SINCE = new Date('2026-11-06T00:00:00Z');
 const ISSUE = 'cccccccc-0000-4000-8000-000000000003';
 const ME: AuthUser = {
   sub: 'me',
@@ -124,6 +139,8 @@ type Setup = {
   statusRows?: { changes: unknown; createdAt: Date }[];
   /** Spec 0038, 0003 AC-33: the shop job a receipt names, as read under the lock. */
   jobState?: 'AT_SHOP' | 'AWAITING_APPROVAL' | 'CLOSED' | null;
+  /** The ticket's latest UNLOCK audit row, when the current unlock began (null: none). */
+  unlockedAt?: Date | null;
 };
 
 function setup(opts: Setup = {}) {
@@ -207,6 +224,14 @@ function setup(opts: Setup = {}) {
       }),
       // Spec 0018, AC-14: the latest Return to mechanic scan (none by default)
       findMany: jest.fn(() => Promise.resolve(opts.statusRows ?? [])),
+      // The latest UNLOCK row: when the current unlock began
+      findFirst: jest.fn(() =>
+        Promise.resolve(
+          opts.unlockedAt === null
+            ? null
+            : { createdAt: opts.unlockedAt ?? UNLOCKED_AT },
+        ),
+      ),
     },
   };
 
@@ -1979,8 +2004,8 @@ describe('a finished ticket an Admin unlocked (spec 0017, AC-10)', () => {
         }) as unknown,
       },
     ]);
-    // What was just added stays, like every photo on a finished ticket
-    expect(attachment).toMatchObject({ canRemove: false, canMove: false });
+    // Added since the unlock, so its uploader may take it off again; it never moves
+    expect(attachment).toMatchObject({ canRemove: true, canMove: false });
   });
 
   it('adds a receipt, with the unlock reason on its audit row', async () => {
@@ -2026,7 +2051,7 @@ describe('a finished ticket an Admin unlocked (spec 0017, AC-10)', () => {
     expect(s.created[0]).toMatchObject({ kind: 'PROOF' });
   });
 
-  it('never removes or moves a photo, even with remove_any', async () => {
+  it('never removes or moves a photo it had before the unlock, even with remove_any', async () => {
     for (const kind of ['VEHICLE_PHOTO', 'PROOF']) {
       const s = changeSetup(row({ kind }));
       const refused = { status: 409, code: 'TICKET_FINISHED' };
@@ -2096,6 +2121,26 @@ describe('a finished ticket an Admin unlocked (spec 0017, AC-10)', () => {
       };
     };
 
+    it('offer removal of an After photo only when it was added since the unlock', async () => {
+      const s = setup(unlocked);
+      s.prisma.attachment.findMany.mockResolvedValue([
+        row({ id: 'old-after', kind: 'PROOF' }),
+        row({ id: 'new-after', kind: 'PROOF', createdAt: SINCE }),
+        row({ id: 'new-before', createdAt: SINCE }),
+        row({
+          id: 'theirs',
+          kind: 'PROOF',
+          createdAt: SINCE,
+          uploadedByUserId: 'x',
+        }),
+      ]);
+      const list = await s.service.list(TICKET, ME, abilityOf(MECHANIC_KEYS));
+      expect(list.items.filter((i) => i.canRemove).map((i) => i.id)).toEqual([
+        'new-after',
+      ]);
+      expect(list.items.some((i) => i.canMove)).toBe(false);
+    });
+
     it('offer documents and After photos only', async () => {
       expect(await flags(unlocked)).toEqual({
         can: {
@@ -2117,6 +2162,249 @@ describe('a finished ticket an Admin unlocked (spec 0017, AC-10)', () => {
     it('stay off for someone without the add rights', async () => {
       const { can } = await flags(unlocked, ['ticket.view_all']);
       expect(Object.values(can)).toEqual([false, false, false, false]);
+    });
+  });
+});
+
+describe('removing an After photo added since the unlock', () => {
+  const ATT = 'dddddddd-0000-4000-8000-000000000004';
+  const REASON = 'Wrong truck in this photo';
+  const unlocked: Setup = {
+    status: 'CLOSED',
+    lockedStatus: 'CLOSED',
+    unlocked: true,
+    workStartedAt: new Date('2026-11-01T02:00:00Z'),
+  };
+  const added = (over: Partial<Row> = {}) =>
+    row({ kind: 'PROOF', createdAt: SINCE, ...over });
+  const changeSetup = (attachment: Row, opts: Setup = unlocked) => {
+    const s = setup(opts);
+    s.prisma.attachment.findFirst.mockResolvedValue(attachment);
+    s.tx.attachment.findUnique.mockResolvedValue(attachment);
+    return s;
+  };
+  const roleAbility = (role: string) => buildAbility('me', defaultKeys([role]));
+
+  // The default matrix: Admin and Chief hold remove_any, a Mechanic holds only the add right
+  it.each([
+    ['an Admin, on anyone’s photo', 'ADMIN', 'someone', null],
+    ['a Chief, on anyone’s photo', 'CHIEF_MECHANIC', 'someone', null],
+    ['a Mechanic, on their own photo', 'MECHANIC', 'me', null],
+    [
+      'a Mechanic, on someone else’s photo',
+      'MECHANIC',
+      'someone',
+      { status: 403, code: 'NOT_YOUR_FILE' },
+    ],
+  ])('%s', async (_, role, uploader, refused) => {
+    const s = changeSetup(added({ uploadedByUserId: uploader }));
+    const result = await codeOf(
+      s.service.remove(TICKET, ATT, ME, roleAbility(role), REASON),
+    );
+    expect(result).toEqual(refused);
+    if (refused) {
+      expect(s.audits).toHaveLength(0);
+      return;
+    }
+    expect(s.tx.attachment.updateMany).toHaveBeenCalled();
+    // The removal's own reason is its note, not the unlock reason
+    expect(s.audits).toEqual([
+      {
+        data: expect.objectContaining({
+          action: 'ATTACHMENT_REMOVED',
+          note: REASON,
+        }) as unknown,
+      },
+    ]);
+  });
+
+  it.each([undefined, '', '   ', 'abcd', 'x'.repeat(501)])(
+    'needs a reason of 5 to 500 characters (%p)',
+    async (reason) => {
+      const s = changeSetup(added());
+      expect(
+        await codeOf(
+          s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS), reason),
+        ),
+      ).toEqual({ status: 400, code: 'REASON_REQUIRED' });
+      expect(s.tx.attachment.updateMany).not.toHaveBeenCalled();
+      expect(s.audits).toHaveLength(0);
+    },
+  );
+
+  it('trims the reason', async () => {
+    const s = changeSetup(added());
+    await s.service.remove(
+      TICKET,
+      ATT,
+      ME,
+      abilityOf(CHIEF_KEYS),
+      `  ${REASON} `,
+    );
+    expect(s.audits[0]).toMatchObject({ data: { note: REASON } });
+  });
+
+  it('keeps an After photo from before the unlock, even for remove_any', async () => {
+    const s = changeSetup(
+      added({ createdAt: new Date('2026-11-04T23:59:59Z') }),
+    );
+    const error = (await s.service
+      .remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS), REASON)
+      .catch((e: unknown) => e)) as { getResponse: () => unknown };
+    expect(error.getResponse()).toMatchObject({
+      code: 'TICKET_FINISHED',
+      message:
+        'This ticket is Closed. Only After photos added since it was unlocked can be removed.',
+    });
+    expect(s.audits).toHaveLength(0);
+  });
+
+  it('keeps a Before photo added since the unlock', async () => {
+    const s = changeSetup(row({ createdAt: SINCE }));
+    expect(
+      await codeOf(
+        s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS), REASON),
+      ),
+    ).toEqual({ status: 409, code: 'TICKET_FINISHED' });
+  });
+
+  it('keeps every After photo when the unlock row cannot be found', async () => {
+    const s = changeSetup(added(), { ...unlocked, unlockedAt: null });
+    expect(
+      await codeOf(
+        s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS), REASON),
+      ),
+    ).toEqual({ status: 409, code: 'TICKET_FINISHED' });
+  });
+
+  it('refuses when the ticket locked again before the row lock', async () => {
+    const s = changeSetup(added(), { ...unlocked, lockedUnlocked: false });
+    expect(
+      await codeOf(
+        s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS), REASON),
+      ),
+    ).toEqual({ status: 409, code: 'TICKET_FINISHED' });
+    expect(s.audits).toHaveLength(0);
+  });
+
+  it('refuses when it was locked and unlocked again after the photo went on', async () => {
+    const s = changeSetup(added());
+    // First read: the unlock the photo came after; under the lock: a newer unlock
+    s.tx.auditLog.findFirst
+      .mockResolvedValueOnce({ createdAt: UNLOCKED_AT })
+      .mockResolvedValueOnce({ createdAt: new Date('2026-11-07T00:00:00Z') });
+    expect(
+      await codeOf(
+        s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS), REASON),
+      ),
+    ).toEqual({ status: 409, code: 'TICKET_FINISHED' });
+    expect(s.audits).toHaveLength(0);
+  });
+
+  it('leaves document removal as it was: no reason needed, the unlock reason is the note', async () => {
+    const s = changeSetup(
+      row({
+        kind: 'OTHER_DOCUMENT',
+        fileName: 'invoice.pdf',
+        thumbnailKey: null,
+      }),
+    );
+    await s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS));
+    expect(s.audits[0]).toMatchObject({
+      data: { action: 'ATTACHMENT_REMOVED', note: UNLOCK_REASON },
+    });
+  });
+
+  it('needs no reason for an After photo on an open ticket', async () => {
+    const s = changeSetup(added(), {});
+    await s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS));
+    expect(s.audits[0]).toMatchObject({ data: { note: null } });
+  });
+
+  it('reads the unlock time only for an unlocked finished ticket', async () => {
+    const s = changeSetup(added(), {});
+    await s.service.remove(TICKET, ATT, ME, abilityOf(CHIEF_KEYS));
+    expect(s.tx.auditLog.findFirst).not.toHaveBeenCalled();
+  });
+
+  describe('DELETE /vrms/repairs/:id/attachments/:attachmentId per role', () => {
+    let app: INestApplication;
+    let s: ReturnType<typeof setup>;
+
+    beforeEach(async () => {
+      s = changeSetup(added());
+      const moduleRef = await Test.createTestingModule({
+        imports: [ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10_000 }])],
+        controllers: [AttachmentsController],
+        providers: [
+          { provide: AttachmentsService, useValue: s.service },
+          {
+            provide: APP_GUARD,
+            useValue: {
+              // The caller: the role from a header, always the user 'me'
+              canActivate(context: ExecutionContext) {
+                const req = context.switchToHttp().getRequest<{
+                  header: (name: string) => string | undefined;
+                  user?: AuthUser;
+                  ability?: unknown;
+                }>();
+                const role = req.header('x-test-role') ?? 'MECHANIC';
+                req.user = { ...ME, roles: [] };
+                req.ability = roleAbility(role);
+                return true;
+              },
+            },
+          },
+        ],
+      }).compile();
+      app = moduleRef.createNestApplication({ logger: false });
+      // As main.ts sets it
+      app.useGlobalPipes(
+        new ValidationPipe({
+          forbidNonWhitelisted: true,
+          transform: true,
+          whitelist: true,
+        }),
+      );
+      await app.init();
+    });
+
+    afterEach(() => app.close());
+
+    const del = (role: string, body?: object) => {
+      const req = request(app.getHttpServer() as Parameters<typeof request>[0])
+        .delete(`/vrms/repairs/${TICKET}/attachments/${ATT}`)
+        .set('x-test-role', role);
+      return body ? req.send(body) : req;
+    };
+
+    it.each([
+      ['ADMIN', 'someone', 204],
+      ['CHIEF_MECHANIC', 'someone', 204],
+      ['MECHANIC', 'me', 204],
+      ['MECHANIC', 'someone', 403],
+    ])(
+      '%s removing a photo by %s answers %i',
+      async (role, uploader, status) => {
+        const attachment = added({ uploadedByUserId: uploader });
+        s.prisma.attachment.findFirst.mockResolvedValue(attachment);
+        s.tx.attachment.findUnique.mockResolvedValue(attachment);
+        const res = await del(role, { reason: REASON });
+        expect(res.status).toBe(status);
+        expect(s.audits).toHaveLength(status === 204 ? 1 : 0);
+      },
+    );
+
+    it('answers 400 REASON_REQUIRED with no body', async () => {
+      const res = await del('ADMIN');
+      expect(res.status).toBe(400);
+      expect((res.body as { code: string }).code).toBe('REASON_REQUIRED');
+    });
+
+    it('refuses a reason that is not text, and unknown fields', async () => {
+      expect((await del('ADMIN', { reason: 7 })).status).toBe(400);
+      expect((await del('ADMIN', { reason: REASON, x: 1 })).status).toBe(400);
+      expect(s.audits).toHaveLength(0);
     });
   });
 });
