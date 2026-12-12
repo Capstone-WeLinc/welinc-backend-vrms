@@ -11,7 +11,7 @@ import {
 } from '@prisma/client';
 import type { AppAbility } from '../../../auth/permissions/ability.factory';
 import { issueText } from '../ticket-inputs';
-import { STATUS_LABELS } from '../ticket-statuses';
+import { isFinished, STATUS_LABELS } from '../ticket-statuses';
 import { findMove } from '../ticket-transitions';
 
 // Spec 0038: the pure rules of outside shop jobs, shared by the service and its tests.
@@ -117,6 +117,21 @@ export function approvalRuleFor(
   if (threshold) return 'THRESHOLD';
   if (over) return 'OVER_AUTHORIZED';
   return null;
+}
+
+/**
+ * 0003 AC-39: whether a shop job's final cost can be corrected on this ticket: it is finished,
+ * an Admin unlocked it, and a shop job closed on it.
+ */
+export function shopCostCorrectable(
+  ticket: { repairStatus: RepairStatus; isUnlocked: boolean },
+  jobs: readonly Pick<OutsourcedJob, 'state'>[],
+): boolean {
+  return (
+    isFinished(ticket.repairStatus) &&
+    ticket.isUnlocked &&
+    jobs.some((job) => job.state === OutsourcedJobState.CLOSED)
+  );
 }
 
 /** 0003 AC-32: the return date, as a plain problem or null. */
@@ -238,6 +253,31 @@ export const selfApproval = () =>
     statusCode: 403,
     code: 'SELF_APPROVAL',
     message: 'You recorded this close, so someone else must approve it.',
+  });
+
+export const shopCostLocked = () =>
+  badOutsource(
+    'The outside shop cost can only be corrected after the shop job closed, while the ticket is unlocked.',
+  );
+
+/**
+ * 0004 AC-41: a correction never gets around the approval a close would have needed. 422, not 403:
+ * the web shows one fixed text for every 403, and this one has to say what to do.
+ */
+export const correctionNeedsApprover = () =>
+  new UnprocessableEntityException({
+    statusCode: 422,
+    code: 'APPROVAL_NEEDED',
+    message:
+      'This shop cost needs approval, so someone who can approve outside shop costs must correct it.',
+  });
+
+export const correctionSelfApproval = () =>
+  new UnprocessableEntityException({
+    statusCode: 422,
+    code: 'SELF_APPROVAL',
+    message:
+      'This shop cost needs approval and you closed the shop job, so someone else must correct it.',
   });
 
 export const jobNotAtShop = () =>

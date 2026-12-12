@@ -2,6 +2,7 @@ import {
   canMove,
   canRemove,
   cleanFileName,
+  fileMayChange,
   isAddedAfterWorkStarted,
   isProtectedBefore,
   type RemoveRights,
@@ -14,7 +15,7 @@ import {
   contentDisposition,
   linkWindow,
 } from './file-store';
-import { visibleKinds } from './attachment-kinds';
+import { isPhotoKind, visibleKinds } from './attachment-kinds';
 
 // Spec 0017: the pure rules behind keys, links, names and who may remove what.
 
@@ -102,10 +103,52 @@ const STARTED = new Date('2026-11-05T02:00:00.000Z');
 const BEFORE_START = new Date('2026-11-05T01:00:00.000Z');
 const AFTER_START = new Date('2026-11-05T03:00:00.000Z');
 
+const OPEN = { repairStatus: 'IN_PROGRESS' as const, isUnlocked: false };
+const LOCKED = { repairStatus: 'CLOSED' as const, isUnlocked: false };
+const UNLOCKED = { repairStatus: 'CLOSED' as const, isUnlocked: true };
+
+describe('fileMayChange (spec 0017, AC-10)', () => {
+  const kinds = [
+    'VEHICLE_PHOTO',
+    'PROOF',
+    'RECEIPT',
+    'OTHER_DOCUMENT',
+    'JOB_ORDER',
+  ] as const;
+  const allowed = (ticket: Parameters<typeof fileMayChange>[0]) =>
+    kinds.flatMap((kind) =>
+      (['add', 'remove', 'move'] as const)
+        .filter((change) => change !== 'move' || isPhotoKind(kind))
+        .filter((change) => fileMayChange(ticket, kind, change))
+        .map((change) => `${change} ${kind}`),
+    );
+
+  it('changes nothing on a locked finished ticket', () => {
+    expect(allowed(LOCKED)).toEqual([]);
+    expect(allowed({ repairStatus: 'CANCELLED', isUnlocked: false })).toEqual(
+      [],
+    );
+  });
+
+  it('takes documents and new After photos on an unlocked one, and nothing else', () => {
+    const expected = [
+      'add PROOF',
+      'add RECEIPT',
+      'remove RECEIPT',
+      'add OTHER_DOCUMENT',
+      'remove OTHER_DOCUMENT',
+    ];
+    expect(allowed(UNLOCKED)).toEqual(expected);
+    expect(allowed({ repairStatus: 'CANCELLED', isUnlocked: true })).toEqual(
+      expected,
+    );
+  });
+});
+
 describe('canRemove (AC-17)', () => {
   const rights = (over: Partial<RemoveRights> = {}): RemoveRights => ({
     userId: 'me',
-    open: true,
+    ticket: OPEN,
     removeAny: false,
     add: { addFiles: true, addDocuments: false },
     workStartedAt: null,
@@ -166,8 +209,33 @@ describe('canRemove (AC-17)', () => {
   });
 
   it('allows nothing on a finished ticket', () => {
-    expect(canRemove(photo, rights({ open: false, removeAny: true }))).toBe(
+    expect(canRemove(photo, rights({ ticket: LOCKED, removeAny: true }))).toBe(
       false,
+    );
+  });
+
+  it('removes documents but no photo on an unlocked finished ticket', () => {
+    const all = rights({ ticket: UNLOCKED, removeAny: true });
+    const doc = { ...photo, kind: 'OTHER_DOCUMENT' as const };
+    expect(canRemove(doc, all)).toBe(true);
+    expect(canRemove(photo, all)).toBe(false);
+    expect(canRemove({ ...photo, kind: 'PROOF' as const }, all)).toBe(false);
+  });
+
+  it('keeps a closed shop job’s receipt unless remove_any (spec 0038, 0003 AC-33)', () => {
+    const receipt = {
+      ...photo,
+      kind: 'RECEIPT' as const,
+      outsourcedJob: { state: 'CLOSED' as const },
+    };
+    const docs = {
+      ticket: UNLOCKED,
+      add: { addFiles: false, addDocuments: true },
+    };
+    expect(canRemove(receipt, rights(docs))).toBe(false);
+    expect(canRemove(receipt, rights({ ...docs, removeAny: true }))).toBe(true);
+    expect(canRemove({ ...receipt, outsourcedJob: null }, rights(docs))).toBe(
+      true,
     );
   });
 
@@ -193,7 +261,7 @@ describe('canRemove (AC-17)', () => {
 describe('canMove (spec 0018, AC-9 to AC-11)', () => {
   const rights = (over: Partial<RemoveRights> = {}): RemoveRights => ({
     userId: 'me',
-    open: true,
+    ticket: OPEN,
     removeAny: false,
     add: { addFiles: true, addDocuments: false },
     workStartedAt: STARTED,
@@ -234,7 +302,7 @@ describe('canMove (spec 0018, AC-9 to AC-11)', () => {
   it('never moves a document, and nothing on a finished ticket', () => {
     const doc = { ...after, kind: 'RECEIPT' as const };
     expect(canMove(doc, rights({ removeAny: true }))).toBe(false);
-    expect(canMove(after, rights({ open: false, removeAny: true }))).toBe(
+    expect(canMove(after, rights({ ticket: LOCKED, removeAny: true }))).toBe(
       false,
     );
   });
