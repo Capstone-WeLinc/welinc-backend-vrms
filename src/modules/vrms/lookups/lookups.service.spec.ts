@@ -77,9 +77,22 @@ describe('LookupsService', () => {
 
   it('adds a value at the highest sortOrder plus 10 and logs CREATE', async () => {
     const { service, tx } = setup({ top: 60 });
-    const out = await service.create('vehicle_type', { name: 'Reefer' }, admin);
+    const out = await service.create('corporation', { name: 'Reefer' }, admin);
     expect(out.sortOrder).toBe(70);
     expect(actions(tx)).toEqual(['CREATE']);
+  });
+
+  it('refuses to add or change a vehicle type, which VMMS owns (409 LOOKUP_SYNCED)', async () => {
+    const { service, tx } = setup();
+    const refusal = { response: { code: 'LOOKUP_SYNCED' } };
+    await expect(
+      service.create('vehicle_type', { name: 'Reefer' }, admin),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      service.update('vehicle_type', 'v1', { isActive: false }, admin),
+    ).rejects.toMatchObject(refusal);
+    expect(tx.lookupValue.create).not.toHaveBeenCalled();
+    expect(tx.lookupValue.update).not.toHaveBeenCalled();
   });
 
   it('answers 409 for a duplicate name', async () => {
@@ -95,7 +108,7 @@ describe('LookupsService', () => {
       current: { id: 'v1', name: 'Trailer', isActive: true, sortOrder: 60 },
     });
     await service.update(
-      'vehicle_type',
+      'corporation',
       'v1',
       { name: 'Flatbed', isActive: false },
       admin,
@@ -106,12 +119,12 @@ describe('LookupsService', () => {
   it('logs REACTIVATE, and writes nothing when nothing changes', async () => {
     const off = { id: 'v1', name: 'Trailer', isActive: false, sortOrder: 60 };
     const first = setup({ current: off });
-    await first.service.update('vehicle_type', 'v1', { isActive: true }, admin);
+    await first.service.update('corporation', 'v1', { isActive: true }, admin);
     expect(actions(first.tx)).toEqual(['REACTIVATE']);
 
     const same = setup({ current: { ...off, isActive: true } });
     await same.service.update(
-      'vehicle_type',
+      'corporation',
       'v1',
       { name: 'Trailer', isActive: true },
       admin,
@@ -125,13 +138,13 @@ describe('LookupsService', () => {
       taken: { id: 'other' },
     });
     await expect(
-      service.update('vehicle_type', 'v1', { name: 'Wing van' }, admin),
+      service.update('corporation', 'v1', { name: 'Wing van' }, admin),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('refuses an empty patch', async () => {
     await expect(
-      setup().service.update('vehicle_type', 'v1', {}, admin),
+      setup().service.update('corporation', 'v1', {}, admin),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 

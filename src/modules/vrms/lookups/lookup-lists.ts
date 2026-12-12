@@ -18,6 +18,13 @@ export const LOOKUP_LISTS = {
   [HOLD_REASON_LIST]: { title: 'Hold reasons' },
 } as const;
 
+/** Lists VMMS fills through the fleet sync (a truck's size). Settings shows them; nobody edits them here. */
+const SYNCED_LISTS: readonly string[] = [VEHICLE_TYPE_LIST];
+
+export function isSyncedList(list: string): boolean {
+  return SYNCED_LISTS.includes(list);
+}
+
 export type LookupList = keyof typeof LOOKUP_LISTS;
 
 export function isLookupList(name: string): name is LookupList {

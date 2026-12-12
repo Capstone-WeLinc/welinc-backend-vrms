@@ -12,7 +12,7 @@ import type {
   CreateLookupValueDto,
   UpdateLookupValueDto,
 } from '../dto/lookup-value.dto';
-import { isLookupList } from './lookup-lists';
+import { isLookupList, isSyncedList } from './lookup-lists';
 import { lookupNameKey } from './lookup-name';
 
 const DUPLICATE = 'That name is already in the list.';
@@ -21,6 +21,12 @@ export const LOOKUP_CODED = {
   statusCode: 409,
   code: 'LOOKUP_CODED',
   message: 'This reason is built in; rename it instead',
+} as const;
+/** A list VMMS owns: its values arrive with the trucks, so a hand made one would fit no truck. */
+export const LOOKUP_SYNCED = {
+  statusCode: 409,
+  code: 'LOOKUP_SYNCED',
+  message: 'This list comes from VMMS and can’t be changed here.',
 } as const;
 const SORT_STEP = 10;
 
@@ -41,6 +47,11 @@ export class LookupsService {
 
   private assertList(list: string) {
     if (!isLookupList(list)) throw new NotFoundException('List not found');
+  }
+
+  private assertEditable(list: string) {
+    this.assertList(list);
+    if (isSyncedList(list)) throw new ConflictException(LOOKUP_SYNCED);
   }
 
   /** Active values of a list, in sort order then name (spec 0016, AC-19). Unknown list: 404. */
@@ -65,7 +76,7 @@ export class LookupsService {
 
   /** Adds a value at the end of the list: the highest sortOrder plus 10 (AC-20). */
   async create(list: string, dto: CreateLookupValueDto, user: AuthUser) {
-    this.assertList(list);
+    this.assertEditable(list);
     const nameKey = lookupNameKey(dto.name);
     return this.guardDuplicate(() =>
       this.prisma.$transaction(async (tx) => {
@@ -100,7 +111,7 @@ export class LookupsService {
     dto: UpdateLookupValueDto,
     user: AuthUser,
   ) {
-    this.assertList(list);
+    this.assertEditable(list);
     if (dto.name === undefined && dto.isActive === undefined) {
       throw new BadRequestException('Send a name or isActive.');
     }
