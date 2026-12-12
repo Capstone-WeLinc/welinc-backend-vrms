@@ -12,7 +12,7 @@ import {
 import { AUDIT_CATEGORIES, type AuditCategory } from '../audit-events';
 
 /** A comma list or a repeated parameter as a trimmed, de-duplicated list. */
-function commaList({ value }: { value: unknown }): string[] | undefined {
+export function commaList({ value }: { value: unknown }): string[] | undefined {
   if (value == null) return undefined;
   const raw = (Array.isArray(value) ? value : [value]).flatMap((v) =>
     String(v).split(','),
