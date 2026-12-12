@@ -19,7 +19,7 @@ Photos, proof, receipts and other documents on a repair ticket, stored in privat
 - Blobs are written before the database row and deleted again if anything after the first write fails. Keep that order on any new write path.
 - Receipts and other documents are `costsOnly`: without `ticket.costs.view` they are left out of the list, their delete is 404, and their audit events are hidden (`hiddenAuditEvents` in the audit readers, which also hides `COST_UPDATE`). Use `visibleKinds()` for any new query.
 - The four limits (`uploads.max_file_mb`, `uploads.max_vehicle_photos` for Before, `uploads.max_after_photos` for After, `uploads.max_documents`) come from `SettingsService` on every request, never from constants.
-- What may change on a finished ticket is decided once, by `fileMayChange` in `attachments.service.ts`: nothing while locked; documents and new After photos while unlocked, with the unlock reason as the audit note. The list's `can` and `canRemove`/`canMove` read it too, so they never offer what the server refuses.
+- What may change on a finished ticket is decided once, by `fileMayChange` in `attachments.service.ts`: nothing while locked; documents and new After photos while unlocked, with the unlock reason as the audit note. An After photo added since the current unlock (its latest `UNLOCK` audit row, read as `unlockedAt`) may be removed again by remove_any or its uploader, with its own reason (`RemoveAttachmentDto.reason`, checked by `editNote`) as the note. The list's `can` and `canRemove`/`canMove` read it too, so they never offer what the server refuses.
 - Links are stable inside a 10 minute window so browsers can cache them. Do not add per request randomness to a link.
 
 ## Gotchas

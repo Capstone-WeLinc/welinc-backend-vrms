@@ -84,12 +84,18 @@ export const ticketFinished = (statusLabel: string) =>
   );
 
 /** An unlocked finished ticket takes documents and new After photos; the rest of its files stay. */
-export const fileStays = (statusLabel: string, kind: AttachmentKind) =>
+export const fileStays = (
+  statusLabel: string,
+  kind: AttachmentKind,
+  change: 'add' | 'remove' | 'move' = 'add',
+) =>
   attachmentError(
     HttpStatus.CONFLICT,
     'TICKET_FINISHED',
     kind === 'PROOF'
-      ? `This ticket is ${statusLabel}. After photos can be added, but not moved or removed.`
+      ? change === 'remove'
+        ? `This ticket is ${statusLabel}. Only After photos added since it was unlocked can be removed.`
+        : `This ticket is ${statusLabel}. After photos can be added, but not moved or removed.`
       : kind === 'VEHICLE_PHOTO'
         ? `This ticket is ${statusLabel}. Before photos can no longer change.`
         : `This ticket is ${statusLabel}. Its job order can no longer change.`,

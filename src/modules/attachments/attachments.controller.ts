@@ -24,6 +24,7 @@ import { Authenticated } from '../../auth/permissions/permission.decorators';
 import { UploadAccessGuard, UserThrottlerGuard } from './attachments.guard';
 import { AttachmentsService } from './attachments.service';
 import { MoveAttachmentDto } from './dto/move-attachment.dto';
+import { RemoveAttachmentDto } from './dto/remove-attachment.dto';
 import { UploadAttachmentDto } from './dto/upload-attachment.dto';
 import { SingleFileInterceptor } from './upload.interceptor';
 import { ApiTags } from '@nestjs/swagger';
@@ -56,10 +57,17 @@ export class AttachmentsController {
   remove(
     @Param('id', ParseUUIDPipe) id: string,
     @Param('attachmentId', ParseUUIDPipe) attachmentId: string,
+    @Body() dto: RemoveAttachmentDto,
     @Req() req: AuthRequest,
     @CurrentAbility() ability: AppAbility,
   ) {
-    return this.attachments.remove(id, attachmentId, req.user, ability);
+    return this.attachments.remove(
+      id,
+      attachmentId,
+      req.user,
+      ability,
+      dto?.reason,
+    );
   }
 
   // Spec 0018, AC-9: move a photo between Before and After; the rules are in the service
