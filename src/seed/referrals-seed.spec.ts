@@ -92,6 +92,15 @@ async function seeded() {
     },
   });
   const prisma = {
+    garage: {
+      findMany: () =>
+        Promise.resolve(
+          Object.keys(DEMO_FLEET).map((id) => ({
+            id,
+            vmmsGarageId: `vmms-${id}`,
+          })),
+        ),
+    },
     referral: sink('referral'),
     auditLog: sink('auditLog'),
     delivery: sink('delivery'),
@@ -198,6 +207,29 @@ describe('the seeded referrals (spec 0032, AC-16)', () => {
     // Received inside the year's window
     expect(
       referrals.every((r) => NOW - +new Date(r.receivedAt as Date) < 365 * DAY),
+    ).toBe(true);
+  });
+
+  // covers: spec 0052 AC-36
+  it('give one waiting inspection its full details, the fuel anomaly its fill up, and one ticket its photos', async () => {
+    const { referrals } = await seeded();
+    const full = REFERRALS.find((r) => r.outcome === 'WAITING' && r.inspection);
+    expect(full?.photos).toHaveLength(2);
+    const readings = full!.findings.flatMap((f) => f.measurement ?? []);
+    expect(readings.some((m) => m.min !== null && m.value < m.min)).toBe(true);
+    const row = referrals.find((r) => r.workOrderNumber?.endsWith('9007'));
+    expect(row?.details).toMatchObject({
+      priority: 'HIGH',
+      garageId: expect.stringMatching(/^vmms-/) as unknown,
+      inspectedAt: expect.any(String) as unknown,
+    });
+    expect(
+      referrals.find((r) => r.source === 'FUEL_ANOMALY')?.details,
+    ).toMatchObject({
+      fuel: { entryDate: '2026-12-09', liters: 212, thresholdPercent: 20 },
+    });
+    expect(
+      REFERRALS.some((r) => r.outcome === 'OPENED_TICKET' && r.photos?.length),
     ).toBe(true);
   });
 });

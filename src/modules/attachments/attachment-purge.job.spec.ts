@@ -20,6 +20,8 @@ type Row = {
 };
 
 function setup(opts: {
+  /** Spec 0052: the ids of the referral photos whose blobs stay. */
+  referralPhotos?: string[];
   rows?: Row[];
   blobs?: ListedBlob[];
   locked?: boolean;
@@ -39,8 +41,8 @@ function setup(opts: {
       return Promise.resolve();
     }),
     // eslint-disable-next-line @typescript-eslint/require-await
-    list: async function* () {
-      for (const b of opts.blobs ?? []) yield b;
+    list: async function* (prefix: string) {
+      for (const b of opts.blobs ?? []) if (b.name.startsWith(prefix)) yield b;
     },
   };
 
@@ -71,6 +73,16 @@ function setup(opts: {
   );
   const tx = {
     $queryRaw: jest.fn().mockResolvedValue([{ locked: opts.locked ?? true }]),
+    referralPhoto: {
+      findMany: jest.fn(
+        (args: { where: { id: { in: string[] }; state: unknown } }) =>
+          Promise.resolve(
+            (opts.referralPhotos ?? [])
+              .filter((p) => args.where.id.in.includes(p))
+              .map((p) => ({ id: p })),
+          ),
+      ),
+    },
     attachment: {
       findMany,
       updateMany: jest.fn(
@@ -161,6 +173,22 @@ describe('AttachmentPurgeJob', () => {
     });
     expect(await job.run(NOW)).toEqual({ purged: 0, orphans: 2 });
     expect(deleted).toEqual([key(2), key(2, 'thumb.webp')]);
+  });
+
+  // covers: spec 0052 AC-30
+  it('sweeps a half written referral photo, and keeps a copied one', async () => {
+    const old = new Date(NOW.getTime() - 25 * HOUR);
+    const copy = (n: number) => `referrals/${T}/${id(n)}/file.jpg`;
+    const { job, deleted } = setup({
+      referralPhotos: [id(1)],
+      blobs: [
+        { name: copy(1), createdOn: old },
+        { name: copy(2), createdOn: old },
+        { name: copy(3), createdOn: new Date(NOW.getTime() - HOUR) },
+      ],
+    });
+    expect(await job.run(NOW)).toEqual({ purged: 0, orphans: 1 });
+    expect(deleted).toEqual([copy(2)]);
   });
 
   it('skips when another replica holds the lock', async () => {

@@ -128,6 +128,7 @@ import {
 } from './ticket-access';
 import type { RepeatRule } from '../integrations/repeat-repairs';
 import { assertNoRetirementWaiting } from '../integrations/retirement-requests';
+import { linkReferralPhotos } from '../attachments/referral-photo-link';
 import { referralLabel } from '../integrations/referrals/referral-intake';
 import {
   assignedTo,
@@ -864,6 +865,14 @@ export class RepairsService {
           decidedByName: reporter.name,
           decidedAt: now,
         },
+      });
+      // Spec 0052, AC-21: the photos copied so far; the copier links the rest. After the due
+      // date's row, so the timeline keeps the write order
+      await linkReferralPhotos(tx, {
+        referralId: input.referral.id,
+        ticketId: ticket.id,
+        workOrder: input.referral.workOrderNumber,
+        at: stampedAt(dueRowAt, 1),
       });
     }
     // Spec 0029, AC-13: VMMS hears of every ticket; one created Assigned sends OPENED with

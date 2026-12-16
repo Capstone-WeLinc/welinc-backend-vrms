@@ -88,6 +88,21 @@ export function attachmentKeys(
   };
 }
 
+/** Spec 0052, AC-10: the blob keys of VRMS's copy of a referral photo, the same on every try. */
+export function referralPhotoKeys(referralId: string, photoId: string) {
+  const base = `referrals/${referralId}/${photoId}`;
+  return {
+    storageKey: `${base}/file.jpg`,
+    thumbnailKey: `${base}/thumb.webp`,
+  };
+}
+
+/** The referral photo id inside a key under referrals/, or null for any other shape. */
+export function referralPhotoIdFromKey(key: string): string | null {
+  const match = /^referrals\/[0-9a-f-]{36}\/([0-9a-f-]{36})\//i.exec(key);
+  return match ? match[1].toLowerCase() : null;
+}
+
 /** The attachment id inside a key under tickets/, or null for any other shape. */
 export function attachmentIdFromKey(key: string): string | null {
   const match = /^tickets\/[0-9a-f-]{36}\/([0-9a-f-]{36})\//i.exec(key);

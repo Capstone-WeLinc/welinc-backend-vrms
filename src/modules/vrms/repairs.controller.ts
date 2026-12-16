@@ -63,6 +63,7 @@ import {
   UpcomingTripsResponse,
   VehicleScheduleQueryDto,
 } from '../integrations/bms/bms-integration.dto';
+import { ReferralsService } from '../integrations/referrals/referrals.service';
 import { UpcomingTripsService } from '../integrations/bms/upcoming-trips.service';
 import {
   ApiErrorMap,
@@ -90,6 +91,7 @@ export class RepairsController {
     private readonly rowFacts: TicketRowFactsService,
     private readonly issueReviews: IssueReviewsService,
     private readonly fixNotes: FixNoteService,
+    private readonly referrals: ReferralsService,
   ) {}
 
   @ApiCreatedResponse({ type: TicketCreatedResponse })
@@ -160,6 +162,16 @@ export class RepairsController {
   @Get('timeline/catalog')
   findTimelineCatalog(@CurrentAbility() ability: AppAbility) {
     return this.timeline.catalog(ability);
+  }
+
+  // Spec 0052, AC-26: the VMMS inspections behind the ticket; 404 when the caller can't read it
+  @RequirePermission('ticket.view', 'ticket.view_all')
+  @Get(':id/referrals')
+  findReferrals(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.referrals.forTicket(id, ability);
   }
 
   // Spec 0036, AC-1 to AC-6: one ticket's timeline; 404 when the caller can't read the ticket

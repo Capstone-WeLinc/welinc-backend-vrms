@@ -5,6 +5,7 @@ import {
   type NestModule,
 } from '@nestjs/common';
 import SharedModule from '../../shared/shared.module';
+import { AttachmentsModule } from '../attachments/attachments.module';
 import { AuthIntegrationsController } from './auth/auth-integrations.controller';
 import { OpenWorkService } from './auth/open-work.service';
 import { BmsIntegrationsController } from './bms/bms-integrations.controller';
@@ -27,8 +28,11 @@ import { RegisterRequestsController } from './register-requests/register-request
 import { RegisterRequestsService } from './register-requests/register-requests.service';
 import { ReferralIntakeService } from './referrals/referral-intake.service';
 import { RetirementDecisionsService } from './retirement-decisions/retirement-decisions.service';
+import { ReferralPhotoStore } from './referrals/referral-photo-store';
+import { ReferralPhotoWorker } from './referrals/referral-photos.worker';
 import { ReferralsController } from './referrals/referrals.controller';
 import { ReferralsService } from './referrals/referrals.service';
+import { VmmsPhotoClient } from './referrals/vmms-photo.client';
 import { VmmsIntegrationsController } from './vmms-integrations.controller';
 import { ServiceTokens } from './service-tokens';
 import { VmmsRepairReadsService } from './vmms-repair-reads.service';
@@ -39,7 +43,8 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
  * through the outbox (`enqueueDelivery`) and `DeliveryWorker`.
  */
 @Module({
-  imports: [SharedModule],
+  // AttachmentsModule: VRMS's copies of referral photos (spec 0052)
+  imports: [SharedModule, AttachmentsModule],
   controllers: [
     VmmsIntegrationsController,
     BmsIntegrationsController,
@@ -50,6 +55,9 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
   ],
   providers: [
     ReferralIntakeService,
+    ReferralPhotoStore,
+    ReferralPhotoWorker,
+    VmmsPhotoClient,
     RetirementDecisionsService,
     ReferralsService,
     ServiceTokens,

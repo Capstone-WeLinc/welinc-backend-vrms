@@ -7,6 +7,7 @@ import { join } from 'path';
 const ROOT = join(__dirname, '..');
 const WRITERS: Record<string, string> = {
   'integrations/referrals/referral-intake.service.ts': 'referrals',
+  'integrations/referrals/referral-photo-store.ts': 'referrals',
   'vrms/referral-decisions.service.ts': 'referrals',
   'integrations/bms/expedite-intake.service.ts': 'expedite',
   'integrations/bms/expedite-answers.ts': 'expedite',

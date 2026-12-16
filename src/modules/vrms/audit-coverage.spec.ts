@@ -277,6 +277,13 @@ const COVERAGE: Entry[] = [
     provedBy: 'vrms/referral-decisions.service.spec.ts',
   },
   {
+    // Spec 0052, AC-24: in create, Add to ticket and the photo copier
+    method: 'linkReferralPhotos',
+    file: 'attachments/referral-photo-link.ts',
+    writes: ['REFERRAL_PHOTOS_ADDED'],
+    provedBy: 'attachments/referral-photo-link.spec.ts',
+  },
+  {
     method: 'reject',
     file: 'vrms/referral-decisions.service.ts',
     writes: ['REFERRAL_REJECTED'],

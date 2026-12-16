@@ -28,6 +28,7 @@ const KEYS = [
   'ticket.files.add',
   'ticket.documents.add',
   'ticket.files.remove_any',
+  'ticket.files.remove_vmms',
   'ticket.time.manage',
   'ai.use',
   'integration.respond',
@@ -133,7 +134,7 @@ describe('the test matrix (a copy of welinc-auth defaults)', () => {
       'knowledge.view',
       'knowledge.suggest',
     ]);
-    expect(defaultKeys(['ADMIN']).size).toBe(41);
+    expect(defaultKeys(['ADMIN']).size).toBe(42);
     expect(defaultKeys(['ADMIN']).has('ticket.work')).toBe(false);
     expect(defaultKeys(['ADMIN']).has('garages.all')).toBe(true);
     expect(defaultKeys(['ADMIN']).has('team.garages.manage')).toBe(true);

@@ -101,6 +101,7 @@ export const ACTION_TITLES: Record<AuditAction, string> = {
   ATTACHMENT_ADDED: 'File added',
   ATTACHMENT_REMOVED: 'File removed',
   ATTACHMENT_MOVED: 'Photo moved',
+  REFERRAL_PHOTOS_ADDED: 'VMMS photos added',
   // Checklist
   STEP_CHECKED: 'Step ticked',
   STEP_UNCHECKED: 'Step unticked',
@@ -302,6 +303,7 @@ const FIELDS: Record<string, [label: string, how: How]> = {
   knowledgeEntry: ['Guide', 'text'],
   knowledgeVersion: ['Guide version', 'text'],
   referral: ['Referral', 'code'],
+  photos: ['Photos', 'text'],
   expedite: ['Job order', 'code'],
   jobOrder: ['Job order', 'code'],
   followUpTicket: ['New ticket', 'code'],
@@ -734,6 +736,14 @@ function summarize(action: string, changes: readonly AuditChange[]): Summary {
       const change = changeOf(changes, 'attachment');
       const name = change?.after ?? change?.before ?? null;
       return afterOnly(name ? text(stripFileLabel(name)) : null);
+    }
+    // Spec 0052, AC-24: "3 photos from VMMS", then the work order
+    case 'REFERRAL_PHOTOS_ADDED': {
+      const count = Number(changeOf(changes, 'photos')?.after ?? 0);
+      return {
+        ...afterOnly(valueOf('referral', 'after')),
+        lead: `${count} ${count === 1 ? 'photo' : 'photos'} from VMMS`,
+      };
     }
     case 'ATTACHMENT_MOVED':
       return {

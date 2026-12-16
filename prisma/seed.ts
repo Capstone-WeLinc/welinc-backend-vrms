@@ -29,6 +29,7 @@ import { seedPhotos } from './seeds/photos.seed';
 import { seedGarageMoves } from './seeds/garage-moves.seed';
 import { seedTransfers } from './seeds/transfers.seed';
 import { seedTicketViews } from './seeds/views.seed';
+import { seedReferralPhotos } from './seeds/referral-photos.seed';
 import { seedReports } from './seeds/reports.seed';
 import { embedIssues } from './seeds/ai.seed';
 import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
@@ -78,6 +79,11 @@ async function cleanDatabase(prisma: PrismaClient) {
   await prisma.repeatAlert.deleteMany({});
   await prisma.registerRequest.deleteMany({});
   await prisma.expediteRequest.deleteMany({});
+  // Spec 0052: a ticket's VMMS photos point at the referral's copies, and those at the referral
+  await prisma.attachment.deleteMany({
+    where: { referralPhotoId: { not: null } },
+  });
+  await prisma.referralPhoto.deleteMany({});
   await prisma.referral.deleteMany({});
   await prisma.knowledgeSuggestion.deleteMany({});
   await prisma.knowledgeEntryChange.deleteMany({});
@@ -273,6 +279,8 @@ async function main() {
   await seedHolds(prisma, now);
   // Spec 0051, AC-33 and AC-34: the Parts list and its links, over every part line written above
   await seedParts(prisma);
+  // Spec 0052, AC-36: the VMMS inspection photos; no draws either
+  await seedReferralPhotos(prisma);
   embedIssues();
 
   console.log('Database seeded successfully!');

@@ -6,7 +6,13 @@ import {
   RepairPriority,
   RepairStatus,
 } from '@prisma/client';
-import { payloadHash } from '../../src/modules/integrations/referrals/referral-intake';
+import {
+  type FindingDetails,
+  payloadHash,
+  type ReferralDetails,
+  type StoredFuel,
+  type StoredInspection,
+} from '../../src/modules/integrations/referrals/referral-intake';
 import {
   type AuditEventData,
   auditData,
@@ -33,12 +39,12 @@ import {
 // Decided rows carry one delivery already sent, so the worker sends nothing for them; waiting
 // rows carry none until someone decides.
 
-const seedId = (n: number) =>
+export const seedId = (n: number) =>
   `5eed0032-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const findingId = (referral: number, n: number) =>
+export const findingId = (referral: number, n: number) =>
   seedId(40000 + (referral % 100) * 100 + n);
 
-type Finding = { label: string; note: string };
+type Finding = { label: string; note: string } & FindingDetails;
 
 export type ReferralSpec = {
   n: number;
@@ -55,6 +61,14 @@ export type ReferralSpec = {
   rejectionReason?: string;
   /** Spec 0029 (child 0005), AC-30: a fuel anomaly referral has a fuel transaction, no schedule. */
   source?: 'FUEL_ANOMALY';
+  /** Spec 0052, AC-36: what the inspection says; the garage and the time come from the truck. */
+  inspection?: Omit<StoredInspection, 'garageId' | 'inspectedAt'>;
+  fuel?: Omit<StoredFuel, 'entryDate'>;
+  /**
+   * Spec 0052, AC-36: photos of a finding (its place in `findings`), from the seed's library. The
+   * first file not on the ticket yet is used. Written by `seedReferralPhotos`.
+   */
+  photos?: { finding: number; files: string[] }[];
 };
 
 export const REFERRALS: ReferralSpec[] = [
@@ -145,6 +159,14 @@ export const REFERRALS: ReferralSpec[] = [
     ],
     remarks: null,
     problems: [],
+    fuel: {
+      liters: 212,
+      stationName: 'Petron Calamba',
+      efficiencyKmPerL: 1.93,
+      rollingAverageKmPerL: 2.67,
+      thresholdPercent: 20,
+      filledBy: 'Rodel Manalo',
+    },
   },
   // A real looking inbox (Referrals page): waiting referrals over the three garages, from a few
   // hours old to past the web app's 24 hour late mark, with one to four findings each
@@ -159,18 +181,55 @@ export const REFERRALS: ReferralSpec[] = [
       {
         label: 'Front brake pads',
         note: 'Left pad down to 2 mm, squeals braking down the Sta. Rosa exit',
+        mechanicNote:
+          'Left pad worn more than the right. The caliper slide pin on that side is dry and sticks.',
+        expectedResult: 'At least 3 mm of lining on every pad',
+        measurement: {
+          label: 'Lining thickness',
+          unit: 'mm',
+          value: 2,
+          min: 3,
+          max: 12,
+        },
       },
       {
         label: 'Brake fluid',
         note: 'Reservoir below MIN; damp around the rear left wheel cylinder',
+        mechanicNote: 'Topped up to MAX, so watch if it drops again.',
+        expectedResult: 'Level between MIN and MAX, no leaks',
+        partsUsed: 'DOT 3 brake fluid',
+        quantity: '0.5 L',
       },
       {
         label: 'Front tires',
         note: 'Left front tread at 2 mm with a bulge on the outer sidewall',
+        expectedResult: 'Tread of 3 mm or more, no cuts or bulges',
+        measurement: {
+          label: 'Tread depth',
+          unit: 'mm',
+          value: 2,
+          min: 3,
+          max: null,
+        },
       },
     ],
     remarks: 'Hold it off the long hauls until the brakes are done.',
     problems: [],
+    inspection: {
+      scheduleTitle: 'Monthly brake and tire check',
+      checklistType: 'Brakes and tires',
+      checklistVersion: 3,
+      priority: 'HIGH',
+      mechanicName: 'Nestor Villaflor',
+      chiefMechanicName: 'Arturo Salonga',
+      outsourcedProvider: null,
+      mechanicRemarks:
+        'Road tested after the top up. It still pulls to the left when braking.',
+    },
+    photos: [
+      { finding: 0, files: ['brakes-02'] },
+      { finding: 2, files: ['general-04'] },
+    ],
   },
   {
     n: 108,
@@ -274,6 +333,15 @@ export const REFERRALS: ReferralSpec[] = [
       {
         label: 'Rear tires',
         note: 'Inner dual on the rear left worn to the wear bars',
+        mechanicNote: 'Outer dual still good. Inner one is worn evenly.',
+        expectedResult: 'Tread of 3 mm or more on every tire',
+        measurement: {
+          label: 'Tread depth',
+          unit: 'mm',
+          value: 1.5,
+          min: 3,
+          max: null,
+        },
       },
       {
         label: 'Rear shock absorbers',
@@ -282,6 +350,20 @@ export const REFERRALS: ReferralSpec[] = [
     ],
     remarks: 'Swap before the Batangas run.',
     problems: ['tire', 'shocks'],
+    inspection: {
+      scheduleTitle: '10,000 km preventive maintenance',
+      checklistType: 'Preventive maintenance',
+      checklistVersion: 2,
+      priority: 'MEDIUM',
+      mechanicName: 'Nestor Villaflor',
+      chiefMechanicName: 'Arturo Salonga',
+      outsourcedProvider: null,
+      mechanicRemarks: null,
+    },
+    photos: [
+      { finding: 0, files: ['general-04', 'general-05'] },
+      { finding: 1, files: ['suspension-01', 'suspension-02'] },
+    ],
   },
   {
     n: 114,
@@ -420,6 +502,27 @@ export const byPerson = (
   createdAt: new Date(at),
 });
 
+/** Spec 0052, AC-36: `Referral.details` as the intake stores it, null when the spec has none. */
+function detailsOf(
+  spec: ReferralSpec,
+  inspectedAt: number,
+  vmmsGarages: Map<string, string | null>,
+  truck: FleetTruck,
+): ReferralDetails | null {
+  if (spec.fuel) {
+    const key = manilaDateKey(inspectedAt);
+    const entryDate = `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6)}`;
+    return { fuel: { entryDate, ...spec.fuel } };
+  }
+  if (!spec.inspection) return null;
+  const garageId = truck.vehicle.garageId;
+  return {
+    ...spec.inspection,
+    garageId: (garageId && vmmsGarages.get(garageId)) || null,
+    inspectedAt: new Date(inspectedAt).toISOString(),
+  };
+}
+
 export async function seedReferrals(
   prisma: PrismaClient,
   now: number,
@@ -431,6 +534,11 @@ export async function seedReferrals(
   const rows: Prisma.ReferralCreateManyInput[] = [];
   const deliveries: Prisma.DeliveryCreateManyInput[] = [];
   const audits: Prisma.AuditLogCreateManyInput[] = [];
+  const vmmsGarages = new Map(
+    (
+      await prisma.garage.findMany({ select: { id: true, vmmsGarageId: true } })
+    ).map((g) => [g.id, g.vmmsGarageId]),
+  );
   for (const spec of REFERRALS) {
     const truck = where.get(spec.n);
     if (!truck) continue;
@@ -458,6 +566,9 @@ export async function seedReferrals(
       );
     const id = seedId(spec.n);
     const fuel = spec.source === 'FUEL_ANOMALY';
+    const inspectedAt = receivedAt - 4 * 60_000;
+    const details = detailsOf(spec, inspectedAt, vmmsGarages, truck);
+    const { fuel: fillUp, ...inspection } = details ?? {};
     const body = {
       referralId: id,
       vmmsVehicleId: truck.vehicle.vmmsVehicleId,
@@ -471,10 +582,11 @@ export async function seedReferrals(
       odometerReading: odometer,
       findings: spec.findings.map((f, i) => ({
         checklistItemId: findingId(spec.n, i + 1),
-        label: f.label,
-        note: f.note,
+        ...f,
       })),
       chiefMechanicRemarks: spec.remarks,
+      ...(fillUp && { fuel: fillUp }),
+      ...(spec.inspection && { inspection }),
     };
     const decidedAt =
       spec.outcome === 'OPENED_TICKET'
@@ -502,6 +614,7 @@ export async function seedReferrals(
       repairTicketId: done?.ticketId ?? null,
       receivedAt: new Date(receivedAt),
       payloadHash: payloadHash(body),
+      details: details ?? undefined,
     });
     if (spec.outcome === 'OPENED_TICKET') {
       // The ticket's OPENED event to VMMS, carrying this referral's schedule and id

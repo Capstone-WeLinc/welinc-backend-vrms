@@ -5,6 +5,10 @@ import {
   BmsScheduleClient,
   type BmsLastTrip,
 } from '../integrations/bms/bms-schedule.client';
+import {
+  leanInstant,
+  type ReferralDetails,
+} from '../integrations/referrals/referral-intake';
 import { lastTicketDriver } from './config/config.service';
 import {
   pickPrefill,
@@ -104,7 +108,10 @@ export class LastDriverService {
     }
   }
 
-  /** The referral's moment, readable only as the referral detail is (AC-37). */
+  /**
+   * The referral's moment, readable only as the referral detail is (AC-37): when VMMS inspected the
+   * truck, else when the referral came in, which retries can make hours later.
+   */
   private async referralMoment(
     referralId: string,
     ability: AppAbility,
@@ -113,6 +120,7 @@ export class LastDriverService {
       where: { id: referralId },
       select: {
         receivedAt: true,
+        details: true,
         vehicle: { select: { garageId: true } },
       },
     });
@@ -123,6 +131,8 @@ export class LastDriverService {
         message: 'This referral was not found.',
       });
     }
-    return referral.receivedAt;
+    const details = referral.details as ReferralDetails | null;
+    const inspectedAt = leanInstant(details?.inspectedAt);
+    return inspectedAt ? new Date(inspectedAt) : referral.receivedAt;
   }
 }

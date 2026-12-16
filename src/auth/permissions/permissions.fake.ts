@@ -32,6 +32,7 @@ const DEFAULTS: Record<PermissionKey, [boolean, boolean, boolean]> = {
   'ticket.files.add': [true, true, true],
   'ticket.documents.add': [true, true, false],
   'ticket.files.remove_any': [true, true, false],
+  'ticket.files.remove_vmms': [true, false, false],
   'ticket.time.manage': [true, true, false],
   'ai.use': [true, true, true],
   'integration.respond': [true, true, false],

@@ -12,6 +12,7 @@ import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { PrismaService } from '../../shared/prisma.service';
 import { recordOffers } from '../knowledge/knowledge-offers';
 import { EmbeddingService } from '../ai/embedding.service';
+import { linkReferralPhotos } from '../attachments/referral-photo-link';
 import { queueVmmsRepairEvent } from '../integrations/vmms-repair-events';
 import { referralLabel } from '../integrations/referrals/referral-intake';
 import {
@@ -179,6 +180,14 @@ export class ReferralDecisionsService {
           decidedByName: whoName(user),
           decidedAt: now,
         },
+      });
+      // Spec 0052, AC-21: the photos copied so far; the copier links the rest. After the due
+      // date's row below, so the timeline keeps one order
+      await linkReferralPhotos(tx, {
+        referralId: id,
+        ticketId: ticket.id,
+        workOrder: referralLabel(referral),
+        at: stampedAt(now, dto.issues.length + 2),
       });
       await publish(tx, [queueMessage('referrals')]);
       // VMMS refuses a LINKS_UPDATED that adds no schedule (ask 5): a second referral for a

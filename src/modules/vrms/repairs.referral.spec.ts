@@ -82,6 +82,8 @@ function setup(
           mechanics ? [{ id: 'm1', name: 'Juan dela Cruz' }] : [],
         ),
     },
+    // Spec 0052: no copied photos
+    referralPhoto: { findMany: jest.fn().mockResolvedValue([]) },
     referral: {
       findUnique: jest.fn().mockResolvedValue(
         referral && {

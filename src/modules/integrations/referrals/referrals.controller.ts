@@ -1,4 +1,13 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   ArrayMinSize,
@@ -73,5 +82,17 @@ export class ReferralsController {
     @CurrentAbility() ability: AppAbility,
   ) {
     return this.referrals.detail(id, ability);
+  }
+
+  /** Spec 0052, AC-12: tries again the photos that could not be copied from VMMS. */
+  @ApiErrors(404, ['REFERRAL_NOT_FOUND'])
+  @RequirePermission('integration.respond')
+  @Post(':id/photos/retry')
+  @HttpCode(HttpStatus.ACCEPTED)
+  retryPhotos(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.referrals.retryPhotos(id, ability);
   }
 }

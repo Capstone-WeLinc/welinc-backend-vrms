@@ -13,6 +13,7 @@ import { TicketTimelineService } from '../modules/vrms/ticket-timeline.service';
 import { UpcomingTripsService } from '../modules/integrations/bms/upcoming-trips.service';
 import { TicketViewsService } from '../modules/vrms/ticket-views.service';
 import { TicketRowFactsService } from '../modules/vrms/ticket-row-facts.service';
+import { ReferralsService } from '../modules/integrations/referrals/referrals.service';
 import { FixNoteService } from '../modules/vrms/fix-note.service';
 import { IssueReviewsService } from '../modules/vrms/issue-reviews.service';
 import { expectReplyMatches } from './expect-reply';
@@ -346,6 +347,7 @@ async function start(
       { provide: TicketTimelineService, useValue: {} },
       { provide: IssueReviewsService, useValue: issueReviews },
       { provide: FixNoteService, useValue: {} },
+      { provide: ReferralsService, useValue: {} },
       {
         provide: TicketRowFactsService,
         useValue: {

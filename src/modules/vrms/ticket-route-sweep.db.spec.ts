@@ -70,6 +70,7 @@ const TICKET_CONTROLLERS = new Set([
 const TICKET_ROUTES: Record<string, AppAction> = {
   'GET /vrms/repairs/:id': 'read',
   'GET /vrms/repairs/:id/timeline': 'read',
+  'GET /vrms/repairs/:id/referrals': 'read',
   'PUT /vrms/repairs/:id/seen': 'read',
   'PATCH /vrms/repairs/:id/status': 'work',
   'POST /vrms/repairs/:id/status-override': 'overrideStatus',
@@ -1082,6 +1083,7 @@ suite('ticket route HTTP sweep (spec 0046, item 7)', () => {
     switch (routeKey) {
       case 'GET /vrms/repairs/:id':
       case 'GET /vrms/repairs/:id/timeline':
+      case 'GET /vrms/repairs/:id/referrals':
       case 'GET /vrms/repairs/:id/due-date/automatic':
       case 'GET /vrms/repairs/:id/outsource/context':
       case 'GET /vrms/repairs/:id/attachments':

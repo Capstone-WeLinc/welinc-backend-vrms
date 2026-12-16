@@ -9,6 +9,7 @@ import { FleetUnavailableError } from '../fleet/vmms-fleet.client';
 import type { VmmsFleetClient } from '../fleet/vmms-fleet.client';
 import { payloadHash } from './referral-intake';
 import { ReferralIntakeService } from './referral-intake.service';
+import type { ReferralPhotoWorker } from './referral-photos.worker';
 import type { RepairReferralDto } from './repair-referral.dto';
 
 // covers: spec 0031 AC-1, AC-2 and AC-3 (the people who can respond hear of a referral, once)
@@ -51,6 +52,7 @@ function setup(
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
     referral: { create: jest.fn().mockResolvedValue({}) },
+    referralPhoto: { createMany: jest.fn().mockResolvedValue({}) },
     // Spec 0046, AC-20: the truck's home garage goes on the notice
     vehicle: { findUnique: jest.fn().mockResolvedValue({ garageId: 'g1' }) },
   };
@@ -68,12 +70,14 @@ function setup(
   };
   if (!opts.fleetDown) fleet.vehicle.mockReset();
   const notifications = new FakeNotifications();
+  const photos = { kick: jest.fn() };
   const service = new ReferralIntakeService(
     prisma as unknown as PrismaService,
     fleet as unknown as VmmsFleetClient,
     notifications.asService(),
+    photos as unknown as ReferralPhotoWorker,
   );
-  return { service, prisma, tx, notifications };
+  return { photos, service, prisma, tx, notifications };
 }
 
 describe('ReferralIntakeService.receive', () => {
@@ -128,5 +132,43 @@ describe('ReferralIntakeService.receive', () => {
     expect(error.getResponse()).toMatchObject({ code: 'VMMS_UNAVAILABLE' });
     expect(tx.referral.create).not.toHaveBeenCalled();
     expect(notifications.calls).toEqual([]);
+  });
+
+  // covers: spec 0052 AC-4 (store side), AC-6 and AC-9
+  it('stores the details and one PENDING row per kept photo with the referral', async () => {
+    const item = '11111111-1111-4111-8111-111111111111';
+    const dto: RepairReferralDto = {
+      ...body,
+      findings: [{ checklistItemId: item, label: 'Brake pads', note: null }],
+      photos: [
+        {
+          photoId: '33333333-3333-4333-8333-333333333333',
+          checklistItemId: item,
+          fileName: 'pads.jpg',
+        },
+      ],
+      inspection: { scheduleTitle: 'PMS 10,000 km' },
+    };
+    const { service, tx, photos } = setup();
+    await service.receive(dto, dto, NOW);
+    expect(photos.kick).toHaveBeenCalledWith(dto.referralId);
+    expect(tx.referral.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        photosSent: 1,
+        details: expect.objectContaining({
+          scheduleTitle: 'PMS 10,000 km',
+        }) as unknown,
+      }) as unknown,
+    });
+    expect(tx.referralPhoto.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          referralId: dto.referralId,
+          vmmsPhotoId: '33333333-3333-4333-8333-333333333333',
+          checklistLabel: 'Brake pads',
+          position: 0,
+        }),
+      ],
+    });
   });
 });
