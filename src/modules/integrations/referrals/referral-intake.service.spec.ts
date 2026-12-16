@@ -155,8 +155,10 @@ describe('ReferralIntakeService.receive', () => {
     expect(tx.referral.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         photosSent: 1,
-        details: expect.objectContaining({ scheduleTitle: 'PMS 10,000 km' }),
-      }),
+        details: expect.objectContaining({
+          scheduleTitle: 'PMS 10,000 km',
+        }) as unknown,
+      }) as unknown,
     });
     expect(tx.referralPhoto.createMany).toHaveBeenCalledWith({
       data: [

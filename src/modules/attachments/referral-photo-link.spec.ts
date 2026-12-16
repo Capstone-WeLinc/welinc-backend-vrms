@@ -52,7 +52,7 @@ describe('linkReferralPhotos', () => {
     });
     expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
     expect(tx.auditLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining<Record<string, unknown>>({
+      data: expect.objectContaining({
         action: 'REFERRAL_PHOTOS_ADDED',
         actorRole: 'SYSTEM',
         actorName: 'VMMS',
@@ -60,7 +60,7 @@ describe('linkReferralPhotos', () => {
           { field: 'photos', before: null, after: '2' },
           { field: 'referral', before: null, after: 'WO-20261216-000123' },
         ],
-      }),
+      }) as unknown,
     });
   });
 

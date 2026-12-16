@@ -96,7 +96,8 @@ export class ReferralPhotoDto {
 
   @ApiProperty({
     format: 'uuid',
-    description: "One of the findings' checklistItemId, else the photo is ignored",
+    description:
+      "One of the findings' checklistItemId, else the photo is ignored",
   })
   @IsUUID()
   checklistItemId!: string;

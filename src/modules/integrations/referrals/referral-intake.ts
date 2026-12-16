@@ -62,14 +62,12 @@ export function storedReferral(dto: RepairReferralDto) {
     vehiclePlate: cut(dto.vehiclePlate, PLATE_MAX),
     workOrderNumber: cut(dto.workOrderNumber, WO_MAX) || null,
     chiefMechanicRemarks: cut(dto.chiefMechanicRemarks, REMARKS_MAX) || null,
-    findings: dto.findings.map(
-      (f): StoredFinding => ({
-        checklistItemId: cut(f.checklistItemId, 100),
-        label: cut(f.label, LABEL_MAX) || EMPTY_FINDING_LABEL,
-        note: cut(f.note, NOTE_MAX) || null,
-        ...storedFindingDetails(f),
-      }),
-    ),
+    findings: dto.findings.map((f): StoredFinding => ({
+      checklistItemId: cut(f.checklistItemId, 100),
+      label: cut(f.label, LABEL_MAX) || EMPTY_FINDING_LABEL,
+      note: cut(f.note, NOTE_MAX) || null,
+      ...storedFindingDetails(f),
+    })),
   };
 }
 
@@ -126,7 +124,7 @@ export function storedFindingDetails(
   };
   return Object.fromEntries(
     Object.entries(details).filter(([, v]) => v !== undefined),
-  ) as FindingDetails;
+  );
 }
 
 /** Spec 0052, AC-6: the inspection as stored in `Referral.details`. */

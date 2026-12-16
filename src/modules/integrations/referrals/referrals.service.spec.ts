@@ -401,12 +401,12 @@ describe('the VMMS inspection on a referral', () => {
     expect(answer.photos[0].state).toBe('PENDING');
     expect(updateMany).toHaveBeenCalledWith({
       where: { referralId: id(1), state: { in: ['FAILED', 'SKIPPED'] } },
-      data: expect.objectContaining<Record<string, unknown>>({
+      data: expect.objectContaining({
         state: 'PENDING',
         attempts: 0,
         firstAttemptAt: null,
         nextAttemptAt: now,
-      }),
+      }) as unknown,
     });
     expect(copier.kick).toHaveBeenCalledWith(id(1));
     await expect(retry('g2')).rejects.toThrow(NotFoundException);
