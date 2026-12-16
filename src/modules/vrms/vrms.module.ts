@@ -10,6 +10,8 @@ import { TicketViewsRetentionJob } from './ticket-views-retention.job';
 import { RepairsController } from './repairs.controller';
 import { NewTicketController } from './new-ticket.controller';
 import { NewTicketService } from './new-ticket.service';
+import { LastDriverController } from './last-driver.controller';
+import { LastDriverService } from './last-driver.service';
 import { NavCountsController } from './nav-counts.controller';
 import { KnowledgeModule } from '../knowledge/knowledge.module';
 import { NavCountsService } from './nav-counts.service';
@@ -68,6 +70,7 @@ import { ReportThrottlerGuard } from '../reports/reports.guard';
     NavCountsController,
     // Spec 0048: registered before RepairsController so /vrms/repairs/new/* matches before :id
     NewTicketController,
+    LastDriverController,
     RepairsController,
     ConfigController,
     LookupsController,
@@ -87,6 +90,7 @@ import { ReportThrottlerGuard } from '../reports/reports.guard';
     FixNoteService,
     NavCountsService,
     NewTicketService,
+    LastDriverService,
     RepairsService,
     TicketTimelineService,
     TicketEditsService,

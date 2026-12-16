@@ -9,6 +9,49 @@ import type { AppAbility } from '../../../auth/permissions/ability.factory';
 import { SettingsService } from '../../../settings/settings.service';
 import { vehicleRecurringIssues } from '../../integrations/repeat-repairs';
 
+/**
+ * Spec 0052, AC-38: the driver of the truck's newest non cancelled ticket created before `before`
+ * that has a driver, when that driver is active and not deleted. The vehicle summary's
+ * `lastDriver` and the last-driver route read it the same way.
+ */
+export async function lastTicketDriver(
+  prisma: Pick<PrismaService, 'repairTicket'>,
+  vehicleId: string,
+  before: Date,
+) {
+  const ticket = await prisma.repairTicket.findFirst({
+    where: {
+      vehicleId,
+      repairStatus: { not: RepairStatus.CANCELLED },
+      driverId: { not: null },
+      createdAt: { lt: before },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: {
+      createdAt: true,
+      repairNumber: true,
+      driver: {
+        select: {
+          id: true,
+          name: true,
+          licenseNumber: true,
+          isActive: true,
+          deletedAt: true,
+        },
+      },
+    },
+  });
+  const driver = ticket?.driver;
+  if (!ticket || !driver || !driver.isActive || driver.deletedAt) return null;
+  return {
+    id: driver.id,
+    name: driver.name,
+    licenseNumber: driver.licenseNumber,
+    at: ticket.createdAt.toISOString(),
+    repairNumber: ticket.repairNumber,
+  };
+}
+
 @Injectable()
 export class ConfigService {
   constructor(
@@ -82,24 +125,7 @@ export class ConfigService {
         _max: { closedAt: true },
         where: { vehicleId: id, repairStatus: RepairStatus.CLOSED },
       }),
-      this.prisma.repairTicket.findFirst({
-        where: {
-          vehicleId: id,
-          repairStatus: { not: RepairStatus.CANCELLED },
-        },
-        orderBy: { createdAt: 'desc' },
-        select: {
-          driver: {
-            select: {
-              id: true,
-              name: true,
-              licenseNumber: true,
-              isActive: true,
-              deletedAt: true,
-            },
-          },
-        },
-      }),
+      lastTicketDriver(this.prisma, id, now),
       this.prisma.repairTicket.findFirst({
         where: { vehicleId: id, repairStatus: { in: OPEN_STATUSES } },
         orderBy: { createdAt: 'desc' },
@@ -161,15 +187,13 @@ export class ConfigService {
       this.commonIssuesFor(vehicle.make ?? null, vehicle.model, now),
     ]);
 
-    const driver = lastTicket?.driver;
-    const lastDriver =
-      driver && driver.isActive && !driver.deletedAt
-        ? {
-            id: driver.id,
-            name: driver.name,
-            licenseNumber: driver.licenseNumber,
-          }
-        : null;
+    const lastDriver = lastTicket
+      ? {
+          id: lastTicket.id,
+          name: lastTicket.name,
+          licenseNumber: lastTicket.licenseNumber,
+        }
+      : null;
 
     const openTicket = openTicketRow
       ? {

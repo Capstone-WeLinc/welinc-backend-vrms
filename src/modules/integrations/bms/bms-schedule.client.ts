@@ -12,6 +12,14 @@ export type BmsTrip = {
   status: string;
 };
 
+/** The truck's last finished trip, as BMS answers route 19 (spec 0052, AC-39). */
+export type BmsLastTrip = {
+  bookingNumber: string;
+  driverName: string;
+  licenseNumber: string | null;
+  endedAt: string; // ISO 8601
+};
+
 /** The days ahead VRMS asks for (BMS takes 1 to 31). */
 export const SCHEDULE_DAYS = 14;
 /** The form and the ticket page wait this long, then say BMS can't be reached. */
@@ -56,6 +64,36 @@ export function parseTrips(body: unknown): BmsTrip[] | null {
 }
 
 /**
+ * Route 19's body: `{ trip }`. A trip with the agreed shape, null for `trip: null`, and undefined
+ * (a failure) for anything else.
+ */
+export function parseLastTrip(body: unknown): BmsLastTrip | null | undefined {
+  if (!body || typeof body !== 'object' || !('trip' in body)) return undefined;
+  const trip = body.trip;
+  if (trip === null) return null;
+  if (!trip || typeof trip !== 'object') return undefined;
+  const { bookingNumber, driverName, licenseNumber, endedAt } = trip as Record<
+    string,
+    unknown
+  >;
+  if (
+    typeof bookingNumber !== 'string' ||
+    typeof driverName !== 'string' ||
+    !driverName.trim() ||
+    typeof endedAt !== 'string' ||
+    Number.isNaN(Date.parse(endedAt))
+  ) {
+    return undefined;
+  }
+  return {
+    bookingNumber,
+    driverName: driverName.trim(),
+    licenseNumber: typeof licenseNumber === 'string' ? licenseNumber : null,
+    endedAt: new Date(endedAt).toISOString(),
+  };
+}
+
+/**
  * Spec 0029 (child 0003), AC-16: the only reader of BMS's schedule, through the suite gateway
  * with VRMS's `schedule.read` token. Answers the trips, or null for any failure (timeout,
  * network, no token, any non 2xx, a body of the wrong shape). Nothing is stored.
@@ -77,9 +115,31 @@ export class BmsScheduleClient {
   }
 
   async upcomingTrips(vmmsVehicleId: string): Promise<BmsTrip[] | null> {
+    const body = await this.read(
+      `vehicles/${encodeURIComponent(vmmsVehicleId)}/schedule?days=${SCHEDULE_DAYS}`,
+    );
+    return body === undefined ? null : parseTrips(body);
+  }
+
+  /**
+   * Spec 0052, AC-39 (route 19): the truck's newest finished trip at or before `before`. Null for
+   * no trip; undefined for any failure, so the caller can tell "BMS has none" from "BMS is down".
+   */
+  async lastTrip(
+    vmmsVehicleId: string,
+    before: Date,
+  ): Promise<BmsLastTrip | null | undefined> {
+    const body = await this.read(
+      `vehicles/${encodeURIComponent(vmmsVehicleId)}/last-trip?before=${encodeURIComponent(before.toISOString())}`,
+    );
+    return body === undefined ? undefined : parseLastTrip(body);
+  }
+
+  /** One GET within one 3 s budget and one fresh token after a 401; undefined on any failure. */
+  private async read(path: string): Promise<unknown> {
     const client = this.tokens.for('BMS', 'schedule.read');
     const deadline = AbortSignal.timeout(SCHEDULE_TIMEOUT_MS);
-    const url = `${this.gateway}/bms/integrations/vrms/vehicles/${encodeURIComponent(vmmsVehicleId)}/schedule?days=${SCHEDULE_DAYS}`;
+    const url = `${this.gateway}/bms/integrations/vrms/${path}`;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         const token = await client.token();
@@ -92,12 +152,12 @@ export class BmsScheduleClient {
           client.drop();
           continue;
         }
-        if (!response.ok) return null;
-        return parseTrips(await response.json());
+        if (!response.ok) return undefined;
+        return await response.json();
       } catch {
-        return null;
+        return undefined;
       }
     }
-    return null;
+    return undefined;
   }
 }

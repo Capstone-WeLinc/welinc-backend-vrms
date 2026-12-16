@@ -62,6 +62,8 @@ export const AUDIT_ACTIONS = [
   'RETIREMENT_DECLINED',
   // Spec 0033: written by the Admin status override (statusOverrideEvent)
   'STATUS_OVERRIDE',
+  // Spec 0052, AC-45: a driver row added or reactivated by saving the new ticket
+  'DRIVER_ADDED',
   // Spec 0034: transfer requests (transfer-requests.service.ts and closeWaitingTransfer)
   'TRANSFER_REQUESTED',
   'TRANSFER_APPROVED',
@@ -162,6 +164,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   TRANSFER_DECLINED: 'ASSIGNMENT',
   TRANSFER_CANCELLED: 'ASSIGNMENT',
   TICKET_EDITED: 'EDITS',
+  DRIVER_ADDED: 'EDITS',
   ISSUE_ADDED: 'EDITS',
   ISSUE_EDITED: 'EDITS',
   ISSUE_REMOVED: 'EDITS',
@@ -475,6 +478,22 @@ export function referralOpenedEvent(workOrderNumber: string): AuditEventData {
     action: 'REFERRAL_OPENED_TICKET',
     changes: [{ field: 'referral', before: null, after: workOrderNumber }],
     note: null,
+  };
+}
+
+/**
+ * Spec 0052, AC-45: the new ticket added (or reactivated) a driver row. `fromBmsTrip` is the
+ * BMS booking number the form sent with the driver, used only for this note.
+ */
+export function driverAddedEvent(
+  driver: { name: string; licenseNumber: string },
+  fromBmsTrip?: string,
+): AuditEventData {
+  const who = `${driver.name} (${driver.licenseNumber})`;
+  return {
+    action: 'DRIVER_ADDED',
+    changes: [{ field: 'driver', before: null, after: who }],
+    note: `Driver ${who} added${fromBmsTrip ? `, from BMS trip ${fromBmsTrip}` : ''}`,
   };
 }
 

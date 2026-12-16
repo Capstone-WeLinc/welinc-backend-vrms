@@ -76,6 +76,7 @@ import { VmmsRepairReadsService } from './vmms-repair-reads.service';
     ReferralsService,
     OutsideShopsService,
     UpcomingTripsService,
+    BmsScheduleClient,
   ],
 })
 export class IntegrationsModule implements NestModule {

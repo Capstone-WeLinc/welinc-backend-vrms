@@ -49,3 +49,17 @@ export class NewTicketAssigneesQueryDto {
   @IsUUID('all', { each: true })
   categoryIds?: string[];
 }
+
+export class LastDriverQueryDto {
+  @ApiProperty({ format: 'uuid', description: 'The truck picked on the form' })
+  @IsUUID()
+  vehicleId!: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description: 'The VMMS referral the ticket is opened from',
+  })
+  @IsOptional()
+  @IsUUID()
+  referralId?: string;
+}
