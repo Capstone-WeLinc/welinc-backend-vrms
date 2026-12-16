@@ -23,6 +23,7 @@ export const ENTRY_SORTS = [
   'name',
   // Spec 0044, AC-8
   'used',
+  // Spec 0051 AC-2: kept so saved links work; sorted as used
   'lowest_rate',
 ] as const;
 export type EntrySort = (typeof ENTRY_SORTS)[number];

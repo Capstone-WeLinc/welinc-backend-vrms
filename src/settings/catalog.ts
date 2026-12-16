@@ -233,35 +233,6 @@ export const SETTINGS_CATALOG = [
   },
   {
     // Spec 0044
-    key: 'knowledge.rate_min_uses',
-    kind: 'value',
-    group: 'Knowledge base',
-    label: 'Uses before Fixed first time shows',
-    description:
-      'Closed repairs using a guide before its Fixed first time percentage shows.',
-    type: 'int',
-    default: 5,
-    min: 3,
-    max: 50,
-    unit: 'uses',
-    module: 'knowledge',
-  },
-  {
-    // Spec 0044
-    key: 'knowledge.rate_warn_percent',
-    kind: 'value',
-    group: 'Knowledge base',
-    label: 'Needs review when Fixed first time is at or below',
-    description: 'A guide whose Fixed first time falls to this needs review.',
-    type: 'int',
-    default: 70,
-    min: 10,
-    max: 99,
-    unit: '%',
-    module: 'knowledge',
-  },
-  {
-    // Spec 0044
     key: 'knowledge.skip_min_offers',
     kind: 'value',
     group: 'Knowledge base',

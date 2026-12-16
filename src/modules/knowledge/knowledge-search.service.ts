@@ -140,8 +140,8 @@ export class KnowledgeSearchService {
 
     const best = (a: RowFacts, b: RowFacts) =>
       hits.get(b.entry.id)!.rank - hits.get(a.entry.id)!.rank ||
-      (b.headline ?? -1) - (a.headline ?? -1) ||
-      b.uses - a.uses;
+      b.uses - a.uses ||
+      (b.lastUsedAt?.getTime() ?? 0) - (a.lastUsedAt?.getTime() ?? 0);
     const order = !sort || sort === 'best' ? best : compareRows(sort);
     rows.sort(
       (a, b) =>

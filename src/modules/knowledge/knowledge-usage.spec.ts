@@ -7,8 +7,6 @@ const use = (over: Partial<Use>): Use => ({
   ticketId: 't',
   closedAt: new Date('2026-11-10T00:00:00Z'),
   followed: true,
-  returned: false,
-  repeated: false,
   ...over,
 });
 
@@ -19,7 +17,7 @@ describe('periodTrend (spec 0044 AC-17)', () => {
     const t = periodTrend(
       [
         use({ closedAt: day('2026-11-10') }),
-        use({ closedAt: day('2026-11-10'), returned: true }),
+        use({ closedAt: day('2026-11-10') }),
       ],
       new Date('2026-11-06T16:00:00Z'), // Nov 7 in Manila
       null,
@@ -30,8 +28,6 @@ describe('periodTrend (spec 0044 AC-17)', () => {
     expect(t.rows[0].start).toBe('2026-11-07');
     expect(t.rows.find((r) => r.start === '2026-11-10')).toMatchObject({
       uses: 2,
-      fixedFirstTime: 1,
-      cameBack: 1,
     });
   });
 
@@ -61,12 +57,11 @@ describe('periodTrend (spec 0044 AC-17)', () => {
     expect(t.rows.at(-1)?.month).toBe('2026-12');
   });
 
-  it('puts a late night close on the Manila day and leaves out unfollowed uses', () => {
+  it('puts a late night close on the Manila day ', () => {
     // 23:30 UTC on Oct 31 is Nov 1 in Manila
     const t = periodTrend(
       [
         use({ closedAt: new Date('2026-10-31T23:30:00Z') }),
-        use({ followed: false }),
       ],
       new Date('2026-10-31T16:00:00Z'),
       new Date('2026-11-02T16:00:00Z'),
@@ -76,27 +71,10 @@ describe('periodTrend (spec 0044 AC-17)', () => {
       ['2026-11-02', 0],
     ]);
   });
-
-  it('counts a repeat link as came back', () => {
-    const t = periodTrend(
-      [use({ repeated: true }), use({})],
-      new Date('2026-11-09T16:00:00Z'),
-      new Date('2026-11-10T16:00:00Z'),
-    );
-    expect(t.rows).toEqual([
-      {
-        start: '2026-11-10',
-        month: '2026-11',
-        uses: 2,
-        fixedFirstTime: 1,
-        cameBack: 1,
-      },
-    ]);
-  });
 });
 
 describe('the funnel', () => {
-  it('walks suggested to fixed first time', () => {
+  it('walks suggested to followed to the end', () => {
     const offers = [
       { outcome: 'PICKED' },
       { outcome: 'PICKED' },
@@ -104,7 +82,7 @@ describe('the funnel', () => {
     ] as Parameters<typeof funnel>[0];
     const f = funnel(offers, [
       use({}),
-      use({ returned: true }),
+      use({}),
       use({ followed: false }),
     ]);
     expect(f).toEqual({
@@ -113,8 +91,6 @@ describe('the funnel', () => {
       skipped: 1,
       followedToEnd: 2,
       stoppedEarly: 1,
-      fixedFirstTime: 1,
-      cameBack: 1,
     });
   });
 });

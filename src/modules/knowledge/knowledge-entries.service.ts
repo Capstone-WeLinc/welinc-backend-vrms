@@ -325,9 +325,7 @@ export class KnowledgeEntriesService {
         this.prisma,
         id,
         period,
-        this.settings.get('knowledge.rate_min_uses'),
         resolveRange(period, custom),
-        this.settings.get('knowledge.repeat_window_days'),
       ),
       openChangeGroups(this.prisma, [id], 0),
     ]);
