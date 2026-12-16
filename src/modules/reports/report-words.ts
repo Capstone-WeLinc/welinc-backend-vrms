@@ -1,5 +1,6 @@
 import type { PrismaService } from '../../shared/prisma.service';
 import type { ReportContext, ReportDefinition } from './report-types';
+import { MAKE_MODEL, MODEL_KEY } from './report-definitions/ticket-sql';
 import { codeLabel, manilaDate } from './writers/format';
 
 // Spec 0041, AC-20, AC-23 and AC-25: the filters in words (About sheet, PDF header, audit row)
@@ -80,6 +81,18 @@ export async function filtersInWords(
             select: { name: true },
           })
         ).map((r) => r.name),
+    ],
+    // Spec 0051, AC-19: the most common spelling of each model key
+    model: [
+      'Truck model',
+      async (keys) => {
+        const rows = await prisma.$queryRaw<{ name: string }[]>`
+          SELECT mode() WITHIN GROUP (ORDER BY ${MAKE_MODEL}) AS name
+          FROM vehicles v
+          WHERE ${MODEL_KEY} = ANY(${keys}::text[])
+          GROUP BY ${MODEL_KEY}`;
+        return rows.map((r) => r.name);
+      },
     ],
     shopId: [
       'Shop',

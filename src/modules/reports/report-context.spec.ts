@@ -5,6 +5,7 @@ import {
 } from '../../auth/permissions/ability.factory';
 import type { PermissionKey } from '../../auth/permissions/catalog';
 import { buildContext, scopeSql, canRunReport } from './report-context';
+import { completedRepairs } from './report-definitions/completed-repairs';
 import { overdueTickets as def } from './report-definitions/overdue-tickets';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -21,6 +22,13 @@ function ctx(query: Record<string, string>, a: AppAbility = admin) {
 }
 
 describe('buildContext on Overdue tickets', () => {
+  it('keeps a truck model key whole and lowercased on Completed repairs, ignores it elsewhere (spec 0051, AC-19)', () => {
+    const q = { model: 'Isuzu Forward, FRR' };
+    const c = buildContext(completedRepairs, q, admin, ME, now, 24);
+    expect(c.filters.model).toEqual(['isuzu forward, frr']);
+    expect(ctx(q).ignored.filters).toEqual(['model']);
+  });
+
   it('shows the default columns in definition order and sorts most overdue first', () => {
     const c = ctx({});
     expect(c.columns.map((x) => x.id)).toEqual(def.columns.map((x) => x.id));

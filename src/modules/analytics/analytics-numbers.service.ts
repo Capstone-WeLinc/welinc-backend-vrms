@@ -24,6 +24,7 @@ import {
   queryAnalyticsChoices,
   queryTicketGarageRollups,
   queryTicketIssueTypeRollups,
+  queryTicketModelRollups,
   queryTicketStepRollups,
   queryTicketTrucks,
   queryTicketWindowRollups,
@@ -42,6 +43,7 @@ import {
   type AnalyticsChoices,
   type AnalyticsGarageRow,
   type AnalyticsIssueTypeRow,
+  type AnalyticsModelRow,
   type AnalyticsNumberDetail,
   type AnalyticsNumberSummary,
   type AnalyticsNumbersResponse,
@@ -382,6 +384,8 @@ export class AnalyticsNumbersService {
       const garageRows = await queryTicketGarageRollups(tx, ctx);
       const issueTypeRows = await queryTicketIssueTypeRollups(tx, ctx);
       const trucks = await queryTicketTrucks(tx, ctx, key);
+      const modelRows =
+        key === 'repeat' ? await queryTicketModelRollups(tx, ctx) : [];
 
       const cur = measureTicketNumber(
         key,
@@ -452,6 +456,32 @@ export class AnalyticsNumbersService {
         }),
       ).slice(0, 7);
 
+      // Spec 0051, AC-20 and AC-32: By truck model, worst first, too few last, top 7
+      const models: AnalyticsModelRow[] = sortBreakdownRows(
+        key,
+        modelRows.map((row) => {
+          const m = measureTicketNumber(key, row, minRepairs);
+          return {
+            key: row.key,
+            name: row.label,
+            label: row.label,
+            trucks: row.trucks,
+            value: m.value,
+            sample: m.sample,
+            count: row.repeatTickets,
+          };
+        }),
+      )
+        .slice(0, 7)
+        .map((row) => ({
+          key: row.key,
+          label: row.label,
+          trucks: row.trucks,
+          value: row.value,
+          sample: row.sample,
+          count: row.count,
+        }));
+
       return {
         period: resolved.range,
         minRepairs,
@@ -464,6 +494,7 @@ export class AnalyticsNumbersService {
         garages,
         issueTypes,
         trucks,
+        ...(key === 'repeat' ? { models } : {}),
         ...(key === 'first'
           ? { repeatDays: this.settings.get('tickets.repeat_repair_days') }
           : {}),
@@ -497,6 +528,7 @@ export class AnalyticsNumbersService {
       'ticket.costs.view',
       'ticket.outsource.costs',
     ]);
+    const modelKey = parseOptionalString(query.model, 'BAD_FILTER', 'model');
     return {
       resolved,
       ctx: {
@@ -506,6 +538,7 @@ export class AnalyticsNumbersService {
         previousTo: resolved.previousTo,
         garageId,
         categoryId,
+        modelKey: modelKey?.toLowerCase(),
         dueSoonHours: this.settings.get('tickets.due_soon_hours'),
         now,
         showCosts,

@@ -29,6 +29,8 @@ export type FilterName =
   | 'vehicleId'
   | 'mechanicId'
   | 'categoryId'
+  // Spec 0051, AC-19: a truck model key
+  | 'model'
   | 'sourcing'
   | 'shopId'
   | 'reasonId'
