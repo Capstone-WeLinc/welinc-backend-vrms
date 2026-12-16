@@ -150,6 +150,13 @@ const COVERAGE: Entry[] = [
     provedBy: 'vrms/repairs.referral.spec.ts',
   },
   {
+    // Spec 0052, AC-45: a driver added or reactivated by saving the new ticket
+    method: 'create',
+    file: 'vrms/repairs.service.ts',
+    writes: ['DRIVER_ADDED'],
+    provedBy: 'vrms/repairs.referral.spec.ts',
+  },
+  {
     method: 'updateStatus',
     file: 'vrms/repairs.service.ts',
     writes: ['STATUS_CHANGE'],

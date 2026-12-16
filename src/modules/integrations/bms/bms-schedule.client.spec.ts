@@ -79,3 +79,48 @@ describe('BmsScheduleClient.upcomingTrips', () => {
     await expect(bms.upcomingTrips('v1')).resolves.toBeNull();
   });
 });
+
+// covers: spec 0052 AC-39 (route 19, the truck's last finished trip)
+describe('BmsScheduleClient.lastTrip', () => {
+  const last = {
+    bookingNumber: 'BN-1',
+    driverName: ' Juan Dela Cruz ',
+    licenseNumber: 'A01-23-456789',
+    endedAt: '2026-12-14T02:00:00Z',
+  };
+
+  it('asks route 19 as of the moment and keeps the agreed fields', async () => {
+    const { bms, fetchFn } = setup(
+      json(200, { trip: { ...last, address: 'x' } }),
+    );
+    await expect(
+      bms.lastTrip('v1', new Date('2026-12-15T00:00:00Z')),
+    ).resolves.toEqual({
+      ...last,
+      driverName: 'Juan Dela Cruz',
+      endedAt: '2026-12-14T02:00:00.000Z',
+    });
+    expect((fetchFn.mock.calls[0] as unknown[])[0]).toBe(
+      'http://api-gateway:3000/bms/integrations/vrms/vehicles/v1/last-trip?before=2026-12-15T00%3A00%3A00.000Z',
+    );
+  });
+
+  it('answers null for no trip, and undefined for a failure or a wrong body', async () => {
+    const at = new Date();
+    await expect(
+      setup(json(200, { trip: null })).bms.lastTrip('v1', at),
+    ).resolves.toBeNull();
+    await expect(
+      setup(json(404, {})).bms.lastTrip('v1', at),
+    ).resolves.toBeUndefined();
+    await expect(
+      setup(json(200, { trip: { bookingNumber: 'BN-1' } })).bms.lastTrip(
+        'v1',
+        at,
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      setup(json(200, {})).bms.lastTrip('v1', at),
+    ).resolves.toBeUndefined();
+  });
+});

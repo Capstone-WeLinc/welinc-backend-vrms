@@ -75,6 +75,7 @@ import {
   AuditEvent,
   AuditEventData,
   auditData,
+  driverAddedEvent,
   auditKindFilter,
   closedTicketTextEvent,
   costEvent,
@@ -761,11 +762,11 @@ export class RepairsService {
     // Spec 0029, AC-8: decided under its lock, so two Admins can't both open a ticket from it
     if (input.referral) await this.lockWaitingReferral(tx, input.referral.id);
 
-    const driverId =
-      dto.driverId ??
-      (dto.newDriver
-        ? (await driverForLicense(tx, this.prisma, dto.newDriver)).id
-        : null);
+    // Spec 0052, AC-45: a new or reactivated driver is written up with the create rows
+    const addedDriver = dto.newDriver
+      ? await driverForLicense(tx, this.prisma, dto.newDriver)
+      : null;
+    const driverId = dto.driverId ?? addedDriver?.id ?? null;
 
     // No mechanic: Open. One or more: Assigned (spec 0016, AC-1)
     const now = new Date();
@@ -775,6 +776,9 @@ export class RepairsService {
       createdEvent(),
       ...(input.referral
         ? [referralOpenedEvent(input.referral.workOrderNumber)]
+        : []),
+      ...(addedDriver
+        ? [driverAddedEvent(addedDriver, dto.newDriver?.fromBmsTrip)]
         : []),
       ...(input.mechanicNames.length > 0
         ? [mechanicsChangedEvent('added', input.mechanicNames)]

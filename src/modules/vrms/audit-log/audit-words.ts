@@ -91,6 +91,7 @@ export const ACTION_TITLES: Record<AuditAction, string> = {
   TRANSFER_CANCELLED: 'Handoff closed',
   // Edits and Costs
   TICKET_EDITED: 'Ticket edited',
+  DRIVER_ADDED: 'Driver added',
   ISSUE_ADDED: 'Issue added',
   ISSUE_EDITED: 'Issue edited',
   ISSUE_REMOVED: 'Issue removed',

@@ -192,3 +192,56 @@ export class NewTicketAssigneeView {
   @ApiProperty({ type: NewTicketAssigneeLastOnTruckView, nullable: true })
   lastOnTruck!: NewTicketAssigneeLastOnTruckView | null;
 }
+
+export class LastDriverTripView {
+  @ApiProperty({ format: 'uuid', nullable: true, type: String })
+  driverId!: string | null;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty({ nullable: true, type: String })
+  licenseNumber!: string | null;
+
+  @ApiProperty({ format: 'date-time' })
+  endedAt!: string;
+
+  @ApiProperty()
+  bookingNumber!: string;
+}
+
+export class LastDriverTicketView {
+  @ApiProperty({ format: 'uuid' })
+  driverId!: string;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty()
+  licenseNumber!: string;
+
+  @ApiProperty({ format: 'date-time' })
+  at!: string;
+
+  @ApiProperty()
+  repairNumber!: string;
+}
+
+// Spec 0052, AC-37: GET /vrms/new-ticket/last-driver
+export class LastDriverView {
+  @ApiProperty({ enum: ['OK', 'UNAVAILABLE', 'NOT_LINKED'] })
+  bms!: 'OK' | 'UNAVAILABLE' | 'NOT_LINKED';
+
+  @ApiProperty({ type: LastDriverTripView, nullable: true })
+  lastTrip!: LastDriverTripView | null;
+
+  @ApiProperty({ type: LastDriverTicketView, nullable: true })
+  lastTicket!: LastDriverTicketView | null;
+
+  @ApiProperty({
+    enum: ['LAST_TRIP', 'LAST_TICKET'],
+    nullable: true,
+    type: String,
+  })
+  prefill!: 'LAST_TRIP' | 'LAST_TICKET' | null;
+}

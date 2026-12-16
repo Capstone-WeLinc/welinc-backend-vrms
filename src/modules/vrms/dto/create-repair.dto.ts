@@ -45,6 +45,13 @@ export class NewDriverDto {
   @IsString()
   @Matches(LICENSE_PATTERN, { message: 'Use the format A01-23-456789.' })
   licenseNumber: string;
+
+  // Spec 0052, AC-45: the BMS booking this driver came from; used only for the audit note
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(50)
+  fromBmsTrip?: string;
 }
 
 export class RepairIssueDto {

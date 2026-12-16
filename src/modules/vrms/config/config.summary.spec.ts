@@ -150,7 +150,15 @@ describe('ConfigService.vehicleSummary', () => {
           }),
         findFirst: jest
           .fn()
-          .mockResolvedValueOnce({ driver: over.driver })
+          .mockResolvedValueOnce(
+            over.driver
+              ? {
+                  driver: over.driver,
+                  createdAt: new Date('2026-11-02T01:00:00Z'),
+                  repairNumber: 'REP-1',
+                }
+              : null,
+          )
           .mockResolvedValueOnce(over.openTicket ?? null),
         // First findMany: recurringIssues; second findMany: recentRepairs
         findMany: jest
@@ -196,6 +204,15 @@ describe('ConfigService.vehicleSummary', () => {
       name: 'Driver A',
       licenseNumber: 'A01-23-456789',
     });
+    // Spec 0052, AC-38: a driverless newest ticket doesn't hide the last real driver
+    expect(prisma.repairTicket.findFirst).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          driverId: { not: null },
+        }) as unknown,
+      }),
+    );
     expect(out.openTicket).toBeNull();
     expect(out.recentRepairs).toEqual([]);
     expect(out.commonIssues).toEqual([]);

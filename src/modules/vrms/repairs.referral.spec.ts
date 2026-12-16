@@ -250,3 +250,64 @@ describe('RepairsService.create from a VMMS referral', () => {
     ).rejects.toMatchObject({ status: 400 });
   });
 });
+
+describe('RepairsService.create driver audit (spec 0052, AC-45)', () => {
+  const newDriver = { name: 'Juan Dela Cruz', licenseNumber: 'A01-23-456789' };
+
+  function withDriverTable() {
+    const made = setup();
+    const driver = {
+      findFirst: jest.fn().mockResolvedValue({ id: 'd2', ...newDriver }),
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'd1', ...newDriver }),
+      update: jest.fn(),
+    };
+    (made.prisma as unknown as { driver: typeof driver }).driver = driver;
+    return made;
+  }
+
+  it('writes one DRIVER_ADDED row, with the BMS trip in the note when the form sent it', async () => {
+    const { prisma, service } = withDriverTable();
+    await service.create(
+      dto({ newDriver: { ...newDriver, fromBmsTrip: 'BN-2026-0101' } }),
+      admin,
+      defaultAbility(admin),
+    );
+    const rows = ticketData(prisma).auditLogs.create as unknown as {
+      action: string;
+      note: string | null;
+    }[];
+    const added = rows.filter((r) => r.action === 'DRIVER_ADDED');
+    expect(added).toHaveLength(1);
+    expect(added[0].note).toBe(
+      'Driver Juan Dela Cruz (A01-23-456789) added, from BMS trip BN-2026-0101',
+    );
+    expect(ticketData(prisma).driverId).toBe('d1');
+  });
+
+  it('leaves the BMS part out without a trip, and writes nothing for an existing driver', async () => {
+    const plain = withDriverTable();
+    await plain.service.create(
+      dto({ newDriver }),
+      admin,
+      defaultAbility(admin),
+    );
+    const rows = ticketData(plain.prisma).auditLogs.create as unknown as {
+      action: string;
+      note: string | null;
+    }[];
+    expect(rows.find((r) => r.action === 'DRIVER_ADDED')?.note).toBe(
+      'Driver Juan Dela Cruz (A01-23-456789) added',
+    );
+
+    const existing = withDriverTable();
+    await existing.service.create(
+      dto({ driverId: 'd2' }),
+      admin,
+      defaultAbility(admin),
+    );
+    expect(
+      ticketData(existing.prisma).auditLogs.create.map((r) => r.action),
+    ).not.toContain('DRIVER_ADDED');
+  });
+});
