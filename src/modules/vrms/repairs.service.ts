@@ -2512,7 +2512,6 @@ export class RepairsService {
       ),
       // Spec 0039, AC-31: part prices are money, so they also need ticket.costs.view
       costs: seesPartCosts(ability) && canViewCosts(ability),
-      minUses: this.settings.get('knowledge.rate_min_uses'),
       minSamples: this.settings.get('knowledge.min_samples'),
     });
     return {

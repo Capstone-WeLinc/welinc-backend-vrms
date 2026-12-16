@@ -1,5 +1,5 @@
 import { FeedbackKind, FixFeedbackReason, Prisma } from '@prisma/client';
-import { headline, loadUses, daysAgo } from './knowledge-headline';
+import { loadUses, daysAgo, usedLabel } from './knowledge-headline';
 import { loadUsualUnitCosts } from './knowledge-part-costs';
 
 // Spec 0044 AC-24, AC-34, AC-35, AC-36: what each linked issue of a ticket carries from its fix.
@@ -9,7 +9,7 @@ type Db = Prisma.TransactionClient;
 export type TicketKnowledge = {
   knowledgeVersion: number | null;
   knowledgeLatestVersion: number | null;
-  knowledgeHeadline: { percent: number | null; label: string } | null;
+  knowledgeHeadline: { uses: number; label: string } | null;
   knowledgeUnsafe: { flaggedAt: Date; note: string | null } | null;
   /** The fix's part lines, for Add typical parts. usualUnitCost only for cost holders. */
   knowledgeParts: Array<{
@@ -32,7 +32,6 @@ export async function loadTicketKnowledge(
     }[];
     addedLineIds: Set<string>;
     costs: boolean;
-    minUses: number;
     minSamples: number;
   },
 ): Promise<Map<string, TicketKnowledge>> {
@@ -94,17 +93,14 @@ export async function loadTicketKnowledge(
       ? byEntry.get(issue.knowledgeEntryId)
       : undefined;
     if (!entry) continue;
-    const percent = headline(uses.get(entry.id) ?? [], input.minUses);
+    const used = (uses.get(entry.id) ?? []).length;
     const flag = flags.find((f) => f.entryId === entry.id);
     out.set(issue.id, {
       knowledgeVersion: issue.knowledgeVersion,
       knowledgeLatestVersion: entry.version,
       knowledgeHeadline: {
-        percent,
-        label:
-          percent === null
-            ? 'Not enough uses yet'
-            : `${percent}% fixed first time`,
+        uses: used,
+        label: usedLabel(used),
       },
       knowledgeUnsafe: flag
         ? { flaggedAt: flag.createdAt, note: flag.note }

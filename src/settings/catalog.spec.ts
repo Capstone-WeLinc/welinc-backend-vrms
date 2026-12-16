@@ -26,8 +26,6 @@ describe('SETTINGS_CATALOG', () => {
       'knowledge.repeat_window_days',
       'knowledge.group_min_size',
       'knowledge.review_months',
-      'knowledge.rate_min_uses',
-      'knowledge.rate_warn_percent',
       'knowledge.skip_min_offers',
       'knowledge.skip_warn_percent',
       'knowledge.reason_repeat_count',

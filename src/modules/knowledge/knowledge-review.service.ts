@@ -40,7 +40,6 @@ import { DecideChangeDto, MarkReviewedDto } from './dto/review.dto';
 
 const PHRASE: Record<string, string> = {
   REVIEW_DATE: 'review date passed',
-  LOW_RATE: 'low fixed first time',
   OFTEN_SKIPPED: 'often skipped',
 };
 
