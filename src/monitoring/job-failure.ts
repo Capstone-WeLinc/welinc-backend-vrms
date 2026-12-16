@@ -10,6 +10,7 @@ export type JobName =
   | 'attachment-purge'
   | 'delivery-worker'
   | 'fleet-reconcile'
+  | 'referral-photos'
   | 'delivery-retention'
   | 'due-alerts'
   | 'notification-retention'

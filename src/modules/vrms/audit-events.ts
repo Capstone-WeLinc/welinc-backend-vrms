@@ -51,6 +51,8 @@ export const AUDIT_ACTIONS = [
   'REFERRAL_OPENED_TICKET',
   'REFERRAL_ADDED',
   'REFERRAL_REJECTED',
+  // Spec 0052, AC-24: photos from the VMMS inspection put on the ticket
+  'REFERRAL_PHOTOS_ADDED',
   'DELIVERY_RETRIED',
   'DELIVERY_DISMISSED',
   'EXPEDITE_REQUESTED',
@@ -173,6 +175,7 @@ export const AUDIT_CATEGORY: Record<AuditAction, AuditCategory> = {
   ATTACHMENT_ADDED: 'FILES',
   ATTACHMENT_REMOVED: 'FILES',
   ATTACHMENT_MOVED: 'FILES',
+  REFERRAL_PHOTOS_ADDED: 'FILES',
   // Spec 0039, AC-27: time entry rows sit with the step ticks
   TIME_AUTO_STOPPED: 'CHECKLIST',
   TIME_STOPPED: 'CHECKLIST',
@@ -502,6 +505,21 @@ export function referralAddedEvent(workOrderNumber: string): AuditEventData {
   return {
     action: 'REFERRAL_ADDED',
     changes: [{ field: 'referral', before: null, after: workOrderNumber }],
+    note: null,
+  };
+}
+
+/** Spec 0052, AC-24: how many photos came from which VMMS work order. */
+export function referralPhotosAddedEvent(
+  count: number,
+  workOrderNumber: string,
+): AuditEventData {
+  return {
+    action: 'REFERRAL_PHOTOS_ADDED',
+    changes: [
+      { field: 'photos', before: null, after: String(count) },
+      { field: 'referral', before: null, after: workOrderNumber },
+    ],
     note: null,
   };
 }

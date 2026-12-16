@@ -105,6 +105,8 @@ function setup(
         return Promise.resolve({});
       }),
     },
+    // Spec 0052: no copied photos
+    referralPhoto: { findMany: jest.fn().mockResolvedValue([]) },
     repairIssue: {
       create: jest
         .fn()

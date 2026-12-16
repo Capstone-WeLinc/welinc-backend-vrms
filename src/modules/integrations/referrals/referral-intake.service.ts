@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   ConflictException,
   Injectable,
@@ -14,10 +15,13 @@ import {
   type FleetVehicle,
 } from '../fleet/vmms-fleet.client';
 import {
+  keptPhotos,
   payloadHash,
   referralSourceProblem,
+  storedDetails,
   storedReferral,
 } from './referral-intake';
+import { ReferralPhotoWorker } from './referral-photos.worker';
 import type { RepairReferralDto } from './repair-referral.dto';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { publish, queueMessage } from '../../notifications/notify-channel';
@@ -40,6 +44,7 @@ export class ReferralIntakeService {
     private readonly prisma: PrismaService,
     private readonly fleet: VmmsFleetClient,
     private readonly notifications: NotificationsService,
+    private readonly photos: ReferralPhotoWorker,
   ) {}
 
   async receive(
@@ -79,8 +84,11 @@ export class ReferralIntakeService {
     }
 
     const text = storedReferral(dto);
+    // Spec 0052, AC-1 to AC-7: the details and the photos VRMS keeps
+    const details = storedDetails(dto);
+    const photos = keptPhotos(dto, text.findings);
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const answer = await this.prisma.$transaction(async (tx) => {
         const vehicleId =
           known?.id ??
           (await applyFleetVehicle(tx, fresh!, now)).localId ??
@@ -101,8 +109,21 @@ export class ReferralIntakeService {
             chiefMechanicRemarks: text.chiefMechanicRemarks,
             receivedAt: now,
             payloadHash: hash,
+            details: details ?? Prisma.DbNull,
+            photosSent: photos.eligible,
           },
         });
+        // Spec 0052, AC-9: one PENDING row per kept photo, copied after the commit
+        if (photos.kept.length) {
+          await tx.referralPhoto.createMany({
+            data: photos.kept.map((photo) => ({
+              id: randomUUID(),
+              referralId: dto.referralId,
+              ...photo,
+              nextAttemptAt: now,
+            })),
+          });
+        }
         await publish(tx, [queueMessage('referrals')]);
         // Spec 0031: integration.respond holders hear of it; a resend never reaches here.
         // Spec 0046, AC-20: by the truck's home garage (none: only unlimited holders)
@@ -123,6 +144,9 @@ export class ReferralIntakeService {
           duplicate: false,
         };
       });
+      // AC-9: tried at once, never awaited by the 202; the worker picks up whatever is left
+      if (photos.kept.length) this.photos.kick(dto.referralId);
+      return answer;
     } catch (error) {
       // Two copies of the same referral raced; the first won, so answer as a resend
       if (

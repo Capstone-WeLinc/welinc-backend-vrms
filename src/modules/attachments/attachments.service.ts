@@ -74,9 +74,11 @@ import {
   FILE_STORE,
   type FileStore,
   linkWindow,
+  referralPhotoKeys,
   StorageUnavailableException,
 } from './file-store';
 import { processImage, UnreadableImageError } from './image-pipeline';
+import { SYSTEM_UPLOADER_ID } from './referral-photo-link';
 import {
   EncryptedPdfError,
   MAX_PDF_PAGES,
@@ -420,8 +422,20 @@ export function jobFileRights(
   };
 }
 
-/** A server made file with no person behind it; never reached today (sends always have one). */
-const SYSTEM_UPLOADER_ID = '00000000-0000-0000-0000-000000000000';
+/** Spec 0052, AC-11: a referral photo VRMS would refuse from a person too. The message is a code. */
+export class UnusablePhotoError extends Error {}
+
+/** The columns of a stored referral photo copy. */
+export type StoredReferralPhoto = {
+  storageKey: string;
+  thumbnailKey: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  sha256: string;
+};
 
 export function sha256Hex(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');
@@ -927,6 +941,59 @@ export class AttachmentsService {
       await this.deleteBlobs([storageKey]);
       throw error;
     }
+  }
+
+  /**
+   * Spec 0052, AC-10: VRMS's own copy of a photo a VMMS referral listed, through the same checks
+   * and rebuild as an upload. Writes the blobs only; the caller writes the row after, and a failed
+   * row write leaves them, because the next try writes the same keys and another replica may hold
+   * them. `sha256` is of the bytes as fetched, like an upload's.
+   */
+  async storeReferralPhoto(input: {
+    referralId: string;
+    photoId: string;
+    fileName: string;
+    bytes: Buffer;
+  }): Promise<StoredReferralPhoto> {
+    this.requireStore();
+    if (input.bytes.length > this.limits().maxFileMb * MB) {
+      throw new UnusablePhotoError('FILE_TOO_LARGE');
+    }
+    const type = sniffType(input.bytes);
+    if (!type || !isImageType(type)) {
+      throw new UnusablePhotoError('FILE_TYPE_NOT_ALLOWED');
+    }
+    const image = await processImage(input.bytes, type).catch(
+      (error: unknown) => {
+        if (error instanceof UnreadableImageError) {
+          throw new UnusablePhotoError('FILE_UNREADABLE');
+        }
+        throw error;
+      },
+    );
+    const keys = referralPhotoKeys(input.referralId, input.photoId);
+    const fileName = cleanFileName(input.fileName, 'jpg', true);
+    await this.store.put({
+      key: keys.storageKey,
+      body: image.display,
+      contentType: image.mimeType,
+      fileName,
+    });
+    await this.store.put({
+      key: keys.thumbnailKey,
+      body: image.thumbnail,
+      contentType: 'image/webp',
+      fileName: fileName.replace(/\.[^.]*$/, '') + '.webp',
+    });
+    return {
+      ...keys,
+      fileName,
+      mimeType: image.mimeType,
+      sizeBytes: image.display.length,
+      width: image.width,
+      height: image.height,
+      sha256: sha256Hex(input.bytes),
+    };
   }
 
   /**
