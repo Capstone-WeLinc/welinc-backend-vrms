@@ -220,4 +220,38 @@ describe('LastDriverService (AC-37, AC-39)', () => {
       other.service.read('v1', 'r1', limited, now),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
+
+  it('uses the inspection time of a referral, and its received time without a valid one', async () => {
+    const received = new Date('2026-12-10T06:00:00Z');
+    const askedAt = async (details: unknown) => {
+      const { service, bms, prisma } = setup({
+        referral: {
+          receivedAt: received,
+          details,
+          vehicle: { garageId: garage },
+        },
+      });
+      await service.read('v1', 'r1', defaultAbility(admin), now);
+      const [[, before]] = bms.lastTrip.mock.calls as unknown as [
+        [string, Date],
+      ];
+      // The truck's last ticket is read as of the same moment
+      expect(
+        JSON.stringify(prisma.repairTicket.findFirst.mock.calls),
+      ).toContain(before.toISOString());
+      return before;
+    };
+    expect(await askedAt({ inspectedAt: '2026-12-10T01:30:00.000Z' })).toEqual(
+      new Date('2026-12-10T01:30:00.000Z'),
+    );
+    for (const details of [
+      null,
+      {},
+      { inspectedAt: null },
+      { inspectedAt: 'yesterday' },
+      { fuel: { liters: 120 } },
+    ]) {
+      expect(await askedAt(details)).toEqual(received);
+    }
+  });
 });
