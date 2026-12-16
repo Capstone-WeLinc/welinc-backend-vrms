@@ -99,6 +99,30 @@ export interface AnalyticsModelRow {
   count: number;
 }
 
+/** Spec 0051, AC-25: `key` is the part key; the share is null under `analytics.min_repairs`. */
+export interface AnalyticsPartRow {
+  key: string;
+  name: string;
+  listed: boolean;
+  units: number;
+  repairs: number;
+  neededAgain: number;
+  neededAgainShare: number | null;
+}
+
+/** Spec 0051, AC-27: a part to keep on hand, over the last 90 days. */
+export interface KeepOnHandRow {
+  key: string;
+  name: string;
+  listed: boolean;
+  units: number;
+  repairs: number;
+  perMonth: number;
+  models: string[];
+  holds: number;
+  heldDays: number;
+}
+
 export interface AnalyticsGuideRow {
   entryId: string;
   name: string;
@@ -121,6 +145,11 @@ export interface AnalyticsNumberDetail {
   models?: AnalyticsModelRow[];
   guides?: AnalyticsGuideRow[];
   repeatDays?: number;
+  // Spec 0051, AC-32: only for `replaced`
+  topParts?: AnalyticsPartRow[];
+  keepOnHand?: KeepOnHandRow[];
+  lumpSumRepairs?: number;
+  keepOnHandLumpSumRepairs?: number;
 }
 
 export interface AnalyticsChoice {
@@ -178,13 +207,14 @@ export const EMPTY_TICKET_ROLLUP: TicketRollup = {
 
 export const EMPTY_AI_ROLLUP: AiRollup = { shown: 0, used: 0 };
 
-export type TicketNumberKey = Exclude<NumberKey, 'ai'>;
+export type TicketNumberKey = Exclude<NumberKey, 'ai' | 'replaced'>;
 
 const HIGHEST_FIRST: ReadonlySet<NumberKey> = new Set([
   'closed',
   'days',
   'spend',
   'repeat',
+  'replaced',
 ]);
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
