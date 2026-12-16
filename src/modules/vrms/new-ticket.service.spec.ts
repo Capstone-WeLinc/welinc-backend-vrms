@@ -732,7 +732,8 @@ describe('RepairsService.create spec 0048 rules (AC-23, AC-24, AC-25)', () => {
 
   it('treats dueAt null as absent and uses the automatic rule without ticket.due_date.edit', async () => {
     const { service, prisma } = setupCreate();
-    const createdAt = new Date('2026-12-10T06:00:00.000Z');
+    // Relative to now so the automatic due date stays in the future
+    const createdAt = new Date(Date.now() - 3_600_000);
     prisma.repairTicket.findUniqueOrThrow
       .mockResolvedValueOnce({
         id: 't1',
