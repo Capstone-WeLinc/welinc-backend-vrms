@@ -160,7 +160,7 @@ describe('Route decorators (AC-7)', () => {
     expect(misplaced.map(label)).toEqual([]);
   });
 
-  it('opens only the health check and the cookie session routes (spec 0003, AC-16) to everyone, and only /permissions/me, the notification routes (spec 0031, AC-21), the nav counts (spec 0027, AC-5), the attachment routes (spec 0017, AC-12; spec 0018, AC-9) and the session status to any signed in user', () => {
+  it('opens only the health check and the cookie session routes (spec 0003, AC-16) to everyone, and only /permissions/me, the notification routes (spec 0031, AC-21), the nav counts (spec 0027, AC-5), the attachment routes (spec 0017, AC-12; spec 0018, AC-9), the session status and the help routes (spec 0054, AC-12) to any signed in user', () => {
     expect(routes.filter((r) => r.isPublic).map(label)).toEqual([
       'GET /',
       'GET /vrms/health',
@@ -195,6 +195,9 @@ describe('Route decorators (AC-7)', () => {
       'POST /vrms/repairs/:id/attachments',
       'GET /vrms/dashboard',
       'GET /vrms/session/status',
+      // Spec 0054, AC-12: the caller's own first time help
+      'GET /vrms/help',
+      'PATCH /vrms/help',
     ]);
   });
 });
