@@ -33,6 +33,13 @@ export class RepairPartDto {
   @IsOptional()
   @IsUUID()
   knowledgeEntryPartId?: string;
+
+  // Spec 0051, AC-12: the Parts list value picked; sent back on every loaded line so a hand edit
+  // keeps the link. Left out, an exact name links by itself (AC-11)
+  @ApiPropertyOptional({ format: 'uuid', description: 'A part list value' })
+  @IsOptional()
+  @IsUUID()
+  partId?: string;
 }
 
 export class UpdateCostsDto {

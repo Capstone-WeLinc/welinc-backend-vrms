@@ -34,6 +34,7 @@ import { embedIssues } from './seeds/ai.seed';
 import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
 import { seedTimeLog } from './seeds/time-log.seed';
 import { seedHolds } from './seeds/holds.seed';
+import { seedParts } from './seeds/parts.seed';
 import { seedDueResults } from './seeds/due-results.seed';
 import {
   seedKnownFixes,
@@ -270,6 +271,8 @@ async function main() {
   await seedTimeLog(prisma, now, Date.now());
   // Spec 0049, AC-27: a hold row for every hold the story tells; no draws, so it can come last
   await seedHolds(prisma, now);
+  // Spec 0051, AC-33 and AC-34: the Parts list and its links, over every part line written above
+  await seedParts(prisma);
   embedIssues();
 
   console.log('Database seeded successfully!');

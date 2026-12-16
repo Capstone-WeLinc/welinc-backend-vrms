@@ -125,6 +125,8 @@ function setup(
     /** Spec 0018: live Before and After photos, one of each unless given. */
     photos?: { before: number; after: number };
     settings?: Partial<Record<SettingKey, number | boolean>>;
+    /** Spec 0051: the Parts list values the costs save finds. */
+    partValues?: Record<string, unknown>[];
   } = {},
 ) {
   const loaded = { ...fullTicket(status), ...over };
@@ -181,6 +183,9 @@ function setup(
     vehicleChange: { create: jest.fn().mockResolvedValue({}) },
   };
   const prisma = {
+    lookupValue: {
+      findMany: jest.fn().mockResolvedValue(opts.partValues ?? []),
+    },
     // Spec 0049: no ended hold to decide, no hold parts to add
     ticketHold: { findFirst: jest.fn().mockResolvedValue(null) },
     ticketHoldPart: { count: jest.fn().mockResolvedValue(0) },
@@ -760,6 +765,48 @@ describe('RepairsService.updateCosts (spec 0010, AC-6, AC-10; spec 0014, AC-12)'
     expect(data).not.toHaveProperty('repairStatus');
     expect(tx.repairPart.createMany).toHaveBeenCalled();
     expect(firstData(tx.auditLog.create).action).toBe('COST_UPDATE');
+  });
+
+  it('links part lines to the Parts list, and keeps a value retired since on its ticket only (spec 0051, AC-11)', async () => {
+    const partValues = [
+      { id: 'p-old', name: 'Fan belt', nameKey: 'fan belt', isActive: false },
+      { id: 'p-pads', name: 'Pads', nameKey: 'pads', isActive: true },
+    ];
+    const save = (service: RepairsService) =>
+      service.updateCosts(
+        TICKET,
+        {
+          isLumpSum: false,
+          parts: [
+            { description: 'pads ', unitCost: 250, quantity: 2 },
+            {
+              description: 'Fan belt',
+              unitCost: 10,
+              quantity: 1,
+              partId: 'p-old',
+            },
+          ],
+          lastUpdatedAt: AT,
+        },
+        admin,
+        defaultAbility(admin),
+      );
+    const kept = setup(
+      RepairStatus.IN_PROGRESS,
+      { ...costed, repairParts: [{ partId: 'p-old' }] },
+      { partValues },
+    );
+    await save(kept.service);
+    expect(firstData(kept.tx.repairPart.createMany)).toMatchObject([
+      { description: 'pads ', partId: 'p-pads' },
+      { description: 'Fan belt', partId: 'p-old' },
+    ]);
+
+    const fresh = setup(RepairStatus.IN_PROGRESS, costed, { partValues });
+    await expect(save(fresh.service)).rejects.toMatchObject({
+      response: { code: 'VALIDATION_FAILED' },
+    });
+    expect(fresh.prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it.each([RepairStatus.OPEN, RepairStatus.ASSIGNED, RepairStatus.ON_HOLD])(

@@ -19,6 +19,7 @@ import {
   type NotifyEvent,
 } from '../../notifications/notifications.service';
 import { applyStatusMove } from '../apply-status-move';
+import { resolvePartLinks } from '../parts/part-link';
 import {
   auditData,
   holdConfirmedEvent,
@@ -142,10 +143,16 @@ export class HoldsService {
       now,
     );
     const note = cleanText(dto.note);
-    const parts = (dto.parts ?? []).map((p) => ({
-      name: p.name.trim(),
+    // Spec 0051, AC-11: each part's Parts list link (a picked value may fill an empty name)
+    const links = await resolvePartLinks(
+      this.prisma,
+      (dto.parts ?? []).map((p) => ({ partId: p.partId, text: p.name })),
+    );
+    const parts = (dto.parts ?? []).map((p, i) => ({
+      name: links[i].text.trim(),
       quantity: p.quantity,
       supplier: cleanText(p.supplier),
+      partId: links[i].partId,
     }));
     const expectedAt = new Date(dto.expectedAt);
     const problems = holdProblems({

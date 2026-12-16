@@ -17,6 +17,7 @@ export type HoldPartItem = {
   name: string;
   quantity: number;
   supplier: string | null;
+  partId: string | null;
 };
 
 /** AC-23: an undecided hold, open or ended, for the chief's To check list. */
@@ -43,6 +44,7 @@ const partSelect = {
   name: true,
   quantity: true,
   supplier: true,
+  partId: true,
 } satisfies Prisma.TicketHoldPartSelect;
 
 /**
