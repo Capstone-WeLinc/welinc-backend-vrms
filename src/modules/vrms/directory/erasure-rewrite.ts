@@ -308,6 +308,8 @@ export async function rewriteErased(
 
   // Spec 0041, AC-44: their starred reports are theirs alone, so the rows go
   await tx.reportFavorite.deleteMany({ where: { userId: authUserId } });
+  // Spec 0054: their first time help progress is theirs alone too
+  await tx.helpProgress.deleteMany({ where: { authUserId } });
   // Spec 0041: their subscriptions and private saved reports go; shared ones stay, renamed below
   await tx.reportSubscription.deleteMany({ where: { userId: authUserId } });
   await tx.savedReport.deleteMany({

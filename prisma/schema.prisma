@@ -1880,3 +1880,15 @@ model TicketHoldPart {
   @@index([holdId])
   @@map("ticket_hold_parts")
 }
+
+// Spec 0054, AC-11: one person's first time help. No row means nothing seen yet. A table of its
+// own (not columns on vrms_people) so the directory sync never touches it
+model HelpProgress {
+  authUserId         String    @id @map("auth_user_id") @db.Uuid // welinc-auth User.id, no FK
+  welcomeDismissedAt DateTime? @map("welcome_dismissed_at") @db.Timestamptz(6)
+  stepsDone          String[]  @default([]) @map("steps_done") @db.VarChar(30)
+  tipsSeen           String[]  @default([]) @map("tips_seen") @db.VarChar(30)
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("help_progress")
+}

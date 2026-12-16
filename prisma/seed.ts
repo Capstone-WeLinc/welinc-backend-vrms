@@ -68,6 +68,8 @@ async function cleanDatabase(prisma: PrismaClient) {
   await prisma.savedReport.deleteMany({});
   await prisma.notification.deleteMany({});
   await prisma.notificationPreference.deleteMany({});
+  // Spec 0054, AC-14: every demo login sees the first time help again after a reseed
+  await prisma.helpProgress.deleteMany({});
   // Spec 0029's rows point at tickets and trucks, so they go first (local test runs leave some)
   await prisma.delivery.deleteMany({});
   // Spec 0029 (child 0005): the slice 2 rows hold the tickets, trucks and categories
