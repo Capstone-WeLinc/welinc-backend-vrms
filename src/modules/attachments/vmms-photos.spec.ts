@@ -106,11 +106,18 @@ function setup(state: { status?: string; unlocked?: boolean } = {}) {
     } as unknown as PrismaService,
     store as unknown as FileStore,
     {
-      get: (key: string) => (key === 'tickets.protect_before_photos' ? true : 1),
+      get: (key: string) =>
+        key === 'tickets.protect_before_photos' ? true : 1,
     } as unknown as SettingsService,
   );
   const remove = (keys: PermissionKey[], reason?: string) =>
-    service.remove(TICKET, 'f1', user, buildAbility('me', new Set(keys)), reason);
+    service.remove(
+      TICKET,
+      'f1',
+      user,
+      buildAbility('me', new Set(keys)),
+      reason,
+    );
   return { service, remove, db, audits, puts, count };
 }
 

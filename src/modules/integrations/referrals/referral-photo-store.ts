@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../shared/prisma.service';
 import type { StoredReferralPhoto } from '../../attachments/attachments.service';
 import { linkReferralPhotos } from '../../attachments/referral-photo-link';
+import { publish, queueMessage } from '../../notifications/notify-channel';
 import { LEASE_EXPIRED } from '../deliveries/retry-rule';
 import { referralLabel } from './referral-intake';
 import type { PhotoUpdate } from './referral-photo-rule';
@@ -61,14 +62,20 @@ export class ReferralPhotoStore {
 
   /** The outcome of a try with no copy. A row a later try or a Retry took over is left alone. */
   async settle(row: ClaimedPhoto, update: PhotoUpdate): Promise<void> {
-    await this.prisma.referralPhoto.updateMany({
-      where: {
-        id: row.id,
-        state: 'PENDING',
-        attempts: row.attempts,
-        firstAttemptAt: row.firstAttemptAt,
-      },
-      data: { ...update, leaseUntil: null },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.referralPhoto.updateMany({
+        where: {
+          id: row.id,
+          state: 'PENDING',
+          attempts: row.attempts,
+          firstAttemptAt: row.firstAttemptAt,
+        },
+        data: { ...update, leaseUntil: null },
+      });
+      // An open referral stops saying "Copying" (spec 0037's queue signal)
+      if (update.state !== 'PENDING') {
+        await publish(tx, [queueMessage('referrals')]);
+      }
     });
   }
 
@@ -99,6 +106,7 @@ export class ReferralPhotoStore {
         },
       });
       if (count === 0) return;
+      await publish(tx, [queueMessage('referrals')]);
       const referral = await tx.referral.findUniqueOrThrow({
         where: { id: row.referralId },
         select: { repairTicketId: true, workOrderNumber: true },
