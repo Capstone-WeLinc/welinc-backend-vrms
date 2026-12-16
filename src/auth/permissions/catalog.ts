@@ -55,6 +55,8 @@ export const PERMISSION_CATALOG = [
   { key: 'ticket.documents.add' },
   // Spec 0017, AC-15 and AC-17: everyone may still remove the files they added themselves
   { key: 'ticket.files.remove_any' },
+  // Spec 0052, AC-28: the only right that removes a photo from the VMMS inspection
+  { key: 'ticket.files.remove_vmms' },
   // Spec 0039, AC-27: fix another person's time entries, never your own
   { key: 'ticket.time.manage' },
   { key: 'ai.use', module: 'ai' },

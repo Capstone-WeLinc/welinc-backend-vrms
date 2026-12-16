@@ -9,7 +9,12 @@ import { Cron } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { reportJobFailure } from '../../monitoring/job-failure';
 import { PrismaService } from '../../shared/prisma.service';
-import { attachmentIdFromKey, FILE_STORE, type FileStore } from './file-store';
+import {
+  attachmentIdFromKey,
+  FILE_STORE,
+  type FileStore,
+  referralPhotoIdFromKey,
+} from './file-store';
 
 // Spec 0017, AC-19: removed files lose their bytes after 30 days, and blobs no row points at are
 // swept after 24 hours. One replica at a time, both steps idempotent.
@@ -99,7 +104,32 @@ export class AttachmentPurgeJob
         `;
         if (!locked) return { purged: 0, orphans: 0, skipped: true as const };
         const purged = await this.purge(tx, now);
-        const orphans = await this.sweepOrphans(tx, now);
+        const orphans =
+          (await this.sweepOrphans(
+            now,
+            'tickets/',
+            attachmentIdFromKey,
+            (ids) =>
+              tx.attachment.findMany({
+                where: { id: { in: ids } },
+                select: { id: true },
+              }),
+          )) +
+          // Spec 0052, AC-30: only half written copies go. A copied photo keeps its blobs, and a
+          // waiting one may be writing them now
+          (await this.sweepOrphans(
+            now,
+            'referrals/',
+            referralPhotoIdFromKey,
+            (ids) =>
+              tx.referralPhoto.findMany({
+                where: {
+                  id: { in: ids },
+                  state: { in: ['COPIED', 'PENDING'] },
+                },
+                select: { id: true },
+              }),
+          ));
         return { purged, orphans };
       },
       { timeout: 10 * 60 * 1000, maxWait: 5_000 },
@@ -144,8 +174,13 @@ export class AttachmentPurgeJob
     }
   }
 
-  /** Blobs under tickets/ with no row, first written over 24 hours ago (createdOn, never lastModified). */
-  private async sweepOrphans(tx: Prisma.TransactionClient, now: Date) {
+  /** Blobs under a prefix with no row to keep them, first written over 24 hours ago (createdOn, never lastModified). */
+  private async sweepOrphans(
+    now: Date,
+    prefix: string,
+    idOf: (key: string) => string | null,
+    keep: (ids: string[]) => Promise<{ id: string }[]>,
+  ) {
     const cutoff = now.getTime() - ORPHAN_AFTER_HOURS * 60 * 60 * 1000;
     let removed = 0;
     let batch: { name: string; id: string }[] = [];
@@ -153,10 +188,7 @@ export class AttachmentPurgeJob
     const flush = async () => {
       if (batch.length === 0) return;
       const ids = [...new Set(batch.map((b) => b.id))];
-      const known = await tx.attachment.findMany({
-        where: { id: { in: ids } },
-        select: { id: true },
-      });
+      const known = await keep(ids);
       const exists = new Set(known.map((k) => k.id));
       for (const blob of batch) {
         if (exists.has(blob.id)) continue;
@@ -172,8 +204,8 @@ export class AttachmentPurgeJob
       batch = [];
     };
 
-    for await (const blob of this.store.list('tickets/')) {
-      const id = attachmentIdFromKey(blob.name);
+    for await (const blob of this.store.list(prefix)) {
+      const id = idOf(blob.name);
       // An in flight upload is younger than the cutoff, so it is left alone
       if (!id || !blob.createdOn || blob.createdOn.getTime() >= cutoff)
         continue;

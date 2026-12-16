@@ -66,6 +66,9 @@ import {
   documentLimitReached,
   photoLimitReached,
   ticketFinished,
+  vmmsPhotoProtected,
+  vmmsPhotoReason,
+  vmmsPhotoStays,
 } from './attachment-errors';
 import { UploadAttachmentDto } from './dto/upload-attachment.dto';
 import { isImageType, sniffType, TYPE_NAMES } from './file-sniff';
@@ -119,6 +122,8 @@ export type AttachmentView = {
   takenBeforeWork?: boolean;
   /** Spec 0024, AC-22: a Before photo uploaded after work started (never protected). */
   addedAfterWorkStarted: boolean;
+  /** Spec 0052, AC-32: the VMMS inspection a photo came from, else null. */
+  fromVmms: { workOrderNumber: string | null; checklistLabel: string } | null;
 };
 
 /** What the evidence signals of a view read, once per request (spec 0018, AC-13 and AC-14). */
@@ -179,15 +184,20 @@ export function isReturnedAfter(
  * times). Move never changes `createdAt`, so this holds wherever the photo moved from.
  */
 export function isAddedAfterWorkStarted(
-  row: Pick<Attachment, 'kind' | 'createdAt'>,
+  row: Pick<Attachment, 'kind' | 'createdAt'> & FromVmms,
   workStartedAt: Date | null,
 ): boolean {
   return (
+    // Spec 0052, AC-32: a VMMS photo was taken before the repair, whenever its copy arrived
+    !row.referralPhotoId &&
     row.kind === AttachmentKind.VEHICLE_PHOTO &&
     workStartedAt != null &&
     row.createdAt.getTime() > workStartedAt.getTime()
   );
 }
+
+/** Spec 0052: set on a photo from the VMMS inspection, which has its own remove and move rules. */
+type FromVmms = { referralPhotoId?: string | null };
 
 /** What the file rules read from the ticket, before the lock and again under it. */
 type TicketState = {
@@ -229,6 +239,29 @@ export function fileMayChange(
   if (kind !== AttachmentKind.PROOF) return false;
   if (change === 'add') return true;
   return change === 'remove' && addedSinceUnlock(ticket, addedAt);
+}
+
+/** Closed or Cancelled, and not unlocked by an Admin. */
+function isLocked(ticket: ChangeTicket): boolean {
+  return isFinished(ticket.repairStatus) && !ticket.isUnlocked;
+}
+
+/**
+ * Spec 0052, AC-28 and AC-29: the checks of removing a VMMS photo, in their order: the right, the
+ * ticket's lock, then the reason, which is always needed. Answers the reason as the audit note.
+ */
+function vmmsRemoveNote(
+  ticket: ChangeTicket,
+  mayRemove: boolean,
+  reason: string | undefined,
+): string {
+  if (!mayRemove) throw vmmsPhotoProtected();
+  if (isLocked(ticket)) {
+    throw ticketFinished(STATUS_LABELS[ticket.repairStatus]);
+  }
+  const note = reason?.trim() ?? '';
+  if (note.length < 5 || note.length > 500) throw vmmsPhotoReason();
+  return note;
 }
 
 /** An upload strictly after the current unlock began (both server times). */
@@ -282,6 +315,8 @@ export type RemoveRights = {
   /** The ticket's status, lock and unlock time, which decide what may change at all (AC-10). */
   ticket: ChangeTicket;
   removeAny: boolean;
+  /** Spec 0052, AC-28: may remove a photo from the VMMS inspection. */
+  removeVmms: boolean;
   /** The add right for each add action on this ticket (AC-15), documents including costs. */
   add: Record<AddAction, boolean>;
   /** Spec 0018 and spec 0024, AC-22: when work started on the ticket, or null. */
@@ -300,8 +335,22 @@ function rightsOn(rights: ChangeRights, ticket: TicketState): RemoveRights {
 
 /** A row with the state of the shop job it belongs to, when it was read with it. */
 type JobLinked = { outsourcedJob?: { state: OutsourcedJobState } | null };
-const withJobState = {
+/** A row with the VMMS inspection it came from, when it was read with it (spec 0052). */
+type VmmsLinked = {
+  referralPhoto?: {
+    checklistLabel: string;
+    referral: { workOrderNumber: string | null };
+  } | null;
+};
+type ViewRow = Attachment & JobLinked & VmmsLinked;
+const forView = {
   outsourcedJob: { select: { state: true } },
+  referralPhoto: {
+    select: {
+      checklistLabel: true,
+      referral: { select: { workOrderNumber: true } },
+    },
+  },
 } satisfies Prisma.AttachmentInclude;
 
 /**
@@ -338,9 +387,13 @@ function ownsWithRight(
  * unlocked. Spec 0018, AC-10: a protected Before photo needs remove_any.
  */
 export function canRemove(
-  row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'> & JobLinked,
+  row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'> &
+    JobLinked &
+    FromVmms,
   rights: RemoveRights,
 ): boolean {
+  // Spec 0052, AC-28 and AC-29: its own key only, and never on a locked ticket
+  if (row.referralPhotoId) return rights.removeVmms && !isLocked(rights.ticket);
   // Spec 0038 (0002 AC-27): a job order is what was handed over, so nobody removes it
   if (row.kind === 'JOB_ORDER') return false;
   if (!fileMayChange(rights.ticket, row.kind, 'remove', row.createdAt)) {
@@ -358,9 +411,11 @@ export function canRemove(
  * Before needs remove_any; moving into Before never does.
  */
 export function canMove(
-  row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'>,
+  row: Pick<Attachment, 'kind' | 'uploadedByUserId' | 'createdAt'> & FromVmms,
   rights: RemoveRights,
 ): boolean {
+  // Spec 0052, AC-27
+  if (row.referralPhotoId) return false;
   if (!isPhotoKind(row.kind)) return false;
   if (!fileMayChange(rights.ticket, row.kind, 'move')) return false;
   if (rights.removeAny) return true;
@@ -603,7 +658,7 @@ export class AttachmentsService {
           purgedAt: null,
         },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        include: withJobState,
+        include: forView,
       }),
       this.liveCount(this.prisma, ticketId, ['VEHICLE_PHOTO']),
       this.liveCount(this.prisma, ticketId, ['PROOF']),
@@ -618,6 +673,7 @@ export class AttachmentsService {
       userId: user.sub,
       ticket,
       removeAny: atGarage(ability, 'removeAny', ticket.garageId),
+      removeVmms: atGarage(ability, 'removeVmms', ticket.garageId),
       add: { addFiles, addDocuments },
       workStartedAt: ticket.workStartedAt,
       protectBefore: this.settings.get('tickets.protect_before_photos'),
@@ -717,7 +773,7 @@ export class AttachmentsService {
     // AC-17 here: the caller just passed the add check for this kind. Spec 0018: the ticket is
     // the one read under the lock once the transaction ran.
     let current: TicketState = ticket;
-    const answer = async (row: Attachment & JobLinked, duplicate: boolean) => ({
+    const answer = async (row: ViewRow, duplicate: boolean) => ({
       attachment: await this.view(
         row,
         new Date(),
@@ -725,6 +781,7 @@ export class AttachmentsService {
           userId: user.sub,
           ticket: current,
           removeAny: atGarage(ability, 'removeAny', ticket.garageId),
+          removeVmms: atGarage(ability, 'removeVmms', ticket.garageId),
           add: { addFiles: photo, addDocuments: !photo || forJob },
           workStartedAt: current.workStartedAt,
           protectBefore: this.settings.get('tickets.protect_before_photos'),
@@ -999,7 +1056,9 @@ export class AttachmentsService {
   /**
    * AC-17: soft delete. Error order (AC-12b): 404 ticket or attachment not visible, 204 when
    * already deleted, 403 NOT_YOUR_FILE, 409 TICKET_FINISHED, 400 REASON_REQUIRED for an After
-   * photo on an unlocked finished ticket (the 409 again under the row lock).
+   * photo on an unlocked finished ticket (the 409 again under the row lock). A photo from VMMS
+   * (spec 0052) instead: 403 FILE_FROM_VMMS, 409 TICKET_FINISHED while locked, 400 always
+   * without a reason.
    */
   async remove(
     ticketId: string,
@@ -1030,7 +1089,11 @@ export class AttachmentsService {
         rights = { ...rights, removeAny: true };
       }
     }
-    this.checkChange(row, ticket, rights, 'remove');
+    // Spec 0052, AC-28 and AC-29: a VMMS photo has its own right and always needs a reason
+    const vmmsNote = row.referralPhotoId
+      ? vmmsRemoveNote(ticket, rights.removeVmms, reason)
+      : null;
+    if (vmmsNote === null) this.checkChange(row, ticket, rights, 'remove');
     // An After photo added since the unlock carries its own reason as its note
     const ownNote = needsOwnReason(ticket, row.kind)
       ? editNote(ticket, reason)
@@ -1043,7 +1106,11 @@ export class AttachmentsService {
         // Spec 0018, AC-11: the checks again on fresh values; a move may have changed the kind
         const fresh = await tx.attachment.findUnique({ where: { id: row.id } });
         if (!fresh || fresh.deletedAt) return;
-        this.checkChange(fresh, locked, rights, 'remove');
+        if (vmmsNote === null) {
+          this.checkChange(fresh, locked, rights, 'remove');
+        } else {
+          vmmsRemoveNote(locked, rights.removeVmms, reason);
+        }
         // Only a live row changes, so a second remove racing this one writes nothing (idempotent)
         const { count } = await tx.attachment.updateMany({
           where: { id: row.id, deletedAt: null },
@@ -1060,9 +1127,11 @@ export class AttachmentsService {
             repairTicketId: ticketId,
             ...auditData(
               user,
-              ownNote !== null && needsOwnReason(locked, fresh.kind)
-                ? { ...event, note: ownNote }
-                : withUnlockNote(event, locked),
+              vmmsNote !== null
+                ? { ...event, note: vmmsNote }
+                : ownNote !== null && needsOwnReason(locked, fresh.kind)
+                  ? { ...event, note: ownNote }
+                  : withUnlockNote(event, locked),
               now,
             ),
           },
@@ -1074,7 +1143,7 @@ export class AttachmentsService {
 
   /**
    * Spec 0018, AC-9: moves a photo between Before and After. Error order (first failing check
-   * wins): 404 not visible, 400 not a photo kind, 200 no op when already there, 403
+   * wins): 404 not visible, 409 FILE_FROM_VMMS, 400 not a photo kind, 200 no op when already there, 403
    * NOT_YOUR_FILE, 403 BEFORE_PHOTO_PROTECTED, 409 TICKET_FINISHED, 409 duplicate, 409 limit.
    */
   async move(
@@ -1088,6 +1157,7 @@ export class AttachmentsService {
     const ticket = await this.findVisibleTicket(ability, ticketId);
     const row = await this.findVisibleRow(ability, ticket, attachmentId);
     if (row.deletedAt) throw attachmentNotFound();
+    if (row.referralPhotoId) throw vmmsPhotoStays();
     if (
       !isPhotoKind(row.kind) ||
       !PHOTO_KINDS.includes(target as AttachmentKind)
@@ -1213,6 +1283,7 @@ export class AttachmentsService {
     return {
       userId: user.sub,
       removeAny,
+      removeVmms: atGarage(ability, 'removeVmms', ticket.garageId),
       add: { addFiles: false, addDocuments: false, [action]: hasAdd },
       protectBefore: this.settings.get('tickets.protect_before_photos'),
     };
@@ -1320,7 +1391,7 @@ export class AttachmentsService {
         sha256,
         deletedAt: null,
       },
-      include: withJobState,
+      include: forView,
     });
   }
 
@@ -1330,7 +1401,13 @@ export class AttachmentsService {
     kinds: AttachmentKind[],
   ) {
     return db.attachment.count({
-      where: { repairTicketId: ticketId, kind: { in: kinds }, deletedAt: null },
+      where: {
+        repairTicketId: ticketId,
+        kind: { in: kinds },
+        deletedAt: null,
+        // Spec 0052, AC-25: photos from VMMS never use up a limit
+        referralPhotoId: null,
+      },
     });
   }
 
@@ -1381,7 +1458,7 @@ export class AttachmentsService {
   }
 
   private async view(
-    row: Attachment & JobLinked,
+    row: ViewRow,
     now: Date,
     rights: RemoveRights,
     evidence: Evidence,
@@ -1407,6 +1484,12 @@ export class AttachmentsService {
       canMove: canMove(row, rights),
       returnedAfter: isReturnedAfter(row, evidence.returnedAt),
       outsourcedJobId: row.outsourcedJobId,
+      fromVmms: row.referralPhoto
+        ? {
+            workOrderNumber: row.referralPhoto.referral.workOrderNumber,
+            checklistLabel: row.referralPhoto.checklistLabel,
+          }
+        : null,
       // Spec 0024, AC-22: shown to everyone who sees the photo, unlike takenBeforeWork
       addedAfterWorkStarted: isAddedAfterWorkStarted(
         row,
@@ -1429,6 +1512,27 @@ export class AttachmentsService {
         this.logger.warn(`Could not delete blob ${key}: ${String(error)}`);
       }
     }
+  }
+
+  /**
+   * Spec 0052, AC-14: the signed links of a referral's own photo copy, like a ticket file's. Both
+   * null while storage is away: the referral itself still opens.
+   */
+  async referralPhotoLinks(
+    photo: {
+      storageKey: string;
+      thumbnailKey: string | null;
+      fileName: string;
+      mimeType: string;
+    },
+    now: Date = new Date(),
+  ): Promise<{ url: string | null; thumbnailUrl: string | null }> {
+    if (!this.store.configured) return { url: null, thumbnailUrl: null };
+    const [url, thumbnailUrl] = await Promise.all([
+      this.store.readUrl(photo.storageKey, photo.fileName, photo.mimeType, now),
+      this.thumbnailLink(photo, now),
+    ]);
+    return { url, thumbnailUrl };
   }
 
   /** AC-3: every attachment route answers 503 while storage is not configured. */

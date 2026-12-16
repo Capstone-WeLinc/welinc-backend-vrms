@@ -300,6 +300,8 @@ describe('NavCountsService', () => {
     const list = fakePrisma(true);
     const referrals = await new ReferralsService(
       list as unknown as PrismaService,
+      {} as never,
+      {} as never,
     ).list({ garageId: 'g1' }, chief);
     const countWhere = (
       counts.referral.count.mock.calls[0] as [{ where: unknown }]

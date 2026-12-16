@@ -28,6 +28,8 @@ export type TicketAction =
   | 'addFiles'
   | 'addDocuments'
   | 'removeAny'
+  // Spec 0052, AC-28: a photo from the VMMS inspection
+  | 'removeVmms'
   // Spec 0046: outside shops, time fixes and the integration reply. Each is checked on the ticket
   | 'outsource'
   | 'outsourceCosts'
@@ -184,6 +186,9 @@ export function buildAbility(
         break;
       case 'ticket.files.remove_any':
         wide('removeAny');
+        break;
+      case 'ticket.files.remove_vmms':
+        wide('removeVmms');
         break;
       case 'ticket.outsource':
         // Spec 0046, Coverage: outside shop actions are checked on the ticket

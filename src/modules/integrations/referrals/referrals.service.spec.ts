@@ -1,10 +1,13 @@
-import { ValidationPipe } from '@nestjs/common';
+import { NotFoundException, ValidationPipe } from '@nestjs/common';
 import { buildAbility } from '../../../auth/permissions/ability.factory';
+import type { PermissionKey } from '../../../auth/permissions/catalog';
 import { defaultAbility } from '../../../auth/permissions/permissions.fake';
 import { PrismaService } from '../../../shared/prisma.service';
+import type { AttachmentsService } from '../../attachments/attachments.service';
 import { encodeCursor } from '../../vrms/audit-events';
+import type { ReferralPhotoWorker } from './referral-photos.worker';
 import { ReferralListQueryDto } from './referrals.controller';
-import { findingText, ReferralsService } from './referrals.service';
+import { findingText, outOfRange, ReferralsService } from './referrals.service';
 
 const chief = defaultAbility({
   sub: 'c',
@@ -12,6 +15,19 @@ const chief = defaultAbility({
 });
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+
+const LINKS = { url: 'https://blob/file', thumbnailUrl: 'https://blob/thumb' };
+const attachments = {
+  referralPhotoLinks: jest.fn(() => Promise.resolve(LINKS)),
+  findVisibleTicket: jest.fn(() => Promise.resolve({ id: 't1' })),
+};
+const copier = { kick: jest.fn() };
+const serviceOn = (prisma: unknown) =>
+  new ReferralsService(
+    prisma as PrismaService,
+    attachments as unknown as AttachmentsService,
+    copier as unknown as ReferralPhotoWorker,
+  );
 
 function row(n: number, findings: unknown[]) {
   return {
@@ -23,6 +39,7 @@ function row(n: number, findings: unknown[]) {
     findings,
     status: 'WAITING',
     repairTicket: null,
+    _count: { photos: 2 },
     vehicle: {
       make: 'Isuzu',
       model: 'NQR',
@@ -40,7 +57,7 @@ function setup(rows: unknown[]) {
   };
   return {
     prisma,
-    service: new ReferralsService(prisma as unknown as PrismaService),
+    service: serviceOn(prisma),
   };
 }
 
@@ -59,6 +76,7 @@ describe('ReferralsService.list triage rows', () => {
       vehicle: { make: 'Isuzu', model: 'NQR' },
       firstFinding: 'Brakes: Pads worn',
       findingsCount: 2,
+      photoCount: 2,
       topSeverity: null,
       garage: { id: 'g1', name: 'North' },
     });
@@ -112,9 +130,7 @@ function store(stored: Stored[]) {
       matching(where).map((r, n) => ({ ...row(n, []), status: r.status })),
     ),
   );
-  const service = new ReferralsService({
-    referral: { findMany, groupBy },
-  } as unknown as PrismaService);
+  const service = serviceOn({ referral: { findMany, groupBy } });
   return { service, groupBy };
 }
 
@@ -250,5 +266,149 @@ describe('findingText', () => {
       findingText({ checklistItemId: 'a', label: 'Tyres', note: null }),
     ).toBe('Tyres');
     expect(findingText(undefined)).toBeNull();
+  });
+});
+
+// covers: spec 0052 AC-12, AC-14, AC-26 and AC-30 (what the referral and its ticket show)
+describe('the VMMS inspection on a referral', () => {
+  const limited = buildAbility(
+    'c',
+    new Set<PermissionKey>(['ticket.view_all', 'integration.respond']),
+    ['g1'],
+  );
+  const ITEM = '11111111-1111-4111-8111-111111111111';
+  const photo = (over: object = {}) => ({
+    id: 'p1',
+    checklistItemId: ITEM,
+    fileName: 'pads.jpg',
+    state: 'COPIED',
+    reason: null,
+    storageKey: 'k',
+    thumbnailKey: 't',
+    mimeType: 'image/jpeg',
+    attachment: null,
+    ...over,
+  });
+  const stored = (over: object = {}) => ({
+    id: id(1),
+    status: 'WAITING',
+    receivedAt: new Date('2026-12-16T01:00:00Z'),
+    workOrderNumber: 'WO-1',
+    source: 'INSPECTION',
+    fuelTransactionId: null,
+    odometerReading: 10,
+    chiefMechanicRemarks: null,
+    findings: [
+      {
+        checklistItemId: ITEM,
+        label: 'Brake pads',
+        note: null,
+        measurement: { label: null, unit: 'mm', value: 2, min: 3, max: null },
+      },
+      { checklistItemId: ITEM, label: 'Lights', note: null },
+    ],
+    details: { scheduleTitle: 'PMS', garageId: 'vg1' },
+    photosSent: 1,
+    photos: [photo()],
+    vehicle: { garage: { id: 'g1', name: 'North' }, repairTickets: [] },
+    ...over,
+  });
+  const detail = (over: object = {}, garage: object | null = null) =>
+    serviceOn({
+      referral: { findUnique: jest.fn().mockResolvedValue(stored(over)) },
+      garage: { findUnique: jest.fn().mockResolvedValue(garage) },
+    }).detail(id(1), chief);
+
+  it('marks a reading outside its limits, and fills the keys an older row lacks', async () => {
+    const view = await detail();
+    expect(view.findings[0].measurement).toMatchObject({
+      value: 2,
+      outOfRange: true,
+    });
+    expect(view.findings[1]).toMatchObject({
+      mechanicNote: null,
+      measurement: null,
+    });
+    expect(
+      [
+        { min: 3, max: 12, value: 3 },
+        { min: 3, max: 12, value: 12.1 },
+        { min: null, max: null, value: 0 },
+      ].map((m) => outOfRange({ label: null, unit: null, ...m })),
+    ).toEqual([false, true, false]);
+  });
+
+  it('names the VRMS garage the schedule was at, null when VMMS garage is not linked', async () => {
+    const garage = { id: 'g9', name: 'Marikina' };
+    expect((await detail({}, garage)).details?.garage).toEqual(garage);
+    expect((await detail()).details?.garage).toBeNull();
+    expect((await detail({ details: null })).details).toBeNull();
+  });
+
+  it('links only copied photos still on the ticket, and says how many were cut', async () => {
+    const view = await detail({
+      photosSent: 27,
+      photos: [
+        photo(),
+        photo({ id: 'p2', state: 'PENDING', storageKey: null }),
+        photo({ id: 'p3', attachment: { deletedAt: new Date() } }),
+      ],
+    });
+    expect(view.photos).toEqual([
+      expect.objectContaining({ id: 'p1', removed: false, ...LINKS }),
+      expect.objectContaining({ id: 'p2', state: 'PENDING', url: null }),
+      expect.objectContaining({ id: 'p3', removed: true, url: null }),
+    ]);
+    expect(view.photosCut).toEqual({ kept: 3, sent: 27 });
+    expect((await detail()).photosCut).toBeNull();
+  });
+
+  it('gives the ticket the same inspection without the decision, and 404 to who cannot see it', async () => {
+    const findMany = jest.fn().mockResolvedValue([stored()]);
+    const service = serviceOn({
+      referral: { findMany },
+      garage: { findUnique: jest.fn().mockResolvedValue(null) },
+    });
+    const { items } = await service.forTicket('t1', chief);
+    expect(items[0]).toMatchObject({ workOrderNumber: 'WO-1' });
+    for (const key of ['status', 'rejectionReason', 'decidedByName']) {
+      expect(items[0]).not.toHaveProperty(key);
+    }
+    findMany.mockClear();
+    attachments.findVisibleTicket.mockRejectedValueOnce(
+      new NotFoundException(),
+    );
+    await expect(service.forTicket('t1', chief)).rejects.toThrow(
+      NotFoundException,
+    );
+    expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('retries the failed and skipped photos only, with a fresh window', async () => {
+    const updateMany = jest.fn().mockResolvedValue({ count: 2 });
+    const now = new Date('2026-12-16T05:00:00Z');
+    const retry = (garageId: string) =>
+      serviceOn({
+        referral: {
+          findUnique: jest.fn().mockResolvedValue({ vehicle: { garageId } }),
+        },
+        referralPhoto: {
+          updateMany,
+          findMany: jest.fn().mockResolvedValue([photo({ state: 'PENDING' })]),
+        },
+      }).retryPhotos(id(1), limited, now);
+    const answer = await retry('g1');
+    expect(answer.photos[0].state).toBe('PENDING');
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { referralId: id(1), state: { in: ['FAILED', 'SKIPPED'] } },
+      data: expect.objectContaining<Record<string, unknown>>({
+        state: 'PENDING',
+        attempts: 0,
+        firstAttemptAt: null,
+        nextAttemptAt: now,
+      }),
+    });
+    expect(copier.kick).toHaveBeenCalledWith(id(1));
+    await expect(retry('g2')).rejects.toThrow(NotFoundException);
   });
 });

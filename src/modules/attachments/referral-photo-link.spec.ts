@@ -52,7 +52,7 @@ describe('linkReferralPhotos', () => {
     });
     expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
     expect(tx.auditLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
+      data: expect.objectContaining<Record<string, unknown>>({
         action: 'REFERRAL_PHOTOS_ADDED',
         actorRole: 'SYSTEM',
         actorName: 'VMMS',

@@ -46,6 +46,7 @@ const TICKET_CONTROLLERS = new Set([
 const TICKET_ROUTES: Record<string, AppAction> = {
   'GET /vrms/repairs/:id': 'read',
   'GET /vrms/repairs/:id/timeline': 'read',
+  'GET /vrms/repairs/:id/referrals': 'read',
   'PUT /vrms/repairs/:id/seen': 'read',
   'PATCH /vrms/repairs/:id/status': 'work',
   'POST /vrms/repairs/:id/status-override': 'overrideStatus',
