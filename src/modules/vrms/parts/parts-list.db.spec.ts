@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { Client } from 'pg';
 import { seedParts } from '../../../../prisma/seeds/parts.seed';
 import { UserRole } from '../../../auth/built-in-roles.testing';
 import type { PrismaService } from '../../../shared/prisma.service';
@@ -15,6 +16,8 @@ const suite = url ? describe : describe.skip;
 const DAY = 86_400_000;
 
 suite('The Parts list against PostgreSQL (spec 0051)', () => {
+  // The seed test links part lines across the whole database, so the two Parts specs take turns
+  const lock = new Client({ connectionString: url });
   let db: PrismaClient;
   let lookups: LookupsService;
   let garageId: string;
@@ -88,15 +91,18 @@ suite('The Parts list against PostgreSQL (spec 0051)', () => {
     );
 
   beforeAll(async () => {
+    await lock.connect();
+    await lock.query('SELECT pg_advisory_lock(51)');
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     lookups = new LookupsService(db as unknown as PrismaService);
     garageId = (await db.garage.create({ data: { name: `Parts ${tag}` } })).id;
-  });
+  }, 60_000);
   afterEach(clear);
   afterAll(async () => {
     await db.vehicle.deleteMany({ where: { id: { in: vehicles } } });
     await db.garage.delete({ where: { id: garageId } });
     await db.$disconnect();
+    await lock.end();
   });
 
   it('AC-14: adding, renaming and bringing back a part links typed lines; linked lines never move', async () => {
@@ -170,7 +176,9 @@ suite('The Parts list against PostgreSQL (spec 0051)', () => {
         AND pb.part_id = pa.part_id`;
     expect(again.length).toBeGreaterThanOrEqual(3);
 
-    const typed = await db.repairPart.findMany({ where: { partId: null } });
+    const typed = await db.repairPart.findMany({
+      where: { partId: null, repairTicketId: { in: tickets } },
+    });
     expect(typed.map((p) => p.description).sort()).toEqual([
       'Brake pads front (set)',
       'Fuel filter cartridge',

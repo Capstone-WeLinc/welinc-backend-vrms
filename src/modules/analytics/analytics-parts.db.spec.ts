@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, RepairStatus } from '@prisma/client';
+import { Client } from 'pg';
 import {
   buildAbility,
   type AppAbility,
@@ -16,6 +17,8 @@ const url = process.env['AI_JOBS_DB_URL'];
 const suite = url ? describe : describe.skip;
 
 suite('Parts replaced (spec 0051, DB)', () => {
+  // The seed test links part lines across the whole database, so the two Parts specs take turns
+  const lock = new Client({ connectionString: url });
   let db: PrismaClient;
   let analytics: AnalyticsNumbersService;
   const tag = Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -88,6 +91,8 @@ suite('Parts replaced (spec 0051, DB)', () => {
   ) => analytics.number('replaced', query, viewer(garageIds), me, now);
 
   beforeAll(async () => {
+    await lock.connect();
+    await lock.query('SELECT pg_advisory_lock(51)');
     db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
     analytics = new AnalyticsNumbersService(
       db as unknown as PrismaService,
@@ -193,7 +198,7 @@ suite('Parts replaced (spec 0051, DB)', () => {
         },
       },
     });
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await db.repairTicket.deleteMany({ where: { id: { in: tickets } } });
@@ -201,6 +206,7 @@ suite('Parts replaced (spec 0051, DB)', () => {
     await db.vehicle.deleteMany({ where: { id: { in: vehicles } } });
     await db.garage.deleteMany({ where: { id: { in: garages } } });
     await db.$disconnect();
+    await lock.end();
   });
 
   it('counts units of itemized lines on closed repairs, per garage and per model (AC-23, AC-24, AC-28)', async () => {
