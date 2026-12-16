@@ -60,9 +60,7 @@ describe('periodTrend (spec 0044 AC-17)', () => {
   it('puts a late night close on the Manila day ', () => {
     // 23:30 UTC on Oct 31 is Nov 1 in Manila
     const t = periodTrend(
-      [
-        use({ closedAt: new Date('2026-10-31T23:30:00Z') }),
-      ],
+      [use({ closedAt: new Date('2026-10-31T23:30:00Z') })],
       new Date('2026-10-31T16:00:00Z'),
       new Date('2026-11-02T16:00:00Z'),
     );
@@ -80,11 +78,7 @@ describe('the funnel', () => {
       { outcome: 'PICKED' },
       { outcome: 'SKIPPED' },
     ] as Parameters<typeof funnel>[0];
-    const f = funnel(offers, [
-      use({}),
-      use({}),
-      use({ followed: false }),
-    ]);
+    const f = funnel(offers, [use({}), use({}), use({ followed: false })]);
     expect(f).toEqual({
       suggested: 3,
       picked: 2,

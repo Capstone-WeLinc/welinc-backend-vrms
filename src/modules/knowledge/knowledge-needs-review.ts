@@ -11,11 +11,7 @@ import { loadUses, Use } from './knowledge-headline';
 // library filter, the guide page and the review list all read this.
 
 export type ReviewCode =
-  | 'UNSAFE'
-  | 'REVIEW_DATE'
-  | 'OFTEN_SKIPPED'
-  | 'REASON'
-  | 'RETIRED_TRUCKS';
+  'UNSAFE' | 'REVIEW_DATE' | 'OFTEN_SKIPPED' | 'REASON' | 'RETIRED_TRUCKS';
 
 export type ReviewReason = {
   code: ReviewCode;

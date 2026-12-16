@@ -2,11 +2,7 @@ import { KnowledgeEntryStatus, Prisma } from '@prisma/client';
 import type { PrismaService } from '../../shared/prisma.service';
 import type { SettingsService } from '../../settings/settings.service';
 import { Applies, countTrucks, loadFleet } from './knowledge-applies';
-import {
-  daysAgo,
-  usedSummary,
-  loadUses,
-} from './knowledge-headline';
+import { daysAgo, usedSummary, loadUses } from './knowledge-headline';
 import {
   loadNeedsReview,
   ReviewReason,

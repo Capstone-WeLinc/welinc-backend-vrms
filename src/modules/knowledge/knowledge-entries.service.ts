@@ -321,12 +321,7 @@ export class KnowledgeEntriesService {
     });
     if (!exists) throw new NotFoundException("This guide isn't available.");
     const [usage, groups] = await Promise.all([
-      loadUsage(
-        this.prisma,
-        id,
-        period,
-        resolveRange(period, custom),
-      ),
+      loadUsage(this.prisma, id, period, resolveRange(period, custom)),
       openChangeGroups(this.prisma, [id], 0),
     ]);
     const need = this.settings.get('knowledge.reason_repeat_count');

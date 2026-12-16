@@ -1,10 +1,5 @@
 import { FeedbackKind, OfferOutcome, Prisma } from '@prisma/client';
-import {
-  loadUses,
-  Period,
-  Range,
-  Use,
-} from './knowledge-headline';
+import { loadUses, Period, Range, Use } from './knowledge-headline';
 
 // Spec 0044 AC-17, 0051 AC-4: the Usage breakdown. Every row counts everything in the period, handled or
 // not; only Needs review reads open rows.
