@@ -2,12 +2,7 @@ import { KnowledgeEntryStatus, Prisma } from '@prisma/client';
 import type { PrismaService } from '../../shared/prisma.service';
 import type { SettingsService } from '../../settings/settings.service';
 import { Applies, countTrucks, loadFleet } from './knowledge-applies';
-import {
-  daysAgo,
-  headline,
-  headlineCounts,
-  loadUses,
-} from './knowledge-headline';
+import { daysAgo, usedSummary, loadUses } from './knowledge-headline';
 import {
   loadNeedsReview,
   ReviewReason,
@@ -77,8 +72,6 @@ export async function loadRowFacts(
       : new Map<string, ReviewReason[]>(),
     loadFleet(prisma),
   ]);
-  const repeatWindowDays = settings.get('knowledge.repeat_window_days');
-  const minUses = settings.get('knowledge.rate_min_uses');
   return entries.map((e) => {
     const applies: Applies = {
       models: e.truckModels,
@@ -95,10 +88,7 @@ export async function loadRowFacts(
       entry: e,
       applies,
       stats: stats.get(e.id)!,
-      uses: own.length,
-      headline: headline(own, minUses),
-      ...headlineCounts(own),
-      repeatWindowDays,
+      ...usedSummary(own),
       trucks: countTrucks(applies, fleet),
       review: review.get(e.id) ?? [],
     };
@@ -124,10 +114,8 @@ export function rowView(f: RowFacts, editor: boolean) {
       plates: f.applies.pins.filter((p) => !p.retired).map((p) => p.plate),
       trucks: f.trucks,
     },
-    fixedFirstTime: f.headline,
-    fixedFirstTimeCount: f.fixedFirstTimeCount,
-    ratedUses: f.ratedUses,
-    repeatWindowDays: f.repeatWindowDays,
+    uses: f.uses,
+    lastUsedAt: f.lastUsedAt,
     usualHours: f.stats.typicalHours ?? estimated,
     symptom: firstSentence(e.symptoms),
     partNames: e.parts.map((p) => p.name),
@@ -149,9 +137,10 @@ export function rowView(f: RowFacts, editor: boolean) {
   };
 }
 
-export type SortKey = 'used' | 'lowest_rate' | 'name' | 'updated' | 'seen';
+export type SortKey = 'used' | 'name' | 'updated' | 'seen';
 
-export function compareRows(sort: SortKey) {
+/** `lowest_rate` is gone from the menu; saved links still send it and get Most used (spec 0051 AC-2). */
+export function compareRows(sort: SortKey | 'lowest_rate') {
   const byName = (a: RowFacts, b: RowFacts) =>
     a.entry.name.localeCompare(b.entry.name, undefined, {
       sensitivity: 'base',
@@ -163,10 +152,6 @@ export function compareRows(sort: SortKey) {
     }
     if (sort === 'seen') {
       return b.stats.seenCount - a.stats.seenCount || byName(a, b);
-    }
-    if (sort === 'lowest_rate') {
-      // "Not enough uses yet" goes last (AC-8)
-      return (a.headline ?? 101) - (b.headline ?? 101) || byName(a, b);
     }
     return b.uses - a.uses || byName(a, b);
   };

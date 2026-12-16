@@ -5,18 +5,13 @@ import {
   Prisma,
 } from '@prisma/client';
 import type { SettingsService } from '../../settings/settings.service';
-import { counted, headline, loadUses, Use } from './knowledge-headline';
+import { loadUses, Use } from './knowledge-headline';
 
 // Spec 0044, AC-27: why a published guide needs review. Worked out when shown, never stored; the
 // library filter, the guide page and the review list all read this.
 
 export type ReviewCode =
-  | 'UNSAFE'
-  | 'REVIEW_DATE'
-  | 'LOW_RATE'
-  | 'OFTEN_SKIPPED'
-  | 'REASON'
-  | 'RETIRED_TRUCKS';
+  'UNSAFE' | 'REVIEW_DATE' | 'OFTEN_SKIPPED' | 'REASON' | 'RETIRED_TRUCKS';
 
 export type ReviewReason = {
   code: ReviewCode;
@@ -28,16 +23,12 @@ export type ReviewReason = {
 };
 
 export type ReviewRules = {
-  minUses: number;
-  warnPercent: number;
   skipMinOffers: number;
   skipWarnPercent: number;
   reasonRepeat: number;
 };
 
 export const reviewRules = (settings: SettingsService): ReviewRules => ({
-  minUses: settings.get('knowledge.rate_min_uses'),
-  warnPercent: settings.get('knowledge.rate_warn_percent'),
   skipMinOffers: settings.get('knowledge.skip_min_offers'),
   skipWarnPercent: settings.get('knowledge.skip_warn_percent'),
   reasonRepeat: settings.get('knowledge.reason_repeat_count'),
@@ -108,17 +99,6 @@ export function needsReview(
       text: `Review date passed (${dayMonth(facts.reviewBy)})`,
       count: 1,
       since: facts.reviewBy,
-    });
-  }
-
-  const recent = facts.uses.filter((u) => u.closedAt >= windowStart);
-  const rate = headline(recent, rules.minUses);
-  if (rate !== null && rate <= rules.warnPercent) {
-    out.push({
-      code: 'LOW_RATE',
-      text: `Fixed first time dropped to ${rate}%`,
-      count: recent.filter(counted).length,
-      since: windowStart,
     });
   }
 

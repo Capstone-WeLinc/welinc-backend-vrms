@@ -6,8 +6,8 @@ import {
 } from '@prisma/client';
 import type { SettingsService } from '../../settings/settings.service';
 import {
-  headline,
-  headlineCounts,
+  usedLabel,
+  usedSummary,
   loadUses,
   Period,
   periodStart,
@@ -68,7 +68,6 @@ export async function loadDetailSignals(
   editor: boolean,
   period: Period,
 ) {
-  const minUses = settings.get('knowledge.rate_min_uses');
   const [usesMap, unsafe, review, waiting, appliesTo] = await Promise.all([
     loadUses(db, [entryId], periodStart(period)),
     db.knowledgeFeedback.findFirst({
@@ -112,20 +111,12 @@ export async function loadDetailSignals(
     loadTruckCount(db, entryId),
   ]);
   const uses = usesMap.get(entryId) ?? [];
-  const percent = headline(uses, minUses);
+  const used = usedSummary(uses);
   return {
     headline: {
-      percent,
-      ...headlineCounts(uses),
-      uses: headlineCounts(uses).ratedUses,
-      fixedFirstTime: headlineCounts(uses).fixedFirstTimeCount,
-      repeatWindowDays: settings.get('knowledge.repeat_window_days'),
-      minUses,
+      ...used,
       period,
-      label:
-        percent === null
-          ? 'Not enough uses yet'
-          : `${percent}% fixed first time`,
+      label: usedLabel(used.uses),
     },
     appliesToCount: appliesTo,
     // The red strip, for everyone: the fix stays visible and linkable

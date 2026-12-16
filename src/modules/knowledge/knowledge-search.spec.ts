@@ -1,10 +1,10 @@
 import { FeedbackKind, FixFeedbackReason, OfferOutcome } from '@prisma/client';
 import { Applies, bucket, matchesModel } from './knowledge-applies';
-import { headline, Use } from './knowledge-headline';
+import { Use } from './knowledge-headline';
 import { needsReview, ReviewFacts } from './knowledge-needs-review';
 import { queryUnits } from './knowledge-query';
 
-// Spec 0044: the headline (AC-20), the query (AC-11, AC-12), Applies to (AC-43) and Needs review
+// Spec 0044: the query (AC-11, AC-12), Applies to (AC-43) and Needs review
 // (AC-27).
 
 const use = (extra: Partial<Use> = {}): Use => ({
@@ -13,29 +13,7 @@ const use = (extra: Partial<Use> = {}): Use => ({
   ticketId: 't',
   closedAt: new Date('2026-12-01'),
   followed: true,
-  returned: false,
-  repeated: false,
   ...extra,
-});
-
-describe('headline', () => {
-  it('shows nothing below the minimum, not counting uses not followed', () => {
-    const uses = [use(), use(), use(), use(), use({ followed: false })];
-    expect(headline(uses, 5)).toBeNull();
-  });
-
-  it('takes returns and repeats off, rounding down, and counts a null tick', () => {
-    const uses = [
-      use(),
-      use(),
-      use(),
-      use({ followed: null }),
-      use({ returned: true }),
-      use({ repeated: true }),
-      use({ followed: false, returned: true }),
-    ];
-    expect(headline(uses, 5)).toBe(66);
-  });
 });
 
 describe('queryUnits', () => {
@@ -100,8 +78,6 @@ describe('Applies to', () => {
 describe('needsReview', () => {
   const now = new Date('2026-12-06');
   const rules = {
-    minUses: 5,
-    warnPercent: 70,
     skipMinOffers: 5,
     skipWarnPercent: 50,
     reasonRepeat: 3,
@@ -128,7 +104,7 @@ describe('needsReview', () => {
   const codes = (f: ReviewFacts) =>
     needsReview(f, rules, now).map((r) => r.code);
 
-  it('is quiet for a healthy guide', () => {
+  it('is quiet for a healthy guide, even when its repairs came back (0051 AC-5)', () => {
     expect(codes(facts({ uses: [use(), use(), use(), use(), use()] }))).toEqual(
       [],
     );
@@ -137,7 +113,7 @@ describe('needsReview', () => {
   it('lists every warning in words, unsafe first', () => {
     const bad = facts({
       reviewBy: new Date('2026-12-01T04:00:00Z'),
-      uses: Array.from({ length: 5 }, (_, i) => use({ returned: i < 3 })),
+      uses: Array.from({ length: 5 }, () => use()),
       offers: [1, 2, 3, 4, 5].map((i) =>
         offer(i < 4 ? OfferOutcome.SKIPPED : OfferOutcome.PICKED),
       ),
@@ -150,7 +126,6 @@ describe('needsReview', () => {
     expect(needsReview(bad, rules, now).map((r) => r.text)).toEqual([
       'Flagged unsafe',
       'Review date passed (1 Dec)',
-      'Fixed first time dropped to 40%',
       'Mechanics often skip this guide',
       "3 said it's out of date",
       'Applies only to retired trucks',

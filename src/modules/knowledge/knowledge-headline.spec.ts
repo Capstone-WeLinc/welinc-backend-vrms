@@ -1,7 +1,8 @@
 import {
   customRangeError,
-  headlineCounts,
   resolveRange,
+  usedLabel,
+  usedSummary,
   Use,
 } from './knowledge-headline';
 
@@ -11,23 +12,27 @@ const use = (over: Partial<Use> = {}): Use => ({
   ticketId: 't',
   closedAt: new Date('2026-11-10T00:00:00Z'),
   followed: true,
-  returned: false,
-  repeated: false,
   ...over,
 });
 
-describe('headlineCounts', () => {
-  it('gives the counts behind the percentage, leaving out unfollowed uses', () => {
+describe('usedSummary', () => {
+  it('counts every use, followed or not, with the newest close', () => {
     const uses = [
       use(),
-      use(),
-      use({ returned: true }),
-      use({ followed: false }),
+      use({ followed: false, closedAt: new Date('2026-11-20T00:00:00Z') }),
+      use({ followed: null }),
     ];
-    expect(headlineCounts(uses)).toEqual({
-      ratedUses: 3,
-      fixedFirstTimeCount: 2,
+    expect(usedSummary(uses)).toEqual({
+      uses: 3,
+      lastUsedAt: new Date('2026-11-20T00:00:00Z'),
     });
+    expect(usedSummary([])).toEqual({ uses: 0, lastUsedAt: null });
+  });
+
+  it('words the count', () => {
+    expect(usedLabel(0)).toBe('Not used yet');
+    expect(usedLabel(1)).toBe('Used on 1 repair');
+    expect(usedLabel(23)).toBe('Used on 23 repairs');
   });
 });
 

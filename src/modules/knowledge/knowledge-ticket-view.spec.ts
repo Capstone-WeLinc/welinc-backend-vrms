@@ -40,7 +40,6 @@ describe('loadTicketKnowledge (spec 0044 AC-23, AC-24, AC-35)', () => {
         ],
         addedLineIds: new Set(['p1']),
         costs: false,
-        minUses: 5,
         minSamples: 3,
       },
     );
@@ -51,7 +50,7 @@ describe('loadTicketKnowledge (spec 0044 AC-23, AC-24, AC-35)', () => {
     expect(out.get('i1')).toMatchObject({
       knowledgeVersion: 3,
       knowledgeLatestVersion: 4,
-      knowledgeHeadline: { percent: null, label: 'Not enough uses yet' },
+      knowledgeHeadline: { uses: 0, label: 'Not used yet' },
       knowledgeUnsafe: { note: 'Jack slipped' },
     });
     expect(out.get('i1')!.knowledgeParts[0]).toEqual({
