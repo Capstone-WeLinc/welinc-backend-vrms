@@ -238,6 +238,15 @@ export class TicketPartView {
 
   @ApiProperty()
   subtotal!: number;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    format: 'uuid',
+    description:
+      'Spec 0051: the Parts list value; null when typed and not on the list',
+  })
+  partId!: string | null;
 }
 
 /** What the caller may do on this ticket, so the web app never guesses. */
@@ -349,6 +358,8 @@ export class HoldPartView {
   @ApiProperty() name!: string;
   @ApiProperty() quantity!: number;
   @ApiProperty({ type: String, nullable: true }) supplier!: string | null;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid' })
+  partId!: string | null;
 }
 
 /** Spec 0049: the open hold on the single ticket answer, with what the caller may do. */

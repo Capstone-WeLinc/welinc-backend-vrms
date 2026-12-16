@@ -10,12 +10,15 @@ import {
   daysBetween,
   dueResultSql,
   MAKE_MODEL,
+  MODEL_KEY,
+  modelOfTicket,
   ticketWhere,
 } from '../reports/report-definitions/ticket-sql';
 import type {
   AiRollup,
   AnalyticsChoice,
   AnalyticsGuideRow,
+  AnalyticsModelChoice,
   AnalyticsTruckRow,
   TicketNumberKey,
   TicketRollup,
@@ -31,6 +34,8 @@ export type FactsContext = {
   previousTo: Date;
   garageId?: string;
   categoryId?: string;
+  // Spec 0051, AC-18: a truck model key
+  modelKey?: string;
   dueSoonHours: number;
   now: Date;
   showCosts: boolean;
@@ -62,6 +67,7 @@ export function factsSql(ctx: FactsContext): Prisma.Sql {
       filters: {
         ...(ctx.garageId ? { garageId: [ctx.garageId] } : {}),
         ...(ctx.categoryId ? { categoryId: [ctx.categoryId] } : {}),
+        ...(ctx.modelKey ? { model: [ctx.modelKey] } : {}),
       },
     }),
   ]);
@@ -103,6 +109,7 @@ export function aiFactsSql(ctx: FactsContext): Prisma.Sql {
   if (ctx.categoryId) {
     parts.push(Prisma.sql`ri.category_id = ${ctx.categoryId}::uuid`);
   }
+  if (ctx.modelKey) parts.push(modelOfTicket([ctx.modelKey]));
   return Prisma.sql`SELECT
     s.id AS suggestion_id,
     s.shown_at,
@@ -277,6 +284,32 @@ export async function queryTicketTrucks(
     LIMIT 7`;
 }
 
+/**
+ * Spec 0051, AC-20: one row per truck model (the model key) over the current window, with its
+ * repair rollup; the caller measures it like the headline. Trucks are those repaired in it.
+ */
+export type ModelTicketRollupRow = TicketRollup & {
+  key: string;
+  label: string;
+  trucks: number;
+};
+
+export async function queryTicketModelRollups(
+  tx: Prisma.TransactionClient,
+  ctx: FactsContext,
+): Promise<ModelTicketRollupRow[]> {
+  return tx.$queryRaw<ModelTicketRollupRow[]>`
+    SELECT
+      ${MODEL_KEY} AS "key",
+      mode() WITHIN GROUP (ORDER BY ${MAKE_MODEL}) AS "label",
+      COUNT(DISTINCT f.vehicle_id)::int AS "trucks",
+      ${ROLLUP_COLUMNS}
+    FROM (${factsSql(ctx)}) f
+    JOIN vehicles v ON v.id = f.vehicle_id
+    WHERE f.is_current
+    GROUP BY ${MODEL_KEY}`;
+}
+
 export async function queryAiWindowRollups(
   tx: Prisma.TransactionClient,
   ctx: FactsContext,
@@ -368,7 +401,11 @@ export async function queryAnalyticsChoices(
   scope: Prisma.Sql,
   // Spec 0046, AC-21: a limited caller's garages; null lists every garage
   garageIds: readonly string[] | null = null,
-): Promise<{ garages: AnalyticsChoice[]; issueTypes: AnalyticsChoice[] }> {
+): Promise<{
+  garages: AnalyticsChoice[];
+  issueTypes: AnalyticsChoice[];
+  models: AnalyticsModelChoice[];
+}> {
   const theirs =
     garageIds === null
       ? Prisma.sql`TRUE`
@@ -401,5 +438,30 @@ export async function queryAnalyticsChoices(
            AND ${scope}
        )
     ORDER BY c.sort_order ASC, c.name ASC`;
-  return { garages, issueTypes };
+  // Spec 0051, AC-18: models with an active truck in the viewer's garages, or a closed repair
+  // in their scope; `trucks` counts the active trucks
+  const vehicleTheirs =
+    garageIds === null
+      ? Prisma.sql`TRUE`
+      : garageIds.length === 0
+        ? Prisma.sql`FALSE`
+        : Prisma.sql`v.garage_id IN (${Prisma.join(
+            garageIds.map((id) => Prisma.sql`${id}::uuid`),
+          )})`;
+  const models = await tx.$queryRaw<AnalyticsModelChoice[]>`
+    SELECT
+      ${MODEL_KEY} AS "id",
+      mode() WITHIN GROUP (ORDER BY ${MAKE_MODEL}) AS "name",
+      COUNT(*) FILTER (
+        WHERE v.is_active = TRUE AND v.deleted_at IS NULL AND ${vehicleTheirs}
+      )::int AS "trucks"
+    FROM vehicles v
+    WHERE (v.is_active = TRUE AND v.deleted_at IS NULL AND ${vehicleTheirs})
+       OR EXISTS (
+         SELECT 1 FROM repair_tickets t
+         WHERE t.vehicle_id = v.id AND t.repair_status = 'CLOSED' AND ${scope}
+       )
+    GROUP BY ${MODEL_KEY}
+    ORDER BY mode() WITHIN GROUP (ORDER BY ${MAKE_MODEL}) ASC`;
+  return { garages, issueTypes, models };
 }

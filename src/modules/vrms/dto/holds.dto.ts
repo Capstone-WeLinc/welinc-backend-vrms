@@ -40,6 +40,16 @@ export class HoldPartDto {
   @IsString()
   @MaxLength(200)
   supplier?: string;
+
+  // Spec 0051, AC-12: the Parts list value picked; left out, an exact name links by itself
+  @ApiProperty({
+    required: false,
+    format: 'uuid',
+    description: 'A part list value',
+  })
+  @IsOptional()
+  @IsUUID()
+  partId?: string;
 }
 
 /** POST /vrms/repairs/:id/holds (AC-5). */

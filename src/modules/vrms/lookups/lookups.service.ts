@@ -12,7 +12,8 @@ import type {
   CreateLookupValueDto,
   UpdateLookupValueDto,
 } from '../dto/lookup-value.dto';
-import { isLookupList, isSyncedList } from './lookup-lists';
+import { linkUnlinkedParts } from '../parts/part-link';
+import { isLookupList, isSyncedList, PART_LIST } from './lookup-lists';
 import { lookupNameKey } from './lookup-name';
 
 const DUPLICATE = 'That name is already in the list.';
@@ -99,6 +100,10 @@ export class LookupsService {
           select: valueSelect,
         });
         await this.logChange(tx, created.id, 'CREATE', null, created, user);
+        // Spec 0051, AC-14: part lines typed with this name link to it
+        if (list === PART_LIST) {
+          await linkUnlinkedParts(tx, { id: created.id, nameKey });
+        }
         return created;
       }),
     );
@@ -169,6 +174,13 @@ export class LookupsService {
             updated,
             user,
           );
+        }
+        // Spec 0051, AC-14: a renamed or brought back part picks up lines typed with its name
+        if (list === PART_LIST && updated.isActive && (renamed || switched)) {
+          await linkUnlinkedParts(tx, {
+            id,
+            nameKey: lookupNameKey(updated.name),
+          });
         }
         return updated;
       }),

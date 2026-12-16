@@ -24,6 +24,7 @@ import {
   queryAnalyticsChoices,
   queryTicketGarageRollups,
   queryTicketIssueTypeRollups,
+  queryTicketModelRollups,
   queryTicketStepRollups,
   queryTicketTrucks,
   queryTicketWindowRollups,
@@ -42,6 +43,7 @@ import {
   type AnalyticsChoices,
   type AnalyticsGarageRow,
   type AnalyticsIssueTypeRow,
+  type AnalyticsModelRow,
   type AnalyticsNumberDetail,
   type AnalyticsNumberSummary,
   type AnalyticsNumbersResponse,
@@ -58,6 +60,17 @@ import {
   type AnalyticsBucket,
   type DateStep,
 } from './analytics-period';
+import {
+  buildPartsSeries,
+  queryKeepOnHand,
+  queryLumpSumRepairs,
+  queryPartsGarages,
+  queryPartsModels,
+  queryPartsStepRollups,
+  queryPartsWindowRollups,
+  queryTopParts,
+  type PartsRollup,
+} from './analytics-parts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -118,7 +131,9 @@ export class AnalyticsNumbersService {
     const minRepairs = this.settings.get('analytics.min_repairs');
     const aiEnabled = this.settings.isModuleOn('ai');
     const keys = visibleNumberKeys({ showCosts: ctx.showCosts, aiEnabled });
-    const ticketKeys = keys.filter((k): k is TicketNumberKey => k !== 'ai');
+    const ticketKeys = keys.filter(
+      (k): k is TicketNumberKey => k !== 'ai' && k !== 'replaced',
+    );
     const ticketBuckets = [
       ...new Set(
         ticketKeys.map((k) => pickBucket(k, resolved.from, resolved.to)),
@@ -162,7 +177,24 @@ export class AnalyticsNumbersService {
         aiData = { windows, steps, byStep };
       }
 
-      return { ticketWindows, ticketSteps, aiData };
+      // Spec 0051, AC-23: Parts replaced, a total like Repairs closed
+      const partsSteps = buildSteps(
+        resolved.from,
+        resolved.to,
+        pickBucket('replaced', resolved.from, resolved.to),
+      );
+      const partsData = {
+        windows: await queryPartsWindowRollups(tx, ctx),
+        steps: partsSteps,
+        byStep: await queryPartsStepRollups(
+          tx,
+          ctx,
+          stepBounds(partsSteps),
+          true,
+        ),
+      };
+
+      return { ticketWindows, ticketSteps, aiData, partsData };
     });
 
     const numbers: AnalyticsNumberSummary[] = keys.map((key) => {
@@ -188,6 +220,18 @@ export class AnalyticsNumbersService {
           previous: prev.value,
           previousSample: prev.sample,
           trend,
+        };
+      }
+
+      if (key === 'replaced') {
+        const { windows, steps, byStep } = data.partsData;
+        return {
+          key,
+          value: windows.current.units,
+          sample: windows.current.repairs,
+          previous: windows.previous.units,
+          previousSample: windows.previous.repairs,
+          trend: steps.map((_, i) => byStep.get(i + 1)?.units ?? 0),
         };
       }
 
@@ -365,6 +409,71 @@ export class AnalyticsNumbersService {
       });
     }
 
+    if (key === 'replaced') {
+      const repeatDays = this.settings.get('tickets.repeat_repair_days');
+      return this.readOnly(async (tx) => {
+        const windows = await queryPartsWindowRollups(tx, ctx);
+        const curByStep = await queryPartsStepRollups(
+          tx,
+          ctx,
+          stepBounds(currentSteps),
+          true,
+        );
+        const prevByStep = await queryPartsStepRollups(
+          tx,
+          ctx,
+          stepBounds(previousSteps),
+          false,
+        );
+        const garageRows = await queryPartsGarages(tx, ctx);
+        const models = await queryPartsModels(tx, ctx);
+        const topParts = await queryTopParts(tx, ctx, repeatDays, minRepairs);
+        const lumpSumRepairs = await queryLumpSumRepairs(tx, ctx);
+        const keep = await queryKeepOnHand(tx, ctx);
+
+        const previousOf = new Map<string, PartsRollup>(
+          garageRows.filter((g) => !g.is_current).map((g) => [g.id, g]),
+        );
+        const garages: AnalyticsGarageRow[] = sortBreakdownRows(
+          key,
+          garageRows
+            .filter((g) => g.is_current)
+            .map((g) => ({
+              id: g.id,
+              name: g.name,
+              value: g.units,
+              sample: g.repairs,
+              previous: previousOf.get(g.id)?.units ?? 0,
+              previousSample: previousOf.get(g.id)?.repairs ?? 0,
+            })),
+        );
+        return {
+          period: resolved.range,
+          minRepairs,
+          bucket,
+          value: windows.current.units,
+          sample: windows.current.repairs,
+          previous: windows.previous.units,
+          previousSample: windows.previous.repairs,
+          series: buildPartsSeries(
+            currentSteps,
+            curByStep,
+            previousSteps,
+            prevByStep,
+          ),
+          garages,
+          issueTypes: [],
+          trucks: [],
+          models,
+          repeatDays,
+          topParts,
+          keepOnHand: keep.rows,
+          lumpSumRepairs,
+          keepOnHandLumpSumRepairs: keep.lumpSumRepairs,
+        };
+      });
+    }
+
     return this.readOnly(async (tx) => {
       const windows = await queryTicketWindowRollups(tx, ctx);
       const curByStep = await queryTicketStepRollups(
@@ -382,6 +491,8 @@ export class AnalyticsNumbersService {
       const garageRows = await queryTicketGarageRollups(tx, ctx);
       const issueTypeRows = await queryTicketIssueTypeRollups(tx, ctx);
       const trucks = await queryTicketTrucks(tx, ctx, key);
+      const modelRows =
+        key === 'repeat' ? await queryTicketModelRollups(tx, ctx) : [];
 
       const cur = measureTicketNumber(
         key,
@@ -452,6 +563,32 @@ export class AnalyticsNumbersService {
         }),
       ).slice(0, 7);
 
+      // Spec 0051, AC-20 and AC-32: By truck model, worst first, too few last, top 7
+      const models: AnalyticsModelRow[] = sortBreakdownRows(
+        key,
+        modelRows.map((row) => {
+          const m = measureTicketNumber(key, row, minRepairs);
+          return {
+            key: row.key,
+            name: row.label,
+            label: row.label,
+            trucks: row.trucks,
+            value: m.value,
+            sample: m.sample,
+            count: row.repeatTickets,
+          };
+        }),
+      )
+        .slice(0, 7)
+        .map((row) => ({
+          key: row.key,
+          label: row.label,
+          trucks: row.trucks,
+          value: row.value,
+          sample: row.sample,
+          count: row.count,
+        }));
+
       return {
         period: resolved.range,
         minRepairs,
@@ -464,6 +601,7 @@ export class AnalyticsNumbersService {
         garages,
         issueTypes,
         trucks,
+        ...(key === 'repeat' ? { models } : {}),
         ...(key === 'first'
           ? { repeatDays: this.settings.get('tickets.repeat_repair_days') }
           : {}),
@@ -497,6 +635,7 @@ export class AnalyticsNumbersService {
       'ticket.costs.view',
       'ticket.outsource.costs',
     ]);
+    const modelKey = parseOptionalString(query.model, 'BAD_FILTER', 'model');
     return {
       resolved,
       ctx: {
@@ -506,6 +645,7 @@ export class AnalyticsNumbersService {
         previousTo: resolved.previousTo,
         garageId,
         categoryId,
+        modelKey: modelKey?.toLowerCase(),
         dueSoonHours: this.settings.get('tickets.due_soon_hours'),
         now,
         showCosts,

@@ -228,6 +228,7 @@ describe('sortBreakdownRows and visibleNumberKeys', () => {
       'spend',
       'repeat',
       'first',
+      'replaced',
       'ai',
     ]);
     expect(visibleNumberKeys({ showCosts: false, aiEnabled: false })).toEqual([
@@ -236,6 +237,7 @@ describe('sortBreakdownRows and visibleNumberKeys', () => {
       'ontime',
       'repeat',
       'first',
+      'replaced',
     ]);
   });
 });

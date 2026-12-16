@@ -69,6 +69,7 @@ export const completedRepairs: ReportDefinition = {
     'vehicleId',
     'mechanicId',
     'categoryId',
+    'model',
     'sourcing',
     'verifiedBy',
     'dueResult',
