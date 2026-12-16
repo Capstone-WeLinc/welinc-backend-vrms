@@ -626,12 +626,16 @@ model RepairPart {
   quantity             Int      @default(1)
   subtotal             Decimal  @db.Decimal(10, 2) // unitCost * quantity, stored for reporting
   knowledgeEntryPartId String?  @map("knowledge_entry_part_id") @db.Uuid // spec 0044: the fix part line it came from
+  // Spec 0051, AC-10: the Parts list value this line is; the typed text stays as it was
+  partId               String?  @map("part_id") @db.Uuid
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   repairTicket       RepairTicket        @relation(fields: [repairTicketId], references: [id], onDelete: Cascade)
   knowledgeEntryPart KnowledgeEntryPart? @relation(fields: [knowledgeEntryPartId], references: [id], onDelete: SetNull)
+  part               LookupValue?        @relation(fields: [partId], references: [id], onDelete: Restrict)
 
   @@index([knowledgeEntryPartId])
+  @@index([partId])
   @@map("repair_parts")
 }
 
@@ -1186,6 +1190,8 @@ model LookupValue {
   transferRequests TransferRequest[]
   outsourcedJobs   OutsourcedJob[]
   holds            TicketHold[]
+  repairParts      RepairPart[]
+  holdParts        TicketHoldPart[]
 
   @@unique([list, nameKey])
   @@unique([list, code])
@@ -1874,10 +1880,14 @@ model TicketHoldPart {
   repairPartId String?   @map("repair_part_id") @db.Uuid
   addedAt      DateTime? @map("added_at") @db.Timestamptz(6)
   dismissedAt  DateTime? @map("dismissed_at") @db.Timestamptz(6)
+  // Spec 0051, AC-10: the Parts list value this line is; the typed name stays as it was
+  partId       String?   @map("part_id") @db.Uuid
 
-  hold TicketHold @relation(fields: [holdId], references: [id], onDelete: Cascade)
+  hold TicketHold   @relation(fields: [holdId], references: [id], onDelete: Cascade)
+  part LookupValue? @relation(fields: [partId], references: [id], onDelete: Restrict)
 
   @@index([holdId])
+  @@index([partId])
   @@map("ticket_hold_parts")
 }
 

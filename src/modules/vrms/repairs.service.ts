@@ -98,6 +98,7 @@ import {
   unlockEvent,
   whoName,
 } from './audit-events';
+import { resolvePartLinks } from './parts/part-link';
 import { ticketTotal } from './ticket-total';
 import {
   type ApprovalPolicy,
@@ -2157,18 +2158,28 @@ export class RepairsService {
       quantity: number;
       subtotal: number;
       knowledgeEntryPartId: string | null;
+      partId: string | null;
     }[] = [];
 
     if (dto.isLumpSum) {
       partsCost = dto.partsCost ?? Number(ticket.partsCost ?? 0);
     } else {
-      partsData = dto.parts!.map((p) => ({
+      // Spec 0051, AC-11: each line's Parts list link; a value retired since stays on its ticket
+      const links = await resolvePartLinks(
+        this.prisma,
+        dto.parts!.map((p) => ({ partId: p.partId, text: p.description })),
+        new Set(
+          ticket.repairParts.flatMap((p) => (p.partId ? [p.partId] : [])),
+        ),
+      );
+      partsData = dto.parts!.map((p, i) => ({
         repairTicketId: id,
-        description: p.description,
+        description: links[i].text,
         unitCost: p.unitCost,
         quantity: p.quantity,
         subtotal: p.unitCost * p.quantity,
         knowledgeEntryPartId: p.knowledgeEntryPartId ?? null,
+        partId: links[i].partId,
       }));
       await this.assertFixParts(
         id,
@@ -2909,6 +2920,8 @@ export class RepairsService {
           subtotal: Number(p.subtotal),
           // Spec 0044 AC-24: the fix part line it came from, kept when costs are edited
           knowledgeEntryPartId: p.knowledgeEntryPartId,
+          // Spec 0051, AC-12: the Parts list value, sent back on save like the fix part line
+          partId: p.partId,
         })),
       };
     }

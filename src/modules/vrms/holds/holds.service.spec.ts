@@ -75,6 +75,12 @@ type Opts = {
   onTicket?: string[];
   hold?: Record<string, unknown> | null;
   reason?: { id: string; name: string; code: string | null } | null;
+  partValues?: {
+    id: string;
+    name: string;
+    nameKey: string;
+    isActive: boolean;
+  }[];
   takeCount?: number;
   holdCount?: number;
 };
@@ -165,6 +171,8 @@ function setup(opts: Opts = {}) {
             : opts.reason,
         ),
       ),
+      // Spec 0051: the Parts list values part lines may link to
+      findMany: jest.fn(() => Promise.resolve(opts.partValues ?? [])),
     },
     $transaction: jest.fn((run: (t: typeof tx) => unknown) => run(tx)),
   };
@@ -272,6 +280,44 @@ describe('HoldsService.start (AC-5, AC-6, AC-7, AC-11)', () => {
       expect.objectContaining({ type: 'hold.requested', ticketId: 't1' }),
     ]);
     expect(now).toBeGreaterThan(0);
+  });
+
+  it('links hold parts to the Parts list: a typed name by itself, a picked value fills an empty name (spec 0051, AC-11)', async () => {
+    const { service, created } = setup({
+      partValues: [
+        {
+          id: 'p-disc',
+          name: 'Clutch disc',
+          nameKey: 'clutch disc',
+          isActive: true,
+        },
+        {
+          id: 'p-pads',
+          name: 'Brake pads',
+          nameKey: 'brake pads',
+          isActive: true,
+        },
+      ],
+    });
+    await service.start(
+      't1',
+      startBody({
+        parts: [
+          { name: ' brake PADS ', quantity: 2 },
+          { name: '', quantity: 1, partId: 'p-disc' },
+          { name: 'Pads, brake', quantity: 1 },
+        ],
+      }),
+      jun,
+      defaultAbility(jun),
+    );
+    expect(created[0].parts).toEqual({
+      create: [
+        { name: 'brake PADS', quantity: 2, supplier: null, partId: 'p-pads' },
+        { name: 'Clutch disc', quantity: 1, supplier: null, partId: 'p-disc' },
+        { name: 'Pads, brake', quantity: 1, supplier: null, partId: null },
+      ],
+    });
   });
 
   it('a queued phone hold starts at its clockAt, and the date is judged against it', async () => {

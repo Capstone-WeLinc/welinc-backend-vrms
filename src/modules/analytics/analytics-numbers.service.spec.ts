@@ -71,6 +71,7 @@ describe('AnalyticsNumbersService rules (spec 0043)', () => {
       'spend',
       'repeat',
       'first',
+      'replaced',
       'ai',
     ]);
   });
@@ -162,7 +163,7 @@ describe('AnalyticsNumbersService rules (spec 0043)', () => {
     });
   });
 
-  it('attaches repeatDays only to first and guides only to ai', async () => {
+  it('attaches repeatDays only to first and replaced, and guides only to ai', async () => {
     const { service } = setup();
     const admin = ability(
       'analytics.view',
@@ -173,6 +174,19 @@ describe('AnalyticsNumbersService rules (spec 0043)', () => {
     const first = await service.number('first', {}, admin, ME, now);
     expect(first.repeatDays).toBe(30);
     expect(first.guides).toBeUndefined();
+
+    // Spec 0051, AC-32: and to replaced, with its own lists; a total always has a value
+    const replaced = await service.number('replaced', {}, admin, ME, now);
+    expect(replaced).toMatchObject({
+      value: 0,
+      previous: 0,
+      repeatDays: 30,
+      models: [],
+      topParts: [],
+      keepOnHand: [],
+      lumpSumRepairs: 0,
+      keepOnHandLumpSumRepairs: 0,
+    });
 
     const ai = await service.number('ai', {}, admin, ME, now);
     expect(ai.guides).toEqual([]);

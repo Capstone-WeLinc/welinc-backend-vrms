@@ -11,6 +11,7 @@ export const NUMBER_KEYS = [
   'spend',
   'repeat',
   'first',
+  'replaced',
   'ai',
 ] as const;
 export type NumberKey = (typeof NUMBER_KEYS)[number];

@@ -47,6 +47,7 @@ function setup(
       ),
     },
     lookupValueChange: { create: jest.fn().mockResolvedValue({}) },
+    $executeRaw: jest.fn().mockResolvedValue(0),
   };
   const prisma = {
     $transaction: jest.fn((run: (c: typeof tx) => unknown) => run(tx)),
@@ -80,6 +81,32 @@ describe('LookupsService', () => {
     const out = await service.create('corporation', { name: 'Reefer' }, admin);
     expect(out.sortOrder).toBe(70);
     expect(actions(tx)).toEqual(['CREATE']);
+  });
+
+  it('links typed part lines when a part is added, renamed or brought back, never when retired (spec 0051, AC-14)', async () => {
+    const part = { id: 'v1', name: 'Fan belt', isActive: true, code: null };
+    const runs: [
+      Partial<typeof part>,
+      { name?: string; isActive?: boolean },
+    ][] = [
+      [{}, { name: 'Drive belt' }],
+      [{ isActive: false }, { isActive: true }],
+    ];
+    const added = setup();
+    await added.service.create('part', { name: 'Fan belt' }, admin);
+    // Cost lines, then hold parts
+    expect(added.tx.$executeRaw).toHaveBeenCalledTimes(2);
+    for (const [over, dto] of runs) {
+      const s = setup({ current: { ...part, ...over } });
+      await s.service.update('part', 'v1', dto, admin);
+      expect(s.tx.$executeRaw).toHaveBeenCalledTimes(2);
+    }
+    const retired = setup({ current: part });
+    await retired.service.update('part', 'v1', { isActive: false }, admin);
+    expect(retired.tx.$executeRaw).not.toHaveBeenCalled();
+    const other = setup();
+    await other.service.create('corporation', { name: 'Reefer' }, admin);
+    expect(other.tx.$executeRaw).not.toHaveBeenCalled();
   });
 
   it('refuses to add or change a vehicle type, which VMMS owns (409 LOOKUP_SYNCED)', async () => {

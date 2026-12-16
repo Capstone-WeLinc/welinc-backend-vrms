@@ -75,18 +75,20 @@ export class HoldPartsService {
     }
     const offered = await this.prisma.ticketHoldPart.findMany({
       where: { id: { in: wanted }, ...partsToAddWhere(id) },
-      select: { id: true, name: true },
+      select: { id: true, name: true, partId: true },
     });
     if (offered.length !== wanted.length) {
       throw holdInvalid({
         lines: 'A part is not waiting to be added on this ticket',
       });
     }
-    const names = new Map(offered.map((p) => [p.id, p.name]));
+    const byId = new Map(offered.map((p) => [p.id, p]));
 
     const newLines = dto.lines.map((line) => ({
       holdPartId: line.holdPartId,
-      description: names.get(line.holdPartId)!,
+      description: byId.get(line.holdPartId)!.name,
+      // Spec 0051, AC-11: the cost line keeps the hold part's Parts list link
+      partId: byId.get(line.holdPartId)!.partId,
       unitCost: line.unitCost,
       quantity: line.quantity,
       subtotal: line.unitCost * line.quantity,
@@ -148,6 +150,7 @@ export class HoldPartsService {
             unitCost: line.unitCost,
             quantity: line.quantity,
             subtotal: line.subtotal,
+            partId: line.partId,
           },
           select: { id: true },
         });

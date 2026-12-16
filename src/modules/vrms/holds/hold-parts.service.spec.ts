@@ -44,7 +44,7 @@ type Opts = {
   status?: RepairStatus;
   isUnlocked?: boolean;
   isLumpSum?: boolean;
-  offered?: { id: string; name: string }[];
+  offered?: { id: string; name: string; partId?: string | null }[];
   takeCount?: number;
   partCount?: number;
 };
@@ -110,8 +110,8 @@ function setup(opts: Opts = {}) {
       findMany: jest.fn(() =>
         Promise.resolve(
           opts.offered ?? [
-            { id: P1, name: 'Brake pads' },
-            { id: P2, name: 'Rotor' },
+            { id: P1, name: 'Brake pads', partId: 'p-pads' },
+            { id: P2, name: 'Rotor', partId: null },
           ],
         ),
       ),
@@ -166,6 +166,8 @@ describe('HoldPartsService.add (AC-18)', () => {
         unitCost: 250,
         quantity: 2,
         subtotal: 500,
+        // Spec 0051, AC-11: the hold part's Parts list link comes along
+        partId: 'p-pads',
       },
     ]);
     // The old 500 plus the new 500, labour 300

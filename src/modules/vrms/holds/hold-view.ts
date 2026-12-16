@@ -29,7 +29,13 @@ export const openHoldInclude = {
     reason: { select: { code: true } },
     parts: {
       orderBy: { name: 'asc' },
-      select: { id: true, name: true, quantity: true, supplier: true },
+      select: {
+        id: true,
+        name: true,
+        quantity: true,
+        supplier: true,
+        partId: true,
+      },
     },
   },
 } satisfies Prisma.RepairTicket$holdsArgs;
