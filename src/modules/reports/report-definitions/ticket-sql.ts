@@ -37,6 +37,10 @@ export function ticketWhere(
     parts.push(Prisma.sql`EXISTS (SELECT 1 FROM repair_issues ri
       WHERE ri.repair_ticket_id = t.id AND ri.category_id = ANY(${f.categoryId}::uuid[]))`);
   }
+  if (f.model) {
+    // Spec 0051, AC-17 and AC-19: the truck's model key (lowercased make plus model)
+    parts.push(modelOfTicket(f.model));
+  }
   if (f.sourcing?.length === 1) {
     const has = Prisma.sql`EXISTS (SELECT 1 FROM outsourced_jobs j WHERE j.repair_ticket_id = t.id)`;
     parts.push(f.sourcing[0] === 'outsourced' ? has : Prisma.sql`NOT ${has}`);
@@ -162,3 +166,13 @@ export const OUTSIDE_MONEY: { requires: PermissionKey[] } = {
 
 /** Some models already start with the make ("Isuzu Forward FRR"), so the make is added only when missing. */
 export const MAKE_MODEL = Prisma.sql`CASE WHEN starts_with(lower(v.model), lower(v.make)) THEN v.model ELSE concat_ws(' ', v.make, v.model) END`;
+
+/** Spec 0051, AC-17: the model key, `MAKE_MODEL` lowercased; trucks group by it. */
+export const MODEL_KEY = Prisma.sql`lower(${MAKE_MODEL})`;
+
+/** Spec 0051, AC-17 and AC-19: ticket `t`'s truck is one of these model keys. */
+export function modelOfTicket(keys: string[]): Prisma.Sql {
+  const lowered = keys.map((k) => k.toLowerCase());
+  return Prisma.sql`EXISTS (SELECT 1 FROM vehicles v
+    WHERE v.id = t.vehicle_id AND ${MODEL_KEY} = ANY(${lowered}::text[]))`;
+}

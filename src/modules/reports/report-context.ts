@@ -42,6 +42,7 @@ const FILTER_NAMES: FilterName[] = [
   'vehicleId',
   'mechanicId',
   'categoryId',
+  'model',
   'sourcing',
   'shopId',
   'reasonId',
@@ -262,7 +263,13 @@ export function buildContext(
   // Filters: checked values for the supported ones, the rest ignored (AC-34)
   const filters: ReportFilters = {};
   for (const name of FILTER_NAMES) {
-    const values = csv(query[name]);
+    // Spec 0051, AC-19: a model key is one value, and may hold a comma
+    const values =
+      name === 'model'
+        ? query.model?.trim()
+          ? [query.model.trim().toLowerCase()]
+          : []
+        : csv(query[name]);
     if (values.length === 0) continue;
     if (!def.filters.includes(name)) {
       ignored.filters.push(name);

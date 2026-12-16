@@ -22,6 +22,8 @@ export interface AnalyticsQueryParams {
   to?: string;
   garageId?: string;
   categoryId?: string;
+  // Spec 0051, AC-18: a truck model key
+  model?: string;
 }
 
 export interface AnalyticsNumberSummary {
@@ -87,6 +89,16 @@ export interface AnalyticsTruckRow {
   value: number;
 }
 
+/** Spec 0051, AC-20: one truck model's row; for `repeat` `count` is its comeback tickets. */
+export interface AnalyticsModelRow {
+  key: string;
+  label: string;
+  trucks: number;
+  value: number | null;
+  sample: number;
+  count: number;
+}
+
 export interface AnalyticsGuideRow {
   entryId: string;
   name: string;
@@ -106,6 +118,7 @@ export interface AnalyticsNumberDetail {
   garages: AnalyticsGarageRow[];
   issueTypes: AnalyticsIssueTypeRow[];
   trucks: AnalyticsTruckRow[];
+  models?: AnalyticsModelRow[];
   guides?: AnalyticsGuideRow[];
   repeatDays?: number;
 }
@@ -115,9 +128,15 @@ export interface AnalyticsChoice {
   name: string;
 }
 
+/** Spec 0051, AC-18: `id` is the model key, `name` its most common spelling. */
+export interface AnalyticsModelChoice extends AnalyticsChoice {
+  trucks: number;
+}
+
 export interface AnalyticsChoices {
   garages: AnalyticsChoice[];
   issueTypes: AnalyticsChoice[];
+  models: AnalyticsModelChoice[];
 }
 
 export type TicketRollup = {

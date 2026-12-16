@@ -11,6 +11,7 @@ import {
 import type { PermissionKey } from '../../auth/permissions/catalog';
 import { FakeSettings } from '../../settings/settings.fake';
 import type { PrismaService } from '../../shared/prisma.service';
+import { EMPTY_TICKET_ROLLUP } from './analytics-numbers';
 import { AnalyticsNumbersService } from './analytics-numbers.service';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -181,5 +182,72 @@ describe('AnalyticsNumbersService rules (spec 0043)', () => {
     const days = await service.number('days', {}, admin, ME, now);
     expect(days.repeatDays).toBeUndefined();
     expect(days.guides).toBeUndefined();
+  });
+  it('adds models to repeat only: worst first, too few last, same rule as the headline (spec 0051, AC-20)', async () => {
+    const { service, tx } = setup();
+    const admin = ability('analytics.view', 'ticket.view_all');
+    const rollup = (tickets: number, repeatTickets: number) => ({
+      ...EMPTY_TICKET_ROLLUP,
+      tickets,
+      repeatTickets,
+    });
+    // windows, current steps, previous steps, garages, issue types, trucks, then models
+    for (let i = 0; i < 6; i++) tx.$queryRaw.mockResolvedValueOnce([]);
+    (tx.$queryRaw as jest.Mock).mockResolvedValueOnce([
+      { key: 'a', label: 'Isuzu Few', trucks: 1, ...rollup(3, 2) },
+      { key: 'b', label: 'Isuzu Forward FRR', trucks: 4, ...rollup(6, 2) },
+      { key: 'c', label: 'Hino 300', trucks: 2, ...rollup(10, 5) },
+    ]);
+    const repeat = await service.number('repeat', {}, admin, ME, now);
+    expect(repeat.models).toEqual([
+      {
+        key: 'c',
+        label: 'Hino 300',
+        trucks: 2,
+        value: 50,
+        sample: 10,
+        count: 5,
+      },
+      {
+        key: 'b',
+        label: 'Isuzu Forward FRR',
+        trucks: 4,
+        value: (2 / 6) * 100,
+        sample: 6,
+        count: 2,
+      },
+      {
+        key: 'a',
+        label: 'Isuzu Few',
+        trucks: 1,
+        value: null,
+        sample: 3,
+        count: 2,
+      },
+    ]);
+
+    const days = await service.number('days', {}, admin, ME, now);
+    expect(days.models).toBeUndefined();
+  });
+
+  it('answers choices with models and accepts a model key on numbers (spec 0051, AC-18)', async () => {
+    const { service, tx } = setup();
+    const admin = ability('analytics.view', 'ticket.view_all');
+    tx.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id: 'isuzu forward frr', name: 'Isuzu Forward FRR', trucks: 3 },
+      ] as never);
+    const choices = await service.choices(admin, ME);
+    expect(choices.models).toEqual([
+      { id: 'isuzu forward frr', name: 'Isuzu Forward FRR', trucks: 3 },
+    ]);
+    await expect(
+      service.numbers({ model: ' Isuzu Forward FRR ' }, admin, ME, now),
+    ).resolves.toBeDefined();
+    await expect(
+      service.numbers({ model: 5 as unknown as string }, admin, ME, now),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

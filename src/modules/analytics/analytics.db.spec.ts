@@ -852,6 +852,105 @@ suite('Analytics numbers and report outcomes (DB)', () => {
     ).toBe(1);
   });
 
+  it('groups trucks by model key, filters every number and Completed repairs by it, and counts comebacks per model (spec 0051, AC-17 to AC-20)', async () => {
+    // Isolated March 2022. "Isuzu"+"Forward FRR" and "Isuzu"+"Isuzu Forward FRR" are one model.
+    const marDay = (day: number) =>
+      new Date(`2022-03-${String(day).padStart(2, '0')}T04:00:00.000Z`);
+    const mk = async (suffix: string, make: string | null, model: string) =>
+      (
+        await db.vehicle.create({
+          data: { plateNumber: `MD${suffix}${tag}`, make, model },
+        })
+      ).id;
+    const v1 = await mk('1', 'Isuzu', 'Forward FRR');
+    const v2 = await mk('2', 'Isuzu', 'Isuzu Forward FRR');
+    const v3 = await mk('3', 'Hino', '300');
+    ids.vehicles.push(v1, v2, v3);
+    const close = async (
+      n: string,
+      vehicleId: string,
+      day: number,
+      repeatOf?: string,
+    ) => {
+      const t = await db.repairTicket.create({
+        data: {
+          repairNumber: `MD-${n}-${tag}`,
+          repairStatus: 'CLOSED',
+          vehicleId,
+          garageId: ids.garageB,
+          odometer: 5000,
+          createdAt: marDay(day),
+          dueAt: marDay(day + 2),
+          closedAt: marDay(day + 1),
+          issues: {
+            create: [
+              {
+                description: `MD ${n} ${tag}`,
+                categoryId: ids.catElec,
+                repeatOfIssueId: repeatOf,
+              },
+            ],
+          },
+        },
+        include: { issues: true },
+      });
+      ids.tickets.push(t.id);
+      return t.issues[0].id;
+    };
+    const first = await close('1', v1, 2);
+    await close('2', v2, 6, first); // a comeback on the same model
+    for (let i = 3; i <= 6; i++) await close(String(i), v3, 8 + i);
+    const q = { from: '2022-03-01', to: '2022-03-31', garageId: ids.garageB };
+
+    const detail = await analytics.number(
+      'repeat',
+      q,
+      admin,
+      viewerUserId,
+      now,
+    );
+    expect(
+      detail.models?.find((m) => m.key === 'isuzu forward frr'),
+    ).toMatchObject({
+      label: 'Isuzu Forward FRR',
+      trucks: 2,
+      sample: 2,
+      count: 1,
+      value: null, // 2 repairs: under analytics.min_repairs
+    });
+    expect(detail.models?.find((m) => m.key === 'hino 300')).toMatchObject({
+      sample: 4,
+      count: 0,
+    });
+
+    const only = await analytics.numbers(
+      { ...q, model: 'Isuzu Forward FRR' },
+      admin,
+      viewerUserId,
+      now,
+    );
+    expect(only.numbers.find((n) => n.key === 'closed')?.value).toBe(2);
+
+    const choices = await analytics.choices(admin, viewerUserId);
+    expect(choices.models.find((m) => m.id === 'isuzu forward frr')).toEqual({
+      id: 'isuzu forward frr',
+      name: 'Isuzu Forward FRR',
+      trucks: 2,
+    });
+
+    const completed = await reports.preview(
+      'completed-repairs',
+      { ...q, model: 'isuzu forward frr' },
+      admin,
+      viewerUserId,
+      now,
+    );
+    expect(completed.rows.map((r) => String(r.ticketId)).sort()).toEqual([
+      `MD-1-${tag}`,
+      `MD-2-${tag}`,
+    ]);
+  });
+
   it('enforces cost rules, row scope and choices leak prevention (AC-15)', async () => {
     const assignedOnlyNoCosts = abilityFor(
       viewerUserId,
