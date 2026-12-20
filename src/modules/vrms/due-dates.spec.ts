@@ -220,7 +220,7 @@ describe('dueReason (rule step 5)', () => {
     );
     const reason = dueReason(result, 'REFERRAL');
     expect(reason).toBe(
-      'Issues added from VMMS. Due date from issue times (202.5 h: Engine 200 h, Other 2.5 h from 4 past repairs)',
+      'Issues added from VMMMS. Due date from issue times (202.5 h: Engine 200 h, Other 2.5 h from 4 past repairs)',
     );
     expect(reason).not.toContain('secret');
   });

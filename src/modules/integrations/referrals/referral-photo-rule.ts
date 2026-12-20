@@ -11,9 +11,9 @@ import {
 /** A photo is tried for this long after its first attempt. */
 export const PHOTO_WINDOW_HOURS = 24;
 
-export const REMOVED_IN_VMMS = 'Removed in VMMS';
+export const REMOVED_IN_VMMS = 'Removed in VMMMS';
 export const NOT_USABLE = 'Not a usable photo';
-export const REFUSED_BY_VMMS = 'VMMS refused it';
+export const REFUSED_BY_VMMS = 'VMMMS refused it';
 export const NOT_COPIED_IN_TIME = 'Not copied within 24 hours';
 
 /** An attempt that did not end in a copy. `unusable`: the bytes came but VRMS can't keep them. */

@@ -173,7 +173,7 @@ describe('ReferralDecisionsService.addToTicket (AC-9)', () => {
     expect(bmsQueued).toHaveBeenCalledWith(
       tx,
       't1',
-      'Issues added from VMMS WO-2026-0042',
+      'Issues added from VMMMS WO-2026-0042',
     );
   });
 
@@ -265,7 +265,7 @@ describe('ReferralDecisionsService.addToTicket (AC-9)', () => {
 });
 
 describe('ReferralDecisionsService.reject (AC-10)', () => {
-  it('sets REJECTED, writes REFERRAL_REJECTED with no ticket, and queues the referral event to VMMS', async () => {
+  it('sets REJECTED, writes REFERRAL_REJECTED with no ticket, and queues the referral event to VMMMS', async () => {
     const { service, tx, calls } = setup();
     await service.reject(
       'r1',

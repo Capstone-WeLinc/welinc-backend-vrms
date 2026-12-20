@@ -216,7 +216,7 @@ export function belowVmmsProblem(
   return new UnprocessableEntityException({
     statusCode: 422,
     code: 'ODOMETER_BELOW_VMMS',
-    message: `Odometer can't be lower than VMMS's reading, ${vmmsOdometer.toLocaleString('en-US')} km.`,
+    message: `Odometer can't be lower than VMMMS's reading, ${vmmsOdometer.toLocaleString('en-US')} km.`,
     last: vmmsOdometer,
   });
 }

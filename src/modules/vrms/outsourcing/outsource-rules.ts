@@ -225,7 +225,7 @@ export const shopNotListed = () =>
   new ConflictException({
     statusCode: 409,
     code: 'SHOP_NOT_LISTED',
-    message: 'This shop is no longer listed in VMMS. Pick another.',
+    message: 'This shop is no longer listed in VMMMS. Pick another.',
   });
 
 export const wrongStatus = (status: RepairStatus, action: string) =>

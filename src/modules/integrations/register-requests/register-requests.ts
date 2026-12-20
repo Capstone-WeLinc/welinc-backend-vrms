@@ -12,7 +12,7 @@ export const registerRequestPending = () =>
   new ConflictException({
     statusCode: 409,
     code: 'REGISTER_REQUEST_PENDING',
-    message: 'A request for this plate is already waiting on VMMS.',
+    message: 'A request for this plate is already waiting on VMMMS.',
   });
 
 export const vehicleExists = () =>

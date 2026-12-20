@@ -42,9 +42,9 @@ export function guardReason(
   missing: number,
   activeLinked: number,
 ): string | null {
-  if (listed === 0) return `VMMS answered an empty ${label} list`;
+  if (listed === 0) return `VMMMS answered an empty ${label} list`;
   if (missing > activeLinked * MAX_DEACTIVATE_SHARE) {
-    return `${missing} of ${activeLinked} active ${label}s are missing from VMMS (over ${MAX_DEACTIVATE_SHARE * 100}%)`;
+    return `${missing} of ${activeLinked} active ${label}s are missing from VMMMS (over ${MAX_DEACTIVATE_SHARE * 100}%)`;
   }
   return null;
 }

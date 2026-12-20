@@ -189,7 +189,7 @@ export const vmmsPhotoStays = () =>
   attachmentError(
     HttpStatus.CONFLICT,
     'FILE_FROM_VMMS',
-    "Photos from the VMMS inspection can't be moved.",
+    "Photos from the VMMMS inspection can't be moved.",
   );
 
 /** Spec 0052, AC-28: removing one needs ticket.files.remove_vmms. */
@@ -197,7 +197,7 @@ export const vmmsPhotoProtected = () =>
   attachmentError(
     HttpStatus.FORBIDDEN,
     'FILE_FROM_VMMS',
-    'Only an Admin can remove a photo from the VMMS inspection.',
+    'Only an Admin can remove a photo from the VMMMS inspection.',
   );
 
 /** Spec 0052, AC-29: the reason goes into the ticket's Activity. */

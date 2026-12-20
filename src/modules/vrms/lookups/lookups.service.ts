@@ -27,7 +27,7 @@ export const LOOKUP_CODED = {
 export const LOOKUP_SYNCED = {
   statusCode: 409,
   code: 'LOOKUP_SYNCED',
-  message: 'This list comes from VMMS and can’t be changed here.',
+  message: 'This list comes from VMMMS and can’t be changed here.',
 } as const;
 const SORT_STEP = 10;
 

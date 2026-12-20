@@ -312,11 +312,11 @@ export function vmmsNeedYouText(
   const more = list.length > 1 ? ` and ${list.length - 1} more` : '';
   if (source === 'FUEL_ANOMALY') {
     const system = inferFindingSystem(list[0]) ?? 'fuel';
-    return `VMMS found ${withArticle(`${system} problem`)}${more}`;
+    return `VMMMS found ${withArticle(`${system} problem`)}${more}`;
   }
   const system = inferFindingSystem(list[0]);
   const phrase = system ? withArticle(`${system} problem`) : 'a problem';
-  return `VMMS inspection found ${phrase}${more}`;
+  return `VMMMS inspection found ${phrase}${more}`;
 }
 
 export function shopQuoteNeedYouText(finalCost: number | null): string {

@@ -132,20 +132,20 @@ export function describeLinkPlan(p: LinkPlan): string[] {
     lines.push(`${title}:`);
     lines.push(`  link ${part.matches.length}`);
     for (const m of part.matches) {
-      lines.push(`    ${label(m.local)} -> VMMS ${m.remote.id}`);
+      lines.push(`    ${label(m.local)} -> VMMMS ${m.remote.id}`);
     }
     const archive = part.unmatched.filter((u) => u.isActive);
-    lines.push(`  archive ${archive.length} (not in VMMS; tickets kept)`);
+    lines.push(`  archive ${archive.length} (not in VMMMS; tickets kept)`);
     for (const u of archive) {
       lines.push(
         `    ${label(u)} (${u.tickets} ticket${u.tickets === 1 ? '' : 's'})`,
       );
     }
-    lines.push(`  add ${part.missing.length} from VMMS`);
+    lines.push(`  add ${part.missing.length} from VMMMS`);
     for (const m of part.missing) lines.push(`    ${label(m)}`);
     for (const d of part.doubleClaims) {
       lines.push(
-        `  STOP: ${d.localIds.length} VRMS rows match VMMS "${d.key}" (${d.vmmsId}): ${d.localIds.join(', ')}`,
+        `  STOP: ${d.localIds.length} VRMS rows match VMMMS "${d.key}" (${d.vmmsId}): ${d.localIds.join(', ')}`,
       );
     }
   };

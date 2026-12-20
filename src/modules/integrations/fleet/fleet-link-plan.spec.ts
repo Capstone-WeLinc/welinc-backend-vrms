@@ -65,7 +65,7 @@ describe('planFleetLink', () => {
     expect(hasDoubleClaims(plan)).toBe(false);
   });
 
-  it('lists unmatched VRMS rows to archive with their ticket counts, and VMMS records to add', () => {
+  it('lists unmatched VRMS rows to archive with their ticket counts, and VMMMS records to add', () => {
     const plan = planFleetLink(
       {
         garages: [g('lg1', 'Pulilan')],
@@ -84,7 +84,7 @@ describe('planFleetLink', () => {
     expect(plan.garages.missing.map((m) => m.id)).toEqual(['G2']);
     const text = describeLinkPlan(plan).join('\n');
     // Only active rows are archived; an already inactive one is left as it is
-    expect(text).toContain('archive 1 (not in VMMS; tickets kept)');
+    expect(text).toContain('archive 1 (not in VMMMS; tickets kept)');
     expect(text).toContain('OLD 0001 (3 tickets)');
     expect(text).not.toContain('OLD 0002');
   });
@@ -102,11 +102,11 @@ describe('planFleetLink', () => {
     // Neither claimer counts as matched, and the record isn't offered as missing either
     expect(plan.vehicles.missing).toEqual([]);
     expect(describeLinkPlan(plan).join('\n')).toContain(
-      'STOP: 2 VRMS rows match VMMS "ABC 1234"',
+      'STOP: 2 VRMS rows match VMMMS "ABC 1234"',
     );
   });
 
-  it('keeps an existing link on a rerun, even after VMMS renamed the plate', () => {
+  it('keeps an existing link on a rerun, even after VMMMS renamed the plate', () => {
     const plan = planFleetLink(
       {
         garages: [],
@@ -119,7 +119,7 @@ describe('planFleetLink', () => {
     expect(plan.vehicles.unmatched).toEqual([]);
   });
 
-  it('archives nothing linked when a VMMS list comes back empty (an outage, not a deletion)', () => {
+  it('archives nothing linked when a VMMMS list comes back empty (an outage, not a deletion)', () => {
     const plan = planFleetLink(
       {
         garages: [],
@@ -131,7 +131,7 @@ describe('planFleetLink', () => {
     expect(plan.vehicles.matches).toEqual([]);
   });
 
-  it('archives a linked row whose VMMS record is gone with no same-name record (VMMS deleted it)', () => {
+  it('archives a linked row whose VMMMS record is gone with no same-name record (VMMMS deleted it)', () => {
     const plan = planFleetLink(
       {
         garages: [
@@ -154,7 +154,7 @@ describe('planFleetLink', () => {
     expect(describeLinkPlan(plan).join('\n')).toContain('Sample3 (14 tickets)');
   });
 
-  it('moves a link whose VMMS record is gone to the record with the same name (VMMS reseeded it)', () => {
+  it('moves a link whose VMMMS record is gone to the record with the same name (VMMMS reseeded it)', () => {
     const plan = planFleetLink(
       {
         garages: [g('lg1', 'Marikina', { vmmsGarageId: 'OLD' })],
