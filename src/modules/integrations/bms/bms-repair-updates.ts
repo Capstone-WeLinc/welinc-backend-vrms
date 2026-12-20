@@ -17,7 +17,7 @@ export const CHANGE_REASON = {
   cancelled: 'Repair cancelled',
   /** A VMMS referral's findings joined the ticket, which can change the reason BMS shows. */
   referralAdded: (workOrderNumber: string) =>
-    `Issues added from VMMS ${workOrderNumber}`,
+    `Issues added from VMMMS ${workOrderNumber}`,
   resent: 'Resent after a failed delivery',
 } as const;
 

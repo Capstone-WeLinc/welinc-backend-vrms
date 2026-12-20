@@ -63,9 +63,9 @@ export const ACTION_TITLES: Record<AuditAction, string> = {
   LOCKED: 'Ticket locked again',
   ISSUE_REVIEWED: 'Issue checked',
   FIX_NOTE_CHECKED: 'Fix note checked',
-  REFERRAL_OPENED_TICKET: 'Opened from a VMMS referral',
-  REFERRAL_ADDED: 'VMMS referral added',
-  REFERRAL_REJECTED: 'VMMS referral sent back',
+  REFERRAL_OPENED_TICKET: 'Opened from a VMMMS referral',
+  REFERRAL_ADDED: 'VMMMS referral added',
+  REFERRAL_REJECTED: 'VMMMS referral sent back',
   EXPEDITE_REQUESTED: 'Expedite requested',
   EXPEDITE_ACCEPTED: 'Expedite accepted',
   EXPEDITE_DECLINED: 'Expedite declined',
@@ -101,7 +101,7 @@ export const ACTION_TITLES: Record<AuditAction, string> = {
   ATTACHMENT_ADDED: 'File added',
   ATTACHMENT_REMOVED: 'File removed',
   ATTACHMENT_MOVED: 'Photo moved',
-  REFERRAL_PHOTOS_ADDED: 'VMMS photos added',
+  REFERRAL_PHOTOS_ADDED: 'VMMMS photos added',
   // Checklist
   STEP_CHECKED: 'Step ticked',
   STEP_UNCHECKED: 'Step unticked',
@@ -742,7 +742,7 @@ function summarize(action: string, changes: readonly AuditChange[]): Summary {
       const count = Number(changeOf(changes, 'photos')?.after ?? 0);
       return {
         ...afterOnly(valueOf('referral', 'after')),
-        lead: `${count} ${count === 1 ? 'photo' : 'photos'} from VMMS`,
+        lead: `${count} ${count === 1 ? 'photo' : 'photos'} from VMMMS`,
       };
     }
     case 'ATTACHMENT_MOVED':

@@ -340,7 +340,7 @@ describe('OutsourcingService.send (0002 AC-16 to AC-19)', () => {
     });
   });
 
-  it('answers 503 when VMMS answers 404 or only a kept list is there (live list only)', async () => {
+  it('answers 503 when VMMMS answers 404 or only a kept list is there (live list only)', async () => {
     const notFound = await refusal(
       setup({ shops: null }).service.send(
         't1',
@@ -362,7 +362,7 @@ describe('OutsourcingService.send (0002 AC-16 to AC-19)', () => {
     expect(down.getStatus()).toBe(503);
   });
 
-  it('answers 409 SHOP_NOT_LISTED for a shop VMMS no longer lists (AC-31)', async () => {
+  it('answers 409 SHOP_NOT_LISTED for a shop VMMMS no longer lists (AC-31)', async () => {
     const e = await refusal(
       setup().service.send(
         't1',
@@ -373,7 +373,7 @@ describe('OutsourcingService.send (0002 AC-16 to AC-19)', () => {
     );
     expect(codeOf(e)).toBe('SHOP_NOT_LISTED');
     expect(e.message).toBe(
-      'This shop is no longer listed in VMMS. Pick another.',
+      'This shop is no longer listed in VMMMS. Pick another.',
     );
   });
 
@@ -492,7 +492,7 @@ describe('OutsourcingService.context (0002 AC-15)', () => {
     });
   });
 
-  it('answers 503 when VMMS answers 404 and no list is kept (no stand in shops)', async () => {
+  it('answers 503 when VMMMS answers 404 and no list is kept (no stand in shops)', async () => {
     const s = setup({ shops: null });
     const error = await refusal(s.service.context('t1', defaultAbility(admin)));
     expect(error.getStatus()).toBe(503);

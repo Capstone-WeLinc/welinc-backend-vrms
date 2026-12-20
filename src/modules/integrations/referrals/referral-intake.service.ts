@@ -77,7 +77,7 @@ export class ReferralIntakeService {
         throw new ServiceUnavailableException({
           statusCode: 503,
           code: 'VMMS_UNAVAILABLE',
-          message: "VMMS can't be reached to confirm the truck. Try again.",
+          message: "VMMMS can't be reached to confirm the truck. Try again.",
         });
       }
       if (!fresh) throw vehicleNotFound();
@@ -184,5 +184,5 @@ const vehicleNotFound = () =>
   new UnprocessableEntityException({
     statusCode: 422,
     code: 'VEHICLE_NOT_FOUND',
-    message: 'VMMS has no truck with this id.',
+    message: 'VMMMS has no truck with this id.',
   });

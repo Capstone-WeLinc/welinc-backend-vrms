@@ -33,7 +33,7 @@ export type OutsideShop = {
 /** VMMS answered with something other than the record, or not at all (timeout, network, 5xx). */
 export class FleetUnavailableError extends Error {
   constructor(readonly reason: string) {
-    super(`VMMS fleet API unavailable: ${reason}`);
+    super(`VMMMS fleet API unavailable: ${reason}`);
     this.name = 'FleetUnavailableError';
   }
 }

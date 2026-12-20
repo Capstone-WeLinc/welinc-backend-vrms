@@ -487,7 +487,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     }),
   },
   'referral.received': {
-    label: 'VMMS refers a truck',
+    label: 'VMMMS refers a truck',
     group: 'Other systems',
     category: 'INTEGRATION',
     severity: () => 'INFO',
@@ -497,7 +497,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     pushDefault: false,
     target: 'REFERRAL',
     text: (d) => ({
-      title: 'New referral from VMMS',
+      title: 'New referral from VMMMS',
       message: `${s(d, 'plate')}, ${s(d, 'findingsCount')} ${Number(d.findingsCount) === 1 ? 'finding' : 'findings'} from ${s(d, 'woNumber')}.`,
     }),
   },
@@ -519,7 +519,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     }),
   },
   'retirement.requested': {
-    label: 'VMMS is asked to retire a truck',
+    label: 'VMMMS is asked to retire a truck',
     group: 'Other systems',
     category: 'INTEGRATION',
     severity: () => 'INFO',
@@ -530,7 +530,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     pushDefault: false,
     target: 'REPAIR_TICKET',
     text: (d, actor) => ({
-      title: `VMMS is asked to retire ${s(d, 'plate')}`,
+      title: `VMMMS is asked to retire ${s(d, 'plate')}`,
       message:
         `${actor} closed ${s(d, 'repairNumber')} as beyond repair: "${clip(d.reason)}"` +
         (d.estimatedRepairCost !== null && d.estimatedRepairCost !== undefined
@@ -539,7 +539,7 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     }),
   },
   'retirement.decided': {
-    label: 'VMMS decides on retiring a truck',
+    label: 'VMMMS decides on retiring a truck',
     group: 'Other systems',
     category: 'INTEGRATION',
     // Declined opens a new ticket someone has to pick up
@@ -552,13 +552,13 @@ export const NOTIFICATION_CATALOG: Record<NotificationType, CatalogEntry> = {
     text: (d) =>
       d.decision === 'DECLINED'
         ? {
-            title: `VMMS declined retiring ${s(d, 'plate')}`,
+            title: `VMMMS declined retiring ${s(d, 'plate')}`,
             message: d.newRepairNumber
               ? `${s(d, 'newRepairNumber')} is open for it: "${s(d, 'reason')}"`
               : `"${s(d, 'reason')}"`,
           }
         : {
-            title: `VMMS retired ${s(d, 'plate')}`,
+            title: `VMMMS retired ${s(d, 'plate')}`,
             message: `${s(d, 'repairNumber')} was its last repair.`,
           },
   },

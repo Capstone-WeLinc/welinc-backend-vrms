@@ -241,7 +241,7 @@ function prefix(trigger: DueTrigger): string {
     case 'KNOWN_FIX':
       return 'Known fix changed. ';
     case 'REFERRAL':
-      return 'Issues added from VMMS. ';
+      return 'Issues added from VMMMS. ';
     case 'BACKFILL':
       return 'Due date set by the new rules. ';
     case 'BROUGHT_BACK':

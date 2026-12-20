@@ -301,7 +301,7 @@ describe('Need you reason order, texts and deduplication (AC-12, AC-13)', () => 
     );
   });
 
-  it('formats Need you texts for BMS, VMMS, shop quotes, sign off, handoff and no mechanic', () => {
+  it('formats Need you texts for BMS, VMMMS, shop quotes, sign off, handoff and no mechanic', () => {
     expect(bmsNeedYouText(new Date('2026-12-10T00:00:00.000Z'))).toBe(
       'BMS needs it by Thu',
     );
@@ -309,17 +309,17 @@ describe('Need you reason order, texts and deduplication (AC-12, AC-13)', () => 
       vmmsNeedYouText('INSPECTION', [
         { label: 'Air brake chamber', note: 'Leaking' },
       ]),
-    ).toBe('VMMS inspection found a brake problem');
+    ).toBe('VMMMS inspection found a brake problem');
     expect(
       vmmsNeedYouText('INSPECTION', [
         { system: 'Brakes', label: 'Pad wear' },
         { label: 'Lining' },
         { label: 'Drum' },
       ]),
-    ).toBe('VMMS inspection found a brake problem and 2 more');
+    ).toBe('VMMMS inspection found a brake problem and 2 more');
     expect(
       vmmsNeedYouText('FUEL_ANOMALY', [{ label: '38% above average' }]),
-    ).toBe('VMMS found a fuel problem');
+    ).toBe('VMMMS found a fuel problem');
     expect(shopQuoteNeedYouText(12750)).toBe(
       'Shop quote ₱12,750.00 to approve',
     );

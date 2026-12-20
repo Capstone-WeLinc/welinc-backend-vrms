@@ -136,11 +136,11 @@ describe('requestRetirement', () => {
     });
   });
 
-  it('never asks for a truck VMMS does not know', async () => {
+  it('never asks for a truck VMMMS does not know', async () => {
     const { tx, client } = fakeTx({ vmmsVehicleId: null });
     await expect(
       requestRetirement(client, 't1', { reason: 'Chassis cracked' }, admin, AT),
-    ).rejects.toThrow('A retirement request needs a VMMS truck');
+    ).rejects.toThrow('A retirement request needs a VMMMS truck');
     expect(tx.delivery.create).not.toHaveBeenCalled();
   });
 });

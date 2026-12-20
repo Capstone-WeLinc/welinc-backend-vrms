@@ -19,7 +19,7 @@ export const retirementPending = () =>
     statusCode: 409,
     code: 'RETIREMENT_PENDING',
     message:
-      'VMMS is deciding whether to retire this truck. It takes no new ticket until VMMS answers.',
+      'VMMMS is deciding whether to retire this truck. It takes no new ticket until VMMMS answers.',
   });
 
 /** Refuses with 409 RETIREMENT_PENDING while a request for the truck (or ticket) waits. */
@@ -81,7 +81,7 @@ export async function requestRetirement(
   const vmmsVehicleId = ticket.vehicle.vmmsVehicleId;
   // The caller refuses a truck VMMS doesn't know before the move; this is the backstop
   if (!vmmsVehicleId)
-    throw new Error('A retirement request needs a VMMS truck');
+    throw new Error('A retirement request needs a VMMMS truck');
   const requestId = randomUUID();
   const person = isSystemActor(actor) ? null : actor;
   await tx.retirementRequest.create({

@@ -226,7 +226,7 @@ export class RetirementDecisionsService {
               VMMS,
               {
                 ...createdEvent(),
-                note: `VMMS declined retiring the truck; follows ${old.repairNumber}`,
+                note: `VMMMS declined retiring the truck; follows ${old.repairNumber}`,
               },
               now,
             ),

@@ -651,7 +651,7 @@ export const SETTINGS_CATALOG = [
     group: 'Integration',
     label: 'Keep retrying a message for',
     description:
-      'How long VRMS keeps resending a message VMMS or BMS did not take, before it is marked failed for someone to retry.',
+      'How long VRMS keeps resending a message VMMMS or BMS did not take, before it is marked failed for someone to retry.',
     type: 'int',
     default: 24,
     min: 1,
@@ -679,7 +679,7 @@ export const SETTINGS_CATALOG = [
     group: 'Integration',
     label: 'Full truck and garage check every',
     description:
-      'How often VRMS reads the whole truck and garage list from VMMS, on top of the change messages VMMS sends.',
+      'How often VRMS reads the whole truck and garage list from VMMMS, on top of the change messages VMMMS sends.',
     type: 'int',
     default: 60,
     min: 15,
@@ -693,7 +693,7 @@ export const SETTINGS_CATALOG = [
     group: 'Integration',
     label: 'Recurring issue at this many closed tickets',
     description:
-      'How many closed tickets on one truck that share an issue category mark a recurring issue and alert VMMS.',
+      'How many closed tickets on one truck that share an issue category mark a recurring issue and alert VMMMS.',
     type: 'int',
     default: 3,
     min: 2,
@@ -707,7 +707,7 @@ export const SETTINGS_CATALOG = [
     group: 'Integration',
     label: 'Count recurring issues within',
     description:
-      'How far back VRMS looks when it counts a truck’s closed tickets for a recurring issue. VMMS hears of each category once in this window.',
+      'How far back VRMS looks when it counts a truck’s closed tickets for a recurring issue. VMMMS hears of each category once in this window.',
     type: 'int',
     default: 90,
     min: 7,

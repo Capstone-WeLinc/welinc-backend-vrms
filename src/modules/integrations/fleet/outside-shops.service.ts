@@ -25,7 +25,7 @@ export type SourcedShopList = ShopList & { source: ShopSource };
 
 /** 0002 AC-31: the plain answer when a send can't reach VMMS's live list. */
 export const VMMS_LIST_UNAVAILABLE =
-  "VMMS can't be reached, so the shop list isn't available. Try again in a minute.";
+  "VMMMS can't be reached, so the shop list isn't available. Try again in a minute.";
 
 @Injectable()
 export class OutsideShopsService {

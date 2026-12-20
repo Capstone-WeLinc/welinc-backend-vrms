@@ -57,7 +57,7 @@ describe('storedReferral', () => {
     });
   });
 
-  it('accepts VMMS’s empty strings: an empty label becomes "Finding", empty notes and remarks null', () => {
+  it('accepts VMMMS’s empty strings: an empty label becomes "Finding", empty notes and remarks null', () => {
     const stored = storedReferral(
       body({
         chiefMechanicRemarks: '',
@@ -135,7 +135,7 @@ describe('referralSourceProblem (child 0005, AC-30)', () => {
   });
 
   it('names a referral with no work order as a fuel anomaly', () => {
-    expect(referralLabel({ workOrderNumber: null })).toBe('VMMS fuel anomaly');
+    expect(referralLabel({ workOrderNumber: null })).toBe('VMMMS fuel anomaly');
     expect(referralLabel({ workOrderNumber: 'WO-1' })).toBe('WO-1');
   });
 });

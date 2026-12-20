@@ -668,7 +668,7 @@ export class RepairsService {
         statusCode: 422,
         code: 'VEHICLE_NOT_IN_VMMS',
         message:
-          'VMMS no longer has this truck. Ask VMMS Operations to add it.',
+          'VMMMS no longer has this truck. Ask VMMMS Operations to add it.',
       });
     }
     return { fresh, fleetStale: false };
@@ -1718,14 +1718,14 @@ export class RepairsService {
       throw new UnprocessableEntityException({
         statusCode: 422,
         code: 'TRUCK_NOT_IN_VMMS',
-        message: "VMMS doesn't know this truck, so it can't retire it.",
+        message: "VMMMS doesn't know this truck, so it can't retire it.",
       });
     }
     if (asked) {
       throw new ConflictException({
         statusCode: 409,
         code: 'RETIREMENT_ALREADY_ASKED',
-        message: 'VMMS was already asked to retire the truck for this ticket.',
+        message: 'VMMMS was already asked to retire the truck for this ticket.',
       });
     }
     return { reason, estimatedRepairCost: estimatedRepairCost ?? null };
