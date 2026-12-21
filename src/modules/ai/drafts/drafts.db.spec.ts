@@ -1,4 +1,6 @@
 import { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { buildAbility } from '../../../auth/permissions/ability.factory';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { FakeSettings } from '../../../settings/settings.fake';
 import type { PrismaService } from '../../../shared/prisma.service';
@@ -31,6 +33,11 @@ suite('Draft with AI', () => {
     issues: [] as string[],
     noNote: '',
   };
+  const everyone = buildAbility(
+    randomUUID(),
+    new Set(['ticket.view_all']),
+    null,
+  );
   const created: string[] = [];
   let taken = 0;
 
@@ -181,7 +188,7 @@ suite('Draft with AI', () => {
     expect(out.usedIssueIds.sort()).toEqual([...ids.issues].sort());
     expect(out.totalWithNotes).toBe(3);
     expect(provider.prompts.at(-1)).toContain('Replaced pads');
-    const draft = await service.get(out.entryId);
+    const draft = await service.get(out.entryId, everyone);
     expect(draft.steps[0].sources.map((s) => s.repairNumber).sort()).toEqual(
       [`DR-${tag}-0`, `DR-${tag}-1`].sort(),
     );
@@ -189,6 +196,12 @@ suite('Draft with AI', () => {
       where: { entryId: out.entryId },
     });
     expect(JSON.stringify(change?.changes)).toContain('Drafted with AI');
+    // Spec 0046, AC-24: a Chief limited to another garage sees no source tickets
+    const other = buildAbility(randomUUID(), new Set(['ticket.view_all']), [
+      randomUUID(),
+    ]);
+    const hidden = await service.get(out.entryId, other);
+    expect(hidden.steps.flatMap((st) => st.sources)).toEqual([]);
 
     await expect(
       service.create(

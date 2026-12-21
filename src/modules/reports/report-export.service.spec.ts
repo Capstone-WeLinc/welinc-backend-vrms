@@ -1,6 +1,14 @@
 import { HttpException } from '@nestjs/common';
 import * as ExcelJS from 'exceljs';
 import type { Response } from 'express';
+import { randomBytes } from 'node:crypto';
+import {
+  createServer,
+  get,
+  type ClientRequest,
+  type ServerResponse,
+} from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { buildAbility } from '../../auth/permissions/ability.factory';
 import type { PermissionKey } from '../../auth/permissions/catalog';
@@ -44,7 +52,10 @@ const row = {
   outsideShop: null,
 };
 
-function setup(total = 1) {
+function setup(
+  total = 1,
+  rows: () => Promise<unknown[]> = () => Promise.resolve([row]),
+) {
   const audits: {
     action: string;
     changes: { field: string; after: string | null }[];
@@ -59,7 +70,7 @@ function setup(total = 1) {
       if (text.includes('AS "overdue"')) {
         return Promise.resolve([{ overdue: total }]);
       }
-      return Promise.resolve([row]);
+      return rows();
     }),
   };
   const prisma = {
@@ -216,4 +227,85 @@ describe('ReportExportService (AC-18 to AC-25)', () => {
     );
     expect(outcome()).toBe('failed: ABORTED');
   });
+
+  // A real socket: how Node closes a response is what the wait depends on
+  it.each([
+    ['between two batches', false],
+    ['as the file is finishing', true],
+  ])(
+    'ends an Excel export whose slow download is cancelled %s',
+    async (_, lastBatch) => {
+      let batches = 0;
+      let cancelled = false;
+      let socket: ServerResponse;
+      // eslint-disable-next-line prefer-const -- the batch loader below needs it before the request exists
+      let request: ClientRequest;
+      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      const { service, outcome } = setup(20_000, async () => {
+        await sleep(20);
+        batches += 1;
+        // The client has stopped reading; it gives up while this batch loads
+        const giveUp = !cancelled && socket.writableNeedDrain;
+        if (giveUp) {
+          cancelled = true;
+          await sleep(200);
+          const closed = new Promise((r) => socket.once('close', r));
+          request.destroy();
+          await closed;
+        }
+        // Random text, so the zip can't shrink it away
+        // A short batch is the last one
+        const size = batches < 39 && !(lastBatch && giveUp) ? 500 : 1;
+        return Array.from({ length: size }, (_, i) => ({
+          ...row,
+          _id: `${batches}-${i}`,
+          plate: randomBytes(600).toString('hex'),
+        }));
+      });
+      let finished!: () => void;
+      const ended = new Promise<string>((resolve) => {
+        finished = () => resolve('ended');
+      });
+      const server = createServer((_, raw) => {
+        socket = raw;
+        const res = Object.assign(raw, {
+          status(code: number) {
+            raw.statusCode = code;
+            return raw;
+          },
+        });
+        void service
+          .export(
+            'overdue-tickets',
+            { format: 'xlsx' },
+            ability,
+            user,
+            res as unknown as Response,
+            now,
+          )
+          .then(finished);
+      });
+      await new Promise<void>((r) => server.listen(0, r));
+      const { port } = server.address() as AddressInfo;
+      request = get({ port }, (reply) => reply.pause());
+      request.on('error', () => undefined);
+
+      let timer: NodeJS.Timeout | undefined;
+      const result = await Promise.race([
+        ended,
+        new Promise<string>((r) => {
+          timer = setTimeout(() => r('still running'), 8000);
+        }),
+      ]);
+      clearTimeout(timer);
+      server.closeAllConnections();
+      server.close();
+
+      expect(cancelled).toBe(true);
+      expect(result).toBe('ended');
+      expect(outcome()).toBe('failed: ABORTED');
+      expect((service as unknown as { running: number }).running).toBe(0);
+    },
+    20_000,
+  );
 });

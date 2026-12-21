@@ -14,6 +14,7 @@ import {
 } from './dto/suggestion.dto';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { JwtUser } from './knowledge-actor';
+import { readableTicketIds } from '../vrms/ticket-access';
 import { findIssueGroups } from './knowledge-grouping';
 
 @Injectable()
@@ -23,14 +24,18 @@ export class KnowledgeSuggestionsService {
     private readonly settings: SettingsService,
   ) {}
 
-  /** GET /vrms/knowledge/suggestions: recurring problems and open mechanic suggestions (AC-32, AC-35). */
-  async list() {
+  /**
+   * GET /vrms/knowledge/suggestions: recurring problems and open mechanic suggestions (AC-32, AC-35).
+   * Spec 0046, AC-24: with an ability, only tickets the caller may read are listed; sizes and
+   * counts stay company wide. Without one nothing is hidden (the counts).
+   */
+  async list(ability?: AppAbility) {
     const [groupIds, suggestions] = await Promise.all([
       findIssueGroups(
         this.prisma,
         this.settings.get('knowledge.group_min_size'),
       ),
-      this.openSuggestions(),
+      this.openSuggestions(ability),
     ]);
 
     const issues = await this.prisma.repairIssue.findMany({
@@ -45,7 +50,18 @@ export class KnowledgeSuggestionsService {
         repairTicket: { select: { id: true, repairNumber: true } },
       },
     });
-    const byId = new Map(issues.map((i) => [i.id, i]));
+    const readable = ability
+      ? await readableTicketIds(
+          this.prisma,
+          ability,
+          issues.map((i) => i.repairTicket.id),
+        )
+      : null;
+    const byId = new Map(
+      issues
+        .filter((i) => !readable || readable.has(i.repairTicket.id))
+        .map((i) => [i.id, i]),
+    );
 
     const groups = groupIds.map((ids) => {
       const members = ids.flatMap((id) =>
@@ -153,7 +169,7 @@ export class KnowledgeSuggestionsService {
     return { dismissed: count };
   }
 
-  async openSuggestions() {
+  async openSuggestions(ability?: AppAbility) {
     const rows = await this.prisma.knowledgeSuggestion.findMany({
       where: { status: SuggestionStatus.OPEN },
       orderBy: { createdAt: 'desc' },
@@ -168,6 +184,16 @@ export class KnowledgeSuggestionsService {
         },
       },
     });
+    // Spec 0046, AC-24: the source ticket is shown only when the caller may read it
+    const readable = ability
+      ? await readableTicketIds(
+          this.prisma,
+          ability,
+          rows.flatMap((s) =>
+            s.repairIssue ? [s.repairIssue.repairTicket.id] : [],
+          ),
+        )
+      : null;
     return rows.map((s) => ({
       id: s.id,
       kind: s.kind,
@@ -175,14 +201,16 @@ export class KnowledgeSuggestionsService {
       createdByEmail: s.createdByEmail,
       createdAt: s.createdAt,
       entry: s.entry,
-      source: s.repairIssue
-        ? {
-            issueId: s.repairIssue.id,
-            description: s.repairIssue.description,
-            ticketId: s.repairIssue.repairTicket.id,
-            repairNumber: s.repairIssue.repairTicket.repairNumber,
-          }
-        : null,
+      source:
+        s.repairIssue &&
+        (!readable || readable.has(s.repairIssue.repairTicket.id))
+          ? {
+              issueId: s.repairIssue.id,
+              description: s.repairIssue.description,
+              ticketId: s.repairIssue.repairTicket.id,
+              repairNumber: s.repairIssue.repairTicket.repairNumber,
+            }
+          : null,
     }));
   }
 }

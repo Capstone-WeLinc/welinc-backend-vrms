@@ -225,8 +225,11 @@ export class KnowledgeController {
 
   @RequirePermission('knowledge.edit')
   @Get('review')
-  listReview(@Query() query: ReviewQueryDto) {
-    return this.review.list(query.type, query.page ?? 1);
+  listReview(
+    @Query() query: ReviewQueryDto,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.review.list(query.type, query.page ?? 1, ability);
   }
 
   @RequirePermission('knowledge.edit')
@@ -294,8 +297,12 @@ export class KnowledgeController {
 
   @RequirePermission('knowledge.edit')
   @Get('entries/:id/usage')
-  usage(@Param('id', ParseUUIDPipe) id: string, @Query() query: UsageQueryDto) {
-    return this.entries.usage(id, query.period ?? '12m', query);
+  usage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: UsageQueryDto,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.entries.usage(id, query.period ?? '12m', query, ability);
   }
 
   @RequirePermission('knowledge.edit')
@@ -405,8 +412,8 @@ export class KnowledgeController {
 
   @RequirePermission('knowledge.edit')
   @Get('suggestions')
-  listSuggestions() {
-    return this.suggestions.list();
+  listSuggestions(@CurrentAbility() ability: AppAbility) {
+    return this.suggestions.list(ability);
   }
 
   // Before suggestions/:id

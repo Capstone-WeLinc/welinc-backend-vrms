@@ -8,6 +8,7 @@ import {
   IsString,
   IsUUID,
   Length,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -21,6 +22,7 @@ const trim = ({ value }: { value: unknown }) =>
 export class SaveDraftDto extends EntryFieldsDto {
   @IsInt()
   @Min(1)
+  @Max(2_000_000_000)
   baseVersion: number;
 
   /** The draft's updatedAt as loaded; left out only when there was no draft yet. */
@@ -51,6 +53,7 @@ export class PublishEntryDto {
 export class RestoreVersionDto {
   @IsInt()
   @Min(1)
+  @Max(2_000_000_000)
   number: number;
 
   @Transform(trim)

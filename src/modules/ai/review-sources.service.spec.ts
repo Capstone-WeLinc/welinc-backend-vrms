@@ -1,5 +1,9 @@
 import type { SettingsService } from '../../settings/settings.service';
 import type { PrismaService } from '../../shared/prisma.service';
+import {
+  buildAbility,
+  type AppAbility,
+} from '../../auth/permissions/ability.factory';
 import { KnowledgeReviewRegistry } from '../knowledge/knowledge-review';
 import { AiReviewSources } from './review-sources.service';
 
@@ -24,6 +28,8 @@ describe('AI To review sources', () => {
           },
         ]),
     },
+    // The limited caller reads no ticket here
+    repairTicket: { findMany: () => Promise.resolve([]) },
     aiDraft: {
       findMany: () =>
         Promise.resolve([
@@ -43,11 +49,12 @@ describe('AI To review sources', () => {
     { isModuleOn: () => on } as unknown as SettingsService,
     registry,
   ).onModuleInit();
+  let ability: AppAbility | undefined;
   const rows = async (type: string) =>
     registry
       .all()
       .find((s) => s.type === type)!
-      .rows();
+      .rows(ability);
 
   it('registers both types and marks an Unsafe flag, without costs', async () => {
     on = true;
@@ -59,6 +66,25 @@ describe('AI To review sources', () => {
     expect(await rows('AI_DRAFTS')).toMatchObject([
       { entryId: 'e1', reason: 'Drafted with AI from 2 issues' },
     ]);
+  });
+
+  it('keeps a flag on a ticket the caller may not read, without the ticket (spec 0046, AC-24)', async () => {
+    on = true;
+    ability = buildAbility(
+      '00000000-0000-4000-8000-000000000001',
+      new Set(['ticket.view_all']),
+      ['00000000-0000-4000-8000-0000000000a1'],
+    );
+    const [flag] = await rows('AI_FLAGS');
+    ability = undefined;
+    expect(flag).toMatchObject({
+      key: 's1',
+      count: 1,
+      reason: 'Flagged on a ticket of another garage',
+      payload: { ticketId: null, repairNumber: null, issueText: null },
+    });
+    expect(JSON.stringify(flag)).not.toContain('REP-1');
+    expect(JSON.stringify(flag)).not.toContain('dash flickers');
   });
 
   it('is empty while the AI module is off', async () => {

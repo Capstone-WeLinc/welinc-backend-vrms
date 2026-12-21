@@ -297,11 +297,12 @@ export async function rewriteErased(
   }
 
   // Spec 0031: a bell item's text was filled with the actor's name when it was made, so swap it
-  // out before the name column below forgets which name to look for
+  // out before the name column below forgets which name to look for. Cut to the column widths
+  // (title 120, message 300): a shorter name grows the text, and an error here stops the sync
   rows += await tx.$executeRaw`
     UPDATE "notifications"
-       SET "title" = replace("title", "actor_name", ${ERASED_NAME}),
-           "message" = replace("message", "actor_name", ${ERASED_NAME})
+       SET "title" = left(replace("title", "actor_name", ${ERASED_NAME}), 120),
+           "message" = left(replace("message", "actor_name", ${ERASED_NAME}), 300)
      WHERE "actor_user_id" = ${authUserId}::uuid
        AND "actor_name" IS DISTINCT FROM ${ERASED_NAME}
        AND "actor_name" <> ''`;

@@ -40,6 +40,15 @@ describe('CreateRepairDto', () => {
     expect((await check({ driverName: 'x' })).errors.length).toBeGreaterThan(0);
   });
 
+  it('takes the odometer as whole kilometers up to 9,999,999', async () => {
+    expect((await check({ odometerReading: 9_999_999 })).errors).toHaveLength(
+      0,
+    );
+    for (const odometerReading of [52700.5, 5_270_000_000, -1]) {
+      expect((await check({ odometerReading })).errors).toHaveLength(1);
+    }
+  });
+
   it('needs an account type (AC-4)', async () => {
     expect(
       (await check({ accountType: undefined })).errors.length,

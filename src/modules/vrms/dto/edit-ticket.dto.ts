@@ -11,6 +11,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
@@ -60,6 +61,7 @@ export class EditTicketDetailsDto extends TicketEditDto {
   @IsOptional()
   @IsInt({ message: 'Enter the odometer in whole kilometers.' })
   @Min(0)
+  @Max(9_999_999, { message: 'Enter an odometer of 9,999,999 or less.' })
   odometerReading?: number;
 
   @IsOptional()

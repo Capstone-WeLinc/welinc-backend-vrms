@@ -150,7 +150,10 @@ export class SuggestionsController {
 
   @RequirePermission('knowledge.edit')
   @Get('drafts/:entryId')
-  draftSources(@Param('entryId', ParseUUIDPipe) entryId: string) {
-    return this.drafts.get(entryId);
+  draftSources(
+    @Param('entryId', ParseUUIDPipe) entryId: string,
+    @CurrentAbility() ability: AppAbility,
+  ) {
+    return this.drafts.get(entryId, ability);
   }
 }

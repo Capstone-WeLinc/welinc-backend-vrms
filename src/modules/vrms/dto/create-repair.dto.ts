@@ -1,7 +1,7 @@
 import {
   IsString,
   IsNotEmpty,
-  IsNumber,
+  IsInt,
   IsOptional,
   IsArray,
   IsBoolean,
@@ -15,6 +15,7 @@ import {
   ArrayMinSize,
   ArrayMaxSize,
   Min,
+  Max,
 } from 'class-validator';
 import { OfferDto } from '../../knowledge/dto/offers.dto';
 import { Transform, Type } from 'class-transformer';
@@ -118,8 +119,9 @@ export class CreateRepairDto {
   @MaxLength(50)
   garageLocation: string;
 
-  @IsNumber()
+  @IsInt({ message: 'Enter the odometer in whole kilometers.' })
   @Min(0)
+  @Max(9_999_999, { message: 'Enter an odometer of 9,999,999 or less.' })
   odometerReading: number;
 
   // The reading is right even though it jumps far above the last one (spec 0016, AC-7)
