@@ -51,6 +51,8 @@ const ROW_SELECT = {
   target: true,
   kind: true,
   status: true,
+  // Only for the two words present() reads; the list never sends the payload itself
+  payload: true,
   attempts: true,
   lastStatusCode: true,
   lastError: true,
@@ -87,12 +89,26 @@ function truckOf(row: Row) {
   return asked ? { id: null, plate: asked.plateNumber, model: '' } : null;
 }
 
+/** A word the message itself carries, or null when this kind has none. */
+function payloadWord(payload: Prisma.JsonValue, key: string): string | null {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null;
+  }
+  const value = payload[key];
+  return typeof value === 'string' ? value : null;
+}
+
 function present(row: Row, waitingBehind: boolean) {
   return {
     id: row.id,
     createdAt: row.createdAt.toISOString(),
     target: row.target,
     kind: row.kind,
+    // What tells two messages about one truck apart; an expedite answer's is its decision
+    eventType:
+      payloadWord(row.payload, 'eventType') ??
+      payloadWord(row.payload, 'decision'),
+    repairStatus: payloadWord(row.payload, 'repairStatus'),
     status: row.status,
     attempts: row.attempts,
     lastStatusCode: row.lastStatusCode,
@@ -246,7 +262,6 @@ export class DeliveriesService {
       where: { id },
       select: {
         ...ROW_SELECT,
-        payload: true,
         firstAttemptAt: true,
         lastAttemptAt: true,
         nextAttemptAt: true,

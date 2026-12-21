@@ -252,6 +252,26 @@ describe('DeliveriesService.list (AC-22)', () => {
     expect(where.AND).toContainEqual({ status: { in: ['PENDING'] } });
   });
 
+  it('says what each message is about, without sending its payload', async () => {
+    const { service, prisma } = setup();
+    prisma.delivery.findMany
+      .mockResolvedValueOnce([
+        row({
+          payload: { eventType: 'STATUS_UPDATED', repairStatus: 'ASSIGNED' },
+        }),
+        row({ payload: { decision: 'DECLINED' } }),
+        row({ payload: { recipientUserId: 'u1' } }),
+      ])
+      .mockResolvedValue([]);
+    const { items } = await service.list({});
+    expect(items.map((i) => [i.eventType, i.repairStatus])).toEqual([
+      ['STATUS_UPDATED', 'ASSIGNED'],
+      ['DECLINED', null],
+      [null, null],
+    ]);
+    expect(items[0]).not.toHaveProperty('payload');
+  });
+
   it('leaves out email and push that did not fail, unless asked for', async () => {
     const hidden = {
       NOT: { target: { in: ['EMAIL', 'PUSH'] }, status: { not: 'FAILED' } },
