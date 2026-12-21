@@ -201,6 +201,26 @@ describe('SavedReportsService (spec 0041)', () => {
     expect(audits[0].changes.map((c) => c.field)).toContain('name');
   });
 
+  it('writes nothing when a save changes nothing, even if the database kept the keys in another order', async () => {
+    const stored = row({
+      filters: { b: '2', a: '1' },
+      sort: { dir: 'asc', column: 'plate' } as unknown as SavedReport['sort'],
+    });
+    const { service, audits, savedReport } = setup(stored);
+    await service.update(
+      ID,
+      {
+        lastUpdatedAt: NOW.toISOString(),
+        sort: { column: 'plate', dir: 'asc' },
+      },
+      user,
+      ability(),
+      NOW,
+    );
+    expect(audits).toEqual([]);
+    expect(savedReport.updateMany).not.toHaveBeenCalled();
+  });
+
   it('answers STALE when someone saved first (AC-28)', async () => {
     const { service } = setup(row(), { count: 0 });
     expect(
