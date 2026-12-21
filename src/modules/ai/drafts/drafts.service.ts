@@ -8,6 +8,7 @@ import type { AppAbility } from '../../../auth/permissions/ability.factory';
 import { SettingsService } from '../../../settings/settings.service';
 import { ModuleDisabledException } from '../../../settings/module-disabled';
 import { PrismaService } from '../../../shared/prisma.service';
+import { readableTicketIds } from '../../vrms/ticket-access';
 import type { JwtUser } from '../../knowledge/knowledge-actor';
 import { changeRows } from '../../knowledge/knowledge-changes';
 import { KnowledgeEntryEditorService } from '../../knowledge/knowledge-entry-editor.service';
@@ -175,8 +176,8 @@ export class DraftsService {
     return { entryId, usedIssueIds, totalWithNotes: withNotes.length };
   }
 
-  /** GET /vrms/ai/drafts/:entryId: where each step came from. */
-  async get(entryId: string) {
+  /** GET /vrms/ai/drafts/:entryId: where each step came from (spec 0046, AC-24: tickets the caller may read). */
+  async get(entryId: string, ability: AppAbility) {
     const draft = await this.prisma.aiDraft.findUnique({
       where: { knowledgeEntryId: entryId },
       include: {
@@ -198,7 +199,16 @@ export class DraftsService {
         repairTicket: { select: { id: true, repairNumber: true } },
       },
     });
-    const byId = new Map(issues.map((i) => [i.id, i]));
+    const readable = await readableTicketIds(
+      this.prisma,
+      ability,
+      issues.map((i) => i.repairTicket.id),
+    );
+    const byId = new Map(
+      issues
+        .filter((i) => readable.has(i.repairTicket.id))
+        .map((i) => [i.id, i]),
+    );
     const perStep = sourcesForSteps(draft.stepSources, draft.entry.steps);
     return {
       entryId,

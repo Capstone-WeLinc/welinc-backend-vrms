@@ -68,7 +68,7 @@ export class KnowledgeReviewService implements OnModuleInit {
         type: 'FROM_MECHANICS',
         label: 'From mechanics',
         inCount: true,
-        rows: () => this.mechanicRows(),
+        rows: (ability) => this.mechanicRows(ability),
         count: () =>
           this.prisma.knowledgeSuggestion.count({ where: { status: 'OPEN' } }),
       },
@@ -82,7 +82,7 @@ export class KnowledgeReviewService implements OnModuleInit {
         type: 'RECURRING',
         label: 'Recurring problems',
         inCount: false,
-        rows: () => this.recurringRows(),
+        rows: (ability) => this.recurringRows(ability),
       },
     ];
   }
@@ -139,8 +139,8 @@ export class KnowledgeReviewService implements OnModuleInit {
     return out;
   }
 
-  private async mechanicRows(): Promise<ReviewRow[]> {
-    const open = await this.suggestions.openSuggestions();
+  private async mechanicRows(ability?: AppAbility): Promise<ReviewRow[]> {
+    const open = await this.suggestions.openSuggestions(ability);
     return open.map((s) => ({
       type: 'FROM_MECHANICS',
       key: s.id,
@@ -188,8 +188,8 @@ export class KnowledgeReviewService implements OnModuleInit {
       }));
   }
 
-  private async recurringRows(): Promise<ReviewRow[]> {
-    const { groups } = await this.suggestions.list();
+  private async recurringRows(ability?: AppAbility): Promise<ReviewRow[]> {
+    const { groups } = await this.suggestions.list(ability);
     return groups.map((g) => ({
       type: 'RECURRING',
       key: g.issueIds[0],
@@ -209,7 +209,11 @@ export class KnowledgeReviewService implements OnModuleInit {
   // ── Routes ─────────────────────────────────────────────────────────────
 
   /** GET /vrms/knowledge/review?type=&page= */
-  async list(type: string | undefined, pageNumber: number) {
+  async list(
+    type: string | undefined,
+    pageNumber: number,
+    ability: AppAbility,
+  ) {
     const sources = this.registry.all();
     const wanted =
       type && type !== 'ALL'
@@ -219,7 +223,7 @@ export class KnowledgeReviewService implements OnModuleInit {
         : // "All" leaves Recurring problems out, as the count does (AC-30)
           sources.filter((s) => s.inCount);
     const rows = sortRows(
-      (await Promise.all(wanted.map((s) => s.rows()))).flat(),
+      (await Promise.all(wanted.map((s) => s.rows(ability)))).flat(),
     );
     return {
       total: rows.length,

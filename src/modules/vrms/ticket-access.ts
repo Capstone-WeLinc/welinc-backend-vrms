@@ -1,7 +1,7 @@
 import { subject } from '@casl/ability';
 import { accessibleBy } from '@casl/prisma';
 import { ForbiddenException } from '@nestjs/common';
-import type { Prisma, RepairTicket } from '@prisma/client';
+import type { Prisma, PrismaClient, RepairTicket } from '@prisma/client';
 import {
   garagesOf,
   type AppAbility,
@@ -79,6 +79,25 @@ export function limitedTicketRows(
 ): Prisma.RepairTicketWhereInput | null {
   if (garagesOf(ability) === null) return {};
   return readableTickets(ability);
+}
+
+/**
+ * Spec 0046, AC-24: which of these tickets the caller may read. All of them for a caller who is
+ * not limited, so nothing changes for them and no query is made.
+ */
+export async function readableTicketIds(
+  db: Pick<PrismaClient, 'repairTicket'>,
+  ability: AppAbility,
+  ids: string[],
+): Promise<Set<string>> {
+  const readable = limitedTicketRows(ability);
+  if (!readable) return new Set();
+  if (Object.keys(readable).length === 0) return new Set(ids);
+  const rows = await db.repairTicket.findMany({
+    where: { AND: [readable, { id: { in: ids } }] },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
 }
 
 /**

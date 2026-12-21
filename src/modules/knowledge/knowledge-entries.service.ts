@@ -311,7 +311,8 @@ export class KnowledgeEntriesService {
   async usage(
     id: string,
     period: Period,
-    custom?: { from?: string; to?: string },
+    custom: { from?: string; to?: string } | undefined,
+    ability: AppAbility,
   ) {
     const bad = customRangeError(custom?.from, custom?.to);
     if (bad) throw new BadRequestException(bad);
@@ -321,7 +322,7 @@ export class KnowledgeEntriesService {
     });
     if (!exists) throw new NotFoundException("This guide isn't available.");
     const [usage, groups] = await Promise.all([
-      loadUsage(this.prisma, id, period, resolveRange(period, custom)),
+      loadUsage(this.prisma, id, period, resolveRange(period, custom), ability),
       openChangeGroups(this.prisma, [id], 0),
     ]);
     const need = this.settings.get('knowledge.reason_repeat_count');

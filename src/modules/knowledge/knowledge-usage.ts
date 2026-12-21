@@ -1,4 +1,6 @@
 import { FeedbackKind, OfferOutcome, Prisma } from '@prisma/client';
+import type { AppAbility } from '../../auth/permissions/ability.factory';
+import { limitedTicketRows } from '../vrms/ticket-access';
 import { loadUses, Period, Range, Use } from './knowledge-headline';
 
 // Spec 0044 AC-17, 0051 AC-4: the Usage breakdown. Every row counts everything in the period, handled or
@@ -121,6 +123,7 @@ export async function loadUsage(
   entryId: string,
   period: Period,
   range: Range = { from: null, to: null },
+  ability?: AppAbility,
 ) {
   const since = range.from;
   const until = range.to;
@@ -128,6 +131,26 @@ export async function loadUsage(
     ...(since ? { gte: since } : {}),
     ...(until ? { lt: until } : {}),
   };
+  // Spec 0046, AC-24: a limited caller's repair rows are the tickets they may read. Counts
+  // and the trend stay company wide. null = every ticket.
+  const readable = ability ? limitedTicketRows(ability) : {};
+  const onlyTickets =
+    readable && Object.keys(readable).length === 0
+      ? null
+      : readable
+        ? (
+            await db.repairTicket.findMany({
+              where: {
+                AND: [
+                  readable,
+                  { issues: { some: { knowledgeEntryId: entryId } } },
+                  { repairStatus: 'CLOSED', closedAt: within },
+                ],
+              },
+              select: { id: true },
+            })
+          ).map((t) => t.id)
+        : [];
   const [usesMap, offers, feedback, repairRows] = await Promise.all([
     loadUses(db, [entryId], since, until),
     db.knowledgeOffer.findMany({
@@ -158,6 +181,7 @@ export async function loadUsage(
         LEFT JOIN garages g ON g.id = v.garage_id
        WHERE i.knowledge_entry_id = ${entryId}::uuid
          AND t.repair_status = 'CLOSED' AND t.closed_at IS NOT NULL
+         ${onlyTickets ? Prisma.sql`AND t.id = ANY(${onlyTickets}::uuid[])` : Prisma.empty}
          ${since ? Prisma.sql`AND t.closed_at >= ${since}` : Prisma.empty}
          ${until ? Prisma.sql`AND t.closed_at < ${until}` : Prisma.empty}
        ORDER BY t.closed_at DESC, t.repair_number DESC

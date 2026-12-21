@@ -1,6 +1,8 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
+import type { AppAbility } from '../../auth/permissions/ability.factory';
 import { SettingsService } from '../../settings/settings.service';
 import { PrismaService } from '../../shared/prisma.service';
+import { readableTicketIds } from '../vrms/ticket-access';
 import {
   KnowledgeReviewRegistry,
   type ReviewRow,
@@ -24,7 +26,7 @@ export class AiReviewSources implements OnModuleInit {
       type: 'AI_FLAGS',
       label: 'AI flags',
       inCount: true,
-      rows: () => this.flagRows(),
+      rows: (ability) => this.flagRows(ability),
     });
     this.registry.register({
       type: 'AI_DRAFTS',
@@ -34,7 +36,11 @@ export class AiReviewSources implements OnModuleInit {
     });
   }
 
-  async flagRows(): Promise<ReviewRow[]> {
+  /**
+   * Spec 0046, AC-24: with an ability, a flag on a ticket the caller may not read stays in the
+   * list (the count is company wide) but shows nothing of the ticket.
+   */
+  async flagRows(ability?: AppAbility): Promise<ReviewRow[]> {
     if (!this.settings.isModuleOn('ai')) return [];
     const suggestions = await this.prisma.aiIssueSuggestion.findMany({
       where: { flags: { some: { status: 'OPEN' } } },
@@ -59,27 +65,41 @@ export class AiReviewSources implements OnModuleInit {
         },
       },
     });
-    return suggestions.map((s) => ({
-      type: 'AI_FLAGS',
-      key: s.id,
-      entryId: s.knowledgeEntryId,
-      title: s.knowledgeEntry?.name ?? s.repairIssue.description,
-      reason: `Flagged on ${s.repairTicket.repairNumber}`,
-      count: s.flags.length,
-      since: s.flags[0].createdAt,
-      unsafe: s.flags.some((f) => f.reason === 'UNSAFE'),
-      payload: {
-        suggestionId: s.id,
-        ticketId: s.repairTicket.id,
-        repairNumber: s.repairTicket.repairNumber,
-        issueId: s.repairIssue.id,
-        issueText: s.repairIssue.description,
-        kind: s.kind,
-        notes: s.notes,
-        guess: withoutCosts(s.guess),
-        flags: s.flags,
-      },
-    }));
+    const readable = ability
+      ? await readableTicketIds(
+          this.prisma,
+          ability,
+          suggestions.map((s) => s.repairTicket.id),
+        )
+      : null;
+    return suggestions.map((s) => {
+      const open = !readable || readable.has(s.repairTicket.id);
+      return {
+        type: 'AI_FLAGS',
+        key: s.id,
+        entryId: s.knowledgeEntryId,
+        title:
+          s.knowledgeEntry?.name ??
+          (open ? s.repairIssue.description : 'Ticket of another garage'),
+        reason: open
+          ? `Flagged on ${s.repairTicket.repairNumber}`
+          : 'Flagged on a ticket of another garage',
+        count: s.flags.length,
+        since: s.flags[0].createdAt,
+        unsafe: s.flags.some((f) => f.reason === 'UNSAFE'),
+        payload: {
+          suggestionId: s.id,
+          ticketId: open ? s.repairTicket.id : null,
+          repairNumber: open ? s.repairTicket.repairNumber : null,
+          issueId: s.repairIssue.id,
+          issueText: open ? s.repairIssue.description : null,
+          kind: s.kind,
+          notes: s.notes,
+          guess: withoutCosts(s.guess),
+          flags: s.flags,
+        },
+      };
+    });
   }
 
   async draftRows(): Promise<ReviewRow[]> {

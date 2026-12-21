@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AppAbility } from '../../auth/permissions/ability.factory';
 
 // Spec 0044 AC-28, AC-30: the To review list takes its rows from registered sources. This file
 // holds the contract; spec 0042 registers its two (AI flags, AI drafts) through the registry, so
@@ -27,7 +28,8 @@ export interface ReviewSource {
   label: string;
   /** Recurring problems stay out of the sidebar count (AC-30). */
   inCount: boolean;
-  rows(): Promise<ReviewRow[]>;
+  /** With an ability, ticket details the caller may not read are left out; a count passes none. */
+  rows(ability?: AppAbility): Promise<ReviewRow[]>;
   /** A cheaper count than rows().length, when the source has one. */
   count?(): Promise<number>;
 }
