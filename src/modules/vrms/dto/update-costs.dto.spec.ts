@@ -37,6 +37,19 @@ describe('cost input limits', () => {
     }
   });
 
+  it('answers in plain words, not the field name', () => {
+    const errors = validateSync(
+      plainToInstance(UpdateCostsDto, {
+        isLumpSum: true,
+        lastUpdatedAt: at,
+        partsCost: 1e18,
+      }),
+    );
+    expect(Object.values(errors[0].constraints ?? {})).toEqual([
+      'Enter 99,999,999.99 or less.',
+    ]);
+  });
+
   it('limits the costs sent with a status move too', () => {
     const dto = plainToInstance(UpdateRepairStatusDto, {
       status: 'CLOSED',

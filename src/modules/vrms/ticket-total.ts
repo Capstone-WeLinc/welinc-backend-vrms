@@ -6,6 +6,8 @@ import { BadRequestException } from '@nestjs/common';
 
 /** The most a Decimal(10, 2) money column holds, so more is refused with a 400, not a 500. */
 export const MAX_AMOUNT = 99_999_999.99;
+/** What a cost over MAX_AMOUNT is told, in place of the field's code name. */
+export const AMOUNT_TOO_BIG = 'Enter 99,999,999.99 or less.';
 
 type Money = number | string | { toString(): string } | null | undefined;
 
