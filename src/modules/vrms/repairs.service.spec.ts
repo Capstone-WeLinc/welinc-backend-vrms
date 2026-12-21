@@ -80,6 +80,8 @@ function ticket(status: RepairStatus, totalCost: number | null) {
 
 function setup() {
   const prisma = {
+    // Plates whose spaces-free text holds the search: none unless a test says so
+    $queryRaw: jest.fn().mockResolvedValue([]),
     // Spec 0029 (child 0005): no retirement waits
     retirementRequest: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -132,6 +134,14 @@ function whereOf(mock: jest.Mock): Prisma.RepairTicketWhereInput {
 }
 
 describe('RepairsService.findHistory', () => {
+  it('finds a plate typed without its space (NCX3359 for NCX 3359)', async () => {
+    const { prisma, service } = setup();
+    prisma.$queryRaw.mockResolvedValue([{ id: 'veh-1' }]);
+    await service.findHistory({ search: 'NCX3359' }, asAdmin);
+    const or = whereOf(prisma.repairTicket.findMany).OR;
+    expect(or).toContainEqual({ vehicleId: { in: ['veh-1'] } });
+  });
+
   it('summarises every matching row with the same where as the list, spend from closed rows only', async () => {
     const { prisma, service } = setup();
     const res = await service.findHistory(
