@@ -47,6 +47,7 @@ function setup(
 ) {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     delivery: {
       findUnique: jest
         .fn()
@@ -148,6 +149,16 @@ describe('DeliveriesService.retry and dismiss (AC-22)', () => {
       bms.tx,
       't1',
       'Resent after a failed delivery',
+    );
+    // The ticket is locked before its state is read
+    const [sql, ticketId] = bms.tx.$queryRaw.mock.calls[0] as [
+      string[],
+      string,
+    ];
+    expect(sql.join('?')).toMatch(/FROM repair_tickets .* FOR NO KEY UPDATE/);
+    expect(ticketId).toBe('t1');
+    expect(bms.tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      queued.mock.invocationCallOrder[0],
     );
     // Any other kind is just dismissed
     queued.mockClear();

@@ -297,6 +297,11 @@ export class DeliveriesService {
       // AC-22: a dismissed BMS repair update is replaced by a fresh one with the ticket's
       // current state, so BMS never keeps a stale return date (child 0003)
       async (tx, row) => {
+        // Both read the ticket to queue a message, so take the row lock a status move takes:
+        // a move in between would otherwise be followed by the older state
+        if (row.repairTicketId) {
+          await tx.$queryRaw`SELECT id FROM repair_tickets WHERE id = ${row.repairTicketId}::uuid FOR NO KEY UPDATE`;
+        }
         if (row.kind === 'REPAIR_UPDATE' && row.repairTicketId) {
           await queueBmsRepairUpdate(
             tx,
