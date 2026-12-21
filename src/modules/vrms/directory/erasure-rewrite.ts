@@ -307,6 +307,18 @@ export async function rewriteErased(
        AND "actor_name" IS DISTINCT FROM ${ERASED_NAME}
        AND "actor_name" <> ''`;
 
+  // Some items name a person who isn't their actor (an account deleted, a handoff's replacement)
+  if (oldName && oldName !== ERASED_NAME) {
+    for (const key of ['personName', 'replacement']) {
+      rows += await tx.$executeRaw`
+        UPDATE "notifications"
+           SET "title" = left(replace("title", ${oldName}, ${ERASED_NAME}), 120),
+               "message" = left(replace("message", ${oldName}, ${ERASED_NAME}), 300),
+               "data" = jsonb_set("data", ARRAY[${key}], to_jsonb(${ERASED_NAME}::text))
+         WHERE "data" ->> ${key} = ${oldName}`;
+    }
+  }
+
   // Spec 0041, AC-44: their starred reports are theirs alone, so the rows go
   await tx.reportFavorite.deleteMany({ where: { userId: authUserId } });
   // Spec 0054: their first time help progress is theirs alone too

@@ -45,6 +45,7 @@ function setup(
     lockedStatus?: string;
     stampCount?: number;
     ticketStatus?: RepairStatus;
+    atShopJobId?: string;
   } = {},
 ) {
   const calls: string[] = [];
@@ -78,6 +79,13 @@ function setup(
         calls.push('stamp');
         return Promise.resolve({ count: opts.stampCount ?? 1 });
       }),
+    },
+    // Spec 0038 (0002 AC-20): the shop job the truck is at, if any
+    outsourcedJob: {
+      findFirst: jest.fn(() =>
+        Promise.resolve(opts.atShopJobId ? { id: opts.atShopJobId } : null),
+      ),
+      update: jest.fn(() => Promise.resolve({})),
     },
     expediteRequest: {
       update: jest.fn(() => {
@@ -129,7 +137,68 @@ function setup(
 }
 
 describe('ExpediteDecisionsService.accept (AC-19)', () => {
-  beforeEach(() => jest.mocked(setDueAt).mockClear());
+  beforeEach(() => {
+    jest.mocked(setDueAt).mockClear();
+    // Only the clock is fake: DUE is a date after it, as a hand set date must be (spec 0048, AC-23)
+    jest.useFakeTimers({
+      now: CLOCK,
+      doNotFake: [
+        'nextTick',
+        'setImmediate',
+        'clearImmediate',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'queueMicrotask',
+        'performance',
+      ],
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('refuses a date that is not after now, and writes nothing', async () => {
+    const { service, calls } = setup();
+    const past = await refusal(
+      service.accept(
+        'x1',
+        {
+          priority: 'HIGH',
+          dueAt: '2026-11-27T09:00:00.000Z',
+          updatedAt: LOADED.toISOString(),
+        },
+        admin,
+        defaultAbility(admin),
+      ),
+    );
+    expect(past.getStatus()).toBe(400);
+    expect((past.getResponse() as { code: string }).code).toBe(
+      'DUE_DATE_OUT_OF_RANGE',
+    );
+    expect(calls).toEqual([]);
+    expect(setDueAt).not.toHaveBeenCalled();
+  });
+
+  it('moves the shop job date too and keeps the shop as the date source when the truck is at a shop (spec 0038 AC-20)', async () => {
+    const { service, tx } = setup({ atShopJobId: 'job-1' });
+    await service.accept(
+      'x1',
+      { priority: 'HIGH', dueAt: DUE, updatedAt: LOADED.toISOString() },
+      admin,
+      defaultAbility(admin),
+    );
+    expect(tx.outsourcedJob.update).toHaveBeenCalledWith({
+      where: { id: 'job-1' },
+      data: { expectedAt: new Date(DUE) },
+    });
+    expect(setDueAt).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({ id: 't1' }),
+      expect.objectContaining({ dueAt: new Date(DUE), source: 'OUTSOURCE' }),
+      admin,
+      expect.any(Date),
+    );
+  });
 
   it('stamps the ticket first, then locks the request, audits, sets the date and answers', async () => {
     const { service, tx, calls, deliveries } = setup();

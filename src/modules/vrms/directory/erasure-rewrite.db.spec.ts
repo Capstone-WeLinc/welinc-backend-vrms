@@ -11,6 +11,7 @@ const suite = url ? describe : describe.skip;
 suite('rewriteErased on bell items against PostgreSQL', () => {
   let db: PrismaClient;
   const erased = randomUUID();
+  const other = randomUUID();
   const reader = randomUUID();
   // Shorter than "Deleted user", so a rewritten text grows
   const name = `Bo ${Math.random().toString(36).slice(2, 5)}`;
@@ -78,5 +79,35 @@ suite('rewriteErased on bell items against PostgreSQL', () => {
     expect(row.title.startsWith('Deleted user asked ')).toBe(true);
     expect(row.title).toHaveLength(120);
     expect(row.message).toHaveLength(300);
+  });
+
+  it('renames the person a notice is about, not only its actor', async () => {
+    const deleted = await notice(
+      null,
+      'VRMS',
+      `${name} deleted their account`,
+      `${name} deleted their account, 2 tickets unassigned.`,
+      { personName: name },
+    );
+    const handoff = await notice(
+      other,
+      'Ana Cruz',
+      'Transfer approved on REP-1',
+      `Ana Cruz approved your handoff of ABC 123; ${name} takes over.`,
+      { replacement: name },
+    );
+
+    await erase();
+
+    expect(await read(deleted.id)).toMatchObject({
+      title: 'Deleted user deleted their account',
+      message: 'Deleted user deleted their account, 2 tickets unassigned.',
+      data: { personName: 'Deleted user' },
+    });
+    expect(await read(handoff.id)).toMatchObject({
+      message:
+        'Ana Cruz approved your handoff of ABC 123; Deleted user takes over.',
+      data: { replacement: 'Deleted user' },
+    });
   });
 });

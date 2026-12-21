@@ -506,14 +506,14 @@ export class DashboardService {
              AND t.created_at < ${to}
            GROUP BY 1
           UNION ALL
-          SELECT to_char(t.verified_at AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD') AS day,
+          SELECT to_char(COALESCE(t.verified_at, t.closed_at) AT TIME ZONE 'Asia/Manila', 'YYYY-MM-DD') AS day,
                  0::int AS came_in,
                  COUNT(*)::int AS finished
             FROM repair_tickets t
            WHERE t.garage_id = ANY(${garageIds}::uuid[])
              AND t.repair_status = 'CLOSED'
-             AND t.verified_at >= ${from}
-             AND t.verified_at < ${to}
+             AND COALESCE(t.verified_at, t.closed_at) >= ${from}
+             AND COALESCE(t.verified_at, t.closed_at) < ${to}
            GROUP BY 1
         ) daily
        GROUP BY day

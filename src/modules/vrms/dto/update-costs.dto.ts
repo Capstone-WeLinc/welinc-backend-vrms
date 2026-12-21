@@ -15,7 +15,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { MAX_AMOUNT } from '../ticket-total';
+import { AMOUNT_TOO_BIG, MAX_AMOUNT } from '../ticket-total';
 import { MAX_SHOP_AMOUNT } from './outsourcing.dto';
 
 export class RepairPartDto {
@@ -25,12 +25,12 @@ export class RepairPartDto {
 
   @IsNumber()
   @Min(0)
-  @Max(MAX_AMOUNT)
+  @Max(MAX_AMOUNT, { message: AMOUNT_TOO_BIG })
   unitCost: number;
 
   @IsInt({ message: 'Quantity must be a whole number.' })
   @Min(1)
-  @Max(999_999)
+  @Max(999_999, { message: 'Enter a quantity of 999,999 or less.' })
   quantity: number;
 
   // Spec 0044 AC-24: the guide's part line this row came from; kept when costs are edited by hand
@@ -53,13 +53,13 @@ export class UpdateCostsDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(MAX_AMOUNT)
+  @Max(MAX_AMOUNT, { message: AMOUNT_TOO_BIG })
   partsCost?: number; // used in lump sum mode
 
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(MAX_AMOUNT)
+  @Max(MAX_AMOUNT, { message: AMOUNT_TOO_BIG })
   laborCost?: number;
 
   @IsOptional()

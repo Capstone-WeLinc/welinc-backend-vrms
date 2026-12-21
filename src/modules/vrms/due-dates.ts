@@ -30,6 +30,28 @@ export function assertManualDueAt(dueAt: Date, now: Date): void {
 }
 
 /**
+ * Spec 0038 (0002 AC-20): while the truck is at a shop, a hand set date is the shop's new
+ * promise: it moves the job's expected return too and stays the shop's date (OUTSOURCE).
+ * Returns the source to write. Used by the due date edit and by accepting a rush request.
+ */
+export async function moveShopJobWithDueAt(
+  tx: Prisma.TransactionClient,
+  ticketId: string,
+  dueAt: Date,
+): Promise<'MANUAL' | 'OUTSOURCE'> {
+  const atShop = await tx.outsourcedJob.findFirst({
+    where: { repairTicketId: ticketId, state: 'AT_SHOP' },
+    select: { id: true },
+  });
+  if (!atShop) return 'MANUAL';
+  await tx.outsourcedJob.update({
+    where: { id: atShop.id },
+    data: { expectedAt: dueAt },
+  });
+  return 'OUTSOURCE';
+}
+
+/**
  * Spec 0048, AC-23: writes a hand set due date through setDueAt so create and changeDueDate
  * write the exact same audit row shape (from previous or null to the new date, with reason or null).
  */

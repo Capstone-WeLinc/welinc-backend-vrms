@@ -58,7 +58,12 @@ import { correctedOdometerProblem, ticketOdometerBounds } from './odometer';
 import { matchRepeat } from '../knowledge/repeat-matcher';
 import { offersOnLink, recordOffers } from '../knowledge/knowledge-offers';
 import { SettingsService } from '../../settings/settings.service';
-import { applyManualDueAt, assertManualDueAt, previewDueAt } from './due-dates';
+import {
+  applyManualDueAt,
+  assertManualDueAt,
+  moveShopJobWithDueAt,
+  previewDueAt,
+} from './due-dates';
 import { isFinished } from './ticket-statuses';
 import type { ChangeDueDateDto, ResetDueDateDto } from './dto/due-date.dto';
 import { closeWaitingTransfer } from './transfers/close-waiting-transfer';
@@ -810,24 +815,14 @@ export class TicketEditsService {
     const updated = await this.prisma.$transaction(async (tx) => {
       // AC-15: the guarded stamp first, so the second of two saves answers 409 and writes nothing
       await stampEdit(tx, ticket, user, now);
-      // Spec 0038 (0002 AC-20): while the truck is at a shop, a new date is the shop's new
-      // promise: it moves the job's expected return too and stays the shop's date
-      const atShop = await tx.outsourcedJob.findFirst({
-        where: { repairTicketId: id, state: 'AT_SHOP' },
-        select: { id: true },
-      });
-      if (atShop) {
-        await tx.outsourcedJob.update({
-          where: { id: atShop.id },
-          data: { expectedAt: dueAt },
-        });
-      }
+      // Spec 0038 (0002 AC-20): at a shop, the new date is the shop's new promise
+      const source = await moveShopJobWithDueAt(tx, id, dueAt);
       await applyManualDueAt(
         tx,
         ticket,
         {
           dueAt,
-          source: atShop ? 'OUTSOURCE' : 'MANUAL',
+          source,
           reason: dto.reason,
         },
         user,

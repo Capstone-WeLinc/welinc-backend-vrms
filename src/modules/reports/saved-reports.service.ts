@@ -62,6 +62,16 @@ const isUniqueViolation = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError &&
   error.code === 'P2002';
 
+/** JSON.stringify replacer: Postgres jsonb keeps keys in its own order, so compare with keys sorted. */
+function sortedKeys(_key: string, value: unknown): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  );
+}
+
 @Injectable()
 export class SavedReportsService {
   constructor(
@@ -193,7 +203,7 @@ export class SavedReportsService {
         ? null
         : typeof value === 'string'
           ? value
-          : JSON.stringify(value);
+          : JSON.stringify(value, sortedKeys);
     const changed = (Object.keys(next) as (keyof typeof next)[])
       .map((field) => ({
         field,

@@ -18,7 +18,7 @@ import {
 import { Type } from 'class-transformer';
 import { FixFeedbackReason, RepairStatus } from '@prisma/client';
 import { IsQuarterStep } from '../../knowledge/dto/entry-fields.dto';
-import { MAX_AMOUNT } from '../ticket-total';
+import { AMOUNT_TOO_BIG, MAX_AMOUNT } from '../ticket-total';
 
 const NOT_FOLLOWED_REASONS = Object.values(FixFeedbackReason).filter(
   (r) => r !== FixFeedbackReason.UNSAFE,
@@ -78,13 +78,13 @@ export class UpdateRepairStatusDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(MAX_AMOUNT)
+  @Max(MAX_AMOUNT, { message: AMOUNT_TOO_BIG })
   partsCost?: number;
 
   @IsOptional()
   @IsNumber()
   @Min(0)
-  @Max(MAX_AMOUNT)
+  @Max(MAX_AMOUNT, { message: AMOUNT_TOO_BIG })
   laborCost?: number;
 
   @IsOptional()

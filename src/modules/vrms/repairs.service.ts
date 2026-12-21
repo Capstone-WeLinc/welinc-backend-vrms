@@ -1036,6 +1036,17 @@ export class RepairsService {
 
   // ── List repair tickets ──────────────────────────────────────────────────
 
+  /** "NCX3359" finds "NCX 3359": ids of trucks whose plate, spaces removed, holds the search, spaces removed. */
+  private async platesIgnoringSpaces(search: string): Promise<string[]> {
+    const squeezed = search.replace(/\s+/g, '');
+    if (!squeezed) return [];
+    const like = `%${squeezed.replace(/[\\%_]/g, '\\$&')}%`;
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>(
+      Prisma.sql`SELECT id FROM vehicles WHERE replace(plate_number, ' ', '') ILIKE ${like}`,
+    );
+    return rows.map((r) => r.id);
+  }
+
   async findAll(
     query: FindRepairsQueryDto,
     ability: AppAbility,
@@ -1072,9 +1083,11 @@ export class RepairsService {
     };
 
     if (search) {
+      const byPlate = await this.platesIgnoringSpaces(search);
       where.OR = [
         { repairNumber: { contains: search, mode: 'insensitive' } },
         { vehicle: { plateNumber: { contains: search, mode: 'insensitive' } } },
+        ...(byPlate.length ? [{ vehicleId: { in: byPlate } }] : []),
         { driver: { name: { contains: search, mode: 'insensitive' } } },
       ];
     }
@@ -1177,9 +1190,11 @@ export class RepairsService {
       ? await this.meaning?.tickets(search).catch(() => null)
       : null;
     if (search) {
+      const byPlate = await this.platesIgnoringSpaces(search);
       where.OR = [
         { repairNumber: { contains: search, mode: 'insensitive' } },
         { vehicle: { plateNumber: { contains: search, mode: 'insensitive' } } },
+        ...(byPlate.length ? [{ vehicleId: { in: byPlate } }] : []),
         { driver: { name: { contains: search, mode: 'insensitive' } } },
         ...(byMeaning?.length ? [{ id: { in: byMeaning } }] : []),
       ];

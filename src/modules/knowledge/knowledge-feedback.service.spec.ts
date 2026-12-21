@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { KnowledgeFeedbackService } from './knowledge-feedback.service';
 import type { JwtUser } from './knowledge-actor';
 import type { AppAbility } from '../../auth/permissions/ability.factory';
@@ -23,12 +23,13 @@ function setup(open: { id: string } | null = null) {
       findUnique: jest.fn().mockResolvedValue({ id: 'e1', version: 4 }),
     },
     knowledgeFeedback,
+    repairIssue: { count: jest.fn().mockResolvedValue(0) },
   };
   const service = new KnowledgeFeedbackService(
     prisma as never,
     { notify: jest.fn() } as never,
   );
-  return { service, knowledgeFeedback };
+  return { service, knowledgeFeedback, repairIssue: prisma.repairIssue };
 }
 
 describe('KnowledgeFeedbackService (spec 0044 AC-31, AC-33)', () => {
@@ -57,6 +58,23 @@ describe('KnowledgeFeedbackService (spec 0044 AC-31, AC-33)', () => {
         ability,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('answers 404 to a flag on an issue that does not exist', async () => {
+    const { service, knowledgeFeedback } = setup();
+    await expect(
+      service.create(
+        {
+          entryId: 'e1',
+          kind: 'FLAG',
+          reason: 'WRONG_PARTS',
+          issueId: '00000000-0000-4000-8000-000000000999',
+        },
+        user,
+        ability,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(knowledgeFeedback.create).not.toHaveBeenCalled();
   });
 
   it('a second flag by the same person updates the open one', async () => {
