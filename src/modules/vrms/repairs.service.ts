@@ -1441,6 +1441,8 @@ export class RepairsService {
     const from = ticket.repairStatus;
     // AC-4: an unlocked finished ticket saved with its own status keeps today's save
     if (from === dto.status && isFinished(from) && ticket.isUnlocked) {
+      // This is Lock ticket, shown only to people who may unlock it (spec 0004, AC-31)
+      assertTicketAction(ability, ticket, 'unlock');
       return this.saveUnlocked(ticket, dto, user, ability);
     }
 

@@ -647,6 +647,24 @@ describe('moves outside the table (AC-3, AC-3a, AC-4)', () => {
       });
     });
 
+    it('refuses someone who may not unlock tickets, and saves nothing', async () => {
+      const { tx, service } = setup(RepairStatus.CLOSED, unlocked);
+      await expect(
+        service.updateStatus(
+          TICKET,
+          {
+            status: RepairStatus.CLOSED,
+            remarks: 'New note',
+            lastUpdatedAt: AT,
+          },
+          chief,
+          defaultAbility(chief),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx.repairTicket.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
+    });
+
     it('writes no row when the save loses the stale race (409)', async () => {
       const { tx, service } = setup(RepairStatus.CLOSED, unlocked, {
         stale: true,
