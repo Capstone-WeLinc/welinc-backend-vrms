@@ -9,7 +9,9 @@ import { vmmsRepairStatus } from '../../src/modules/integrations/vmms-repair-eve
 // repair message count as unknown too: the referral ones were written as sent, but VMMS's seed has
 // none of their work orders, so those messages are replaced by plain pending ones. VMMS takes one
 // open VRMS repair per truck (a second OPENED is refused with 409), so only the oldest open
-// ticket of each truck is queued.
+// ticket of each truck is queued. The messages go one after another (each waits for the one before):
+// VMMS handles repair events in one transaction at a time and answers 409 when two collide, which
+// a real ticket never meets but the worker's parallel sends of a seed's batch do.
 
 const FINISHED = ['CLOSED', 'CANCELLED'] as const;
 
@@ -86,12 +88,14 @@ export async function seedOpenTicketsToVmms(prisma: PrismaClient) {
         kind: 'REPAIR_EVENT',
         payload: moved.payload as Prisma.InputJsonObject,
         repairTicketId: ticket.id,
-        waitsForId: opened.id,
         createdAt: moved.at,
         nextAttemptAt: moved.at,
       });
     }
   }
+  rows.forEach((row, i) => {
+    if (i > 0) row.waitsForId = rows[i - 1].id;
+  });
   if (rows.length) await prisma.delivery.createMany({ data: rows });
   console.log(
     `  ${queued} open tickets queued to VMMS, one per truck (${rows.length} messages)\n`,
