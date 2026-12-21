@@ -319,6 +319,9 @@ export class ReportExportService {
 
     const out = new PassThrough();
     out.pipe(res);
+    // The client left: throw the rest away. The writer waits until its bytes are read, so without
+    // this the export never ends and keeps its place among the running ones
+    res.once('close', () => out.resume());
     const book = new XlsxFile(out);
     book.startSheet('Report', columns);
     for await (const batch of batches()) {
