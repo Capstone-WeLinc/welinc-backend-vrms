@@ -129,7 +129,47 @@ function setup(
 }
 
 describe('ExpediteDecisionsService.accept (AC-19)', () => {
-  beforeEach(() => jest.mocked(setDueAt).mockClear());
+  beforeEach(() => {
+    jest.mocked(setDueAt).mockClear();
+    // Only the clock is fake: DUE is a date after it, as a hand set date must be (spec 0048, AC-23)
+    jest.useFakeTimers({
+      now: CLOCK,
+      doNotFake: [
+        'nextTick',
+        'setImmediate',
+        'clearImmediate',
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'queueMicrotask',
+        'performance',
+      ],
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('refuses a date that is not after now, and writes nothing', async () => {
+    const { service, calls } = setup();
+    const past = await refusal(
+      service.accept(
+        'x1',
+        {
+          priority: 'HIGH',
+          dueAt: '2026-11-27T09:00:00.000Z',
+          updatedAt: LOADED.toISOString(),
+        },
+        admin,
+        defaultAbility(admin),
+      ),
+    );
+    expect(past.getStatus()).toBe(400);
+    expect((past.getResponse() as { code: string }).code).toBe(
+      'DUE_DATE_OUT_OF_RANGE',
+    );
+    expect(calls).toEqual([]);
+    expect(setDueAt).not.toHaveBeenCalled();
+  });
 
   it('stamps the ticket first, then locks the request, audits, sets the date and answers', async () => {
     const { service, tx, calls, deliveries } = setup();

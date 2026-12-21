@@ -24,6 +24,7 @@ import type {
   DeclineExpediteDto,
   ExpediteRequestListResponse,
 } from './dto/expedite-decisions.dto';
+import { assertManualDueAt } from './due-dates';
 import { expediteView, requestSelect } from './expedite-views';
 import { RepairsService, ticketInclude } from './repairs.service';
 import { STALE_TICKET } from './ticket-knowledge';
@@ -109,6 +110,10 @@ export class ExpediteDecisionsService {
     const note = `Expedite ${request.jobOrderNumber}`;
     let dueAt = dto.dueAt ? new Date(dto.dueAt) : ticket.dueAt;
     const now = new Date();
+    // Spec 0048, AC-23: a new date is a hand set one, so it must be after now
+    if (dueAt && dto.dueAt && ticket.dueAt?.getTime() !== dueAt.getTime()) {
+      assertManualDueAt(dueAt, now);
+    }
     // EXPEDITE_ACCEPTED, then the priority row, then the due date row, 1 ms apart
     const lastAt = stampedAt(now, 2);
     await this.prisma.$transaction(async (tx) => {
