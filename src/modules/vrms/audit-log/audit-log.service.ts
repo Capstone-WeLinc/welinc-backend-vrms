@@ -16,6 +16,7 @@ import {
   encodeCursor,
   readChanges,
   WORTH_CHECKING,
+  systemLabel,
 } from '../audit-events';
 import { pickedGarages } from '../ticket-access';
 import type { AuditListQueryDto } from './audit-log.dto';
@@ -78,7 +79,7 @@ export function actorOf(row: AuditDbRow): AuditActorItem {
     return {
       source,
       id: null,
-      name: source === 'SYSTEM' ? 'System' : source,
+      name: source === 'SYSTEM' ? 'System' : systemLabel(source),
       email: null,
       role: null,
     };

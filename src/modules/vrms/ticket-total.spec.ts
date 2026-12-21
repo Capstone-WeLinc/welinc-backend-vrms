@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { ticketTotal } from './ticket-total';
 
 // covers: spec 0038, AC-6
@@ -19,5 +20,12 @@ describe('ticketTotal (spec 0038, AC-6)', () => {
 
   it('rounds to cents', () => {
     expect(ticketTotal(0.1, 0.2, null)).toBe(0.3);
+  });
+});
+
+describe('ticketTotal limit', () => {
+  it('refuses a total past the money column with a 400', () => {
+    expect(() => ticketTotal(99_999_999, 1, null)).toThrow(BadRequestException);
+    expect(ticketTotal(99_999_999, 0.99, null)).toBe(99_999_999.99);
   });
 });

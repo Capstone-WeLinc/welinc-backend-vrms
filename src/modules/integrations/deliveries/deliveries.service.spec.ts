@@ -47,6 +47,7 @@ function setup(
 ) {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
+    $queryRaw: jest.fn().mockResolvedValue([]),
     delivery: {
       findUnique: jest
         .fn()
@@ -149,6 +150,16 @@ describe('DeliveriesService.retry and dismiss (AC-22)', () => {
       't1',
       'Resent after a failed delivery',
     );
+    // The ticket is locked before its state is read
+    const [sql, ticketId] = bms.tx.$queryRaw.mock.calls[0] as [
+      string[],
+      string,
+    ];
+    expect(sql.join('?')).toMatch(/FROM repair_tickets .* FOR NO KEY UPDATE/);
+    expect(ticketId).toBe('t1');
+    expect(bms.tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      queued.mock.invocationCallOrder[0],
+    );
     // Any other kind is just dismissed
     queued.mockClear();
     await setup().service.dismiss('d1', 'Refused by VMMS', admin);
@@ -239,6 +250,26 @@ describe('DeliveriesService.list (AC-22)', () => {
       [{ where: { AND: unknown[] } }],
     ];
     expect(where.AND).toContainEqual({ status: { in: ['PENDING'] } });
+  });
+
+  it('says what each message is about, without sending its payload', async () => {
+    const { service, prisma } = setup();
+    prisma.delivery.findMany
+      .mockResolvedValueOnce([
+        row({
+          payload: { eventType: 'STATUS_UPDATED', repairStatus: 'ASSIGNED' },
+        }),
+        row({ payload: { decision: 'DECLINED' } }),
+        row({ payload: { recipientUserId: 'u1' } }),
+      ])
+      .mockResolvedValue([]);
+    const { items } = await service.list({});
+    expect(items.map((i) => [i.eventType, i.repairStatus])).toEqual([
+      ['STATUS_UPDATED', 'ASSIGNED'],
+      ['DECLINED', null],
+      [null, null],
+    ]);
+    expect(items[0]).not.toHaveProperty('payload');
   });
 
   it('leaves out email and push that did not fail, unless asked for', async () => {

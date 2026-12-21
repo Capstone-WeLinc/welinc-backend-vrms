@@ -6,6 +6,7 @@ import {
   type AuditCategory,
   type AuditChange,
   auditCatalog,
+  systemLabel,
 } from '../audit-events';
 
 // Spec 0045, Wording: the one place that decides how a stored change reads. The table, the panel
@@ -235,12 +236,14 @@ export const DELIVERY_KIND_WORDS: Record<string, string> = {
   NOTIFICATION_PUSH: 'Phone notification',
 };
 
-/** "VMMS REPAIR_EVENT" as "Repair event to VMMS". */
+/** "VMMS REPAIR_EVENT" as "Repair event to VMMMS". */
 export function deliveryWords(stored: string): string {
   const [target, kind] = stored.split(' ');
   if (!kind) return codeLabel(stored);
   const what = DELIVERY_KIND_WORDS[kind] ?? codeLabel(kind);
-  return target === 'VMMS' || target === 'BMS' ? `${what} to ${target}` : what;
+  return target === 'VMMS' || target === 'BMS'
+    ? `${what} to ${systemLabel(target)}`
+    : what;
 }
 
 function reportTitle(key: string): string {

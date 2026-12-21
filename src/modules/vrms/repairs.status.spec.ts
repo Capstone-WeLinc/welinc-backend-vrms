@@ -282,6 +282,31 @@ describe('RepairsService.updateStatus moves (AC-1, AC-7, AC-10, AC-12)', () => {
     },
   );
 
+  it('writes COST_UPDATE when costs are sent with a move, the move row 1 ms later', async () => {
+    const { tx, service } = setup(RepairStatus.FOR_VERIFICATION);
+    await service.updateStatus(
+      TICKET,
+      { status: RepairStatus.CLOSED, partsCost: 1200, lastUpdatedAt: AT },
+      admin,
+      defaultAbility(admin),
+    );
+    const rows = tx.auditLog.create.mock.calls.map(
+      ([arg]) =>
+        (arg as { data: { action: string; createdAt: Date; changes: unknown } })
+          .data,
+    );
+    const cost = rows.find((r) => r.action === 'COST_UPDATE')!;
+    const move = rows.find((r) => r.action === 'STATUS_CHANGE')!;
+    expect(cost.changes).toEqual([
+      { field: 'partsCost', before: null, after: '1200.00' },
+      { field: 'totalCost', before: null, after: '1200.00' },
+    ]);
+    expect(move.createdAt.getTime() - cost.createdAt.getTime()).toBe(1);
+    expect(firstData(tx.repairTicket.updateMany).lastActivityAt).toBe(
+      move.createdAt,
+    );
+  });
+
   it('verifies: records the closer, and leaves the truck to VMMS (spec 0029, AC-4)', async () => {
     const { tx, service } = setup(RepairStatus.FOR_VERIFICATION);
     await service.updateStatus(
@@ -645,6 +670,24 @@ describe('moves outside the table (AC-3, AC-3a, AC-4)', () => {
           },
         ],
       });
+    });
+
+    it('refuses someone who may not unlock tickets, and saves nothing', async () => {
+      const { tx, service } = setup(RepairStatus.CLOSED, unlocked);
+      await expect(
+        service.updateStatus(
+          TICKET,
+          {
+            status: RepairStatus.CLOSED,
+            remarks: 'New note',
+            lastUpdatedAt: AT,
+          },
+          chief,
+          defaultAbility(chief),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx.repairTicket.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditLog.create).not.toHaveBeenCalled();
     });
 
     it('writes no row when the save loses the stale race (409)', async () => {

@@ -1,4 +1,4 @@
-import type { HttpException } from '@nestjs/common';
+import { ForbiddenException, type HttpException } from '@nestjs/common';
 import { Prisma, RepairStatus } from '@prisma/client';
 import { buildAbility } from '../../../auth/permissions/ability.factory';
 import type { PermissionKey } from '../../../auth/permissions/catalog';
@@ -544,5 +544,24 @@ describe('the job order (0002 AC-24 to AC-27)', () => {
     await expect(
       fresh.service.jobOrder('t1', admin, defaultAbility(admin)),
     ).resolves.toMatchObject({ attachment: { id: 'a1' } });
+  });
+
+  it('refuses a ticket the caller only reads, outside the garages they handle', async () => {
+    const chief = person(
+      '00000000-0000-4000-8000-000000000008',
+      'Jun Cruz',
+      UserRole.CHIEF_MECHANIC,
+    );
+    const s = setup();
+    // Assigned to them, so readable, but at another garage
+    s.db.repairTicket.findFirst.mockResolvedValueOnce({
+      id: 't1',
+      garageId: 'g2',
+      assignments: [{ mechanic: { authUserId: chief.sub } }],
+    } as never);
+    await expect(
+      s.service.jobOrder('t1', chief, defaultAbility(chief, ['g1'])),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(s.stored).toEqual([]);
   });
 });
