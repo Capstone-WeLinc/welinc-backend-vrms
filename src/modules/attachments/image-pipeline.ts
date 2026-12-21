@@ -1,10 +1,11 @@
 import heicConvert from 'heic-convert';
+import heicDecode from 'heic-decode';
 import sharp from 'sharp';
 import { Semaphore } from './semaphore';
 
 // Spec 0017, AC-6: every stored photo is re-encoded. Upright, sRGB, no metadata, no transparency.
 
-/** Decompression bomb cap: sharp refuses inputs with more pixels than this. */
+/** Decompression bomb cap: no photo with more pixels than this is decoded. */
 export const MAX_INPUT_PIXELS = 40_000_000;
 const DISPLAY_EDGE = 2048;
 const DISPLAY_QUALITY = 82;
@@ -33,11 +34,29 @@ sharp.concurrency(1);
 const heicSlots = new Semaphore(1);
 const imageSlots = new Semaphore(2);
 
+/**
+ * The converter allocates four bytes for every pixel the file declares, long before sharp's cap
+ * applies, so the declared size is read and checked first.
+ */
+async function assertHeicWithinCap(buffer: Uint8Array): Promise<void> {
+  const images = await heicDecode.all({ buffer });
+  try {
+    const [first] = images;
+    if (first.width * first.height > MAX_INPUT_PIXELS) {
+      throw new Error('HEIC is over the pixel cap');
+    }
+  } finally {
+    images.dispose();
+  }
+}
+
 /** iPhone HEIC or HEIF to JPEG (quality 0.92), in pure WebAssembly. */
 async function heicToJpeg(input: Buffer): Promise<Buffer> {
   try {
+    const buffer = new Uint8Array(input.buffer, input.byteOffset, input.length);
+    await assertHeicWithinCap(buffer);
     const jpeg = await heicConvert({
-      buffer: new Uint8Array(input.buffer, input.byteOffset, input.length),
+      buffer,
       format: 'JPEG',
       quality: 0.92,
     });
