@@ -6,17 +6,14 @@ import { vmmsRepairStatus } from '../../src/modules/integrations/vmms-repair-eve
 // straight into the database, so VMMS never hears of the open ones and shows their trucks as
 // Available. This queues the same messages a real ticket would (OPENED, then its status) as
 // pending, and VRMS's delivery worker sends them like any other. Tickets that already have a
-// repair message (the referral ones, written as sent) are left alone.
+// repair message count as unknown too: the referral ones were written as sent, but VMMS's seed has
+// none of their work orders, so those messages are replaced by plain pending ones. VMMS takes one
+// open VRMS repair per truck (a second OPENED is refused with 409), so only the oldest open
+// ticket of each truck is queued.
 
 const FINISHED = ['CLOSED', 'CANCELLED'] as const;
 
 export async function seedOpenTicketsToVmms(prisma: PrismaClient) {
-  const sentFor = await prisma.delivery.findMany({
-    where: { kind: 'REPAIR_EVENT', repairTicketId: { not: null } },
-    select: { repairTicketId: true },
-    distinct: ['repairTicketId'],
-  });
-  const known = new Set(sentFor.map((d) => d.repairTicketId));
   const tickets = await prisma.repairTicket.findMany({
     where: {
       repairStatus: { notIn: [...FINISHED] },
@@ -25,6 +22,7 @@ export async function seedOpenTicketsToVmms(prisma: PrismaClient) {
     orderBy: { createdAt: 'asc' },
     select: {
       id: true,
+      vehicleId: true,
       repairNumber: true,
       repairStatus: true,
       outsideShopName: true,
@@ -32,11 +30,22 @@ export async function seedOpenTicketsToVmms(prisma: PrismaClient) {
     },
   });
 
+  // The sent-looking OPENED rows of the referral tickets never reached VMMS: replace them
+  await prisma.delivery.deleteMany({
+    where: {
+      kind: 'REPAIR_EVENT',
+      repairTicketId: { in: tickets.map((t) => t.id) },
+    },
+  });
+  const taken = new Set<string>();
   const rows: Prisma.DeliveryCreateManyInput[] = [];
+  let queued = 0;
   const base = Date.now();
   let step = 0;
   for (const ticket of tickets) {
-    if (known.has(ticket.id)) continue;
+    if (taken.has(ticket.vehicleId)) continue;
+    taken.add(ticket.vehicleId);
+    queued++;
     const message = (eventType: 'OPENED' | 'STATUS_UPDATED') => {
       const id = randomUUID();
       const at = new Date(base + step++);
@@ -85,6 +94,6 @@ export async function seedOpenTicketsToVmms(prisma: PrismaClient) {
   }
   if (rows.length) await prisma.delivery.createMany({ data: rows });
   console.log(
-    `  ${tickets.length - tickets.filter((t) => known.has(t.id)).length} open tickets queued to VMMS (${rows.length} messages)\n`,
+    `  ${queued} open tickets queued to VMMS, one per truck (${rows.length} messages)\n`,
   );
 }
