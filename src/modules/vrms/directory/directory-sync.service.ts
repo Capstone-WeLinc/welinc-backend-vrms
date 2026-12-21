@@ -35,6 +35,8 @@ export const DIRECTORY_POLL_MS = 30_000;
 export const LEASE_MS = 120_000;
 /** AC-12: feed pages read in one tick; the next tick continues. */
 export const MAX_PAGES_PER_TICK = 10;
+/** The same change failing this many ticks in a row is skipped, so one bad change cannot block the rest. */
+export const MAX_CHANGE_TRIES = 5;
 
 const STATE_ID = 'auth';
 
@@ -75,6 +77,8 @@ export type TickOutcome =
 @Injectable()
 export class DirectorySync {
   private readonly logger = new Logger(DirectorySync.name);
+  /** The change that failed last and how many ticks in a row (kept per copy; a restart starts again). */
+  private failedChange: { cursor: string; tries: number } | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -296,7 +300,8 @@ export class DirectorySync {
   /**
    * AC-12 and AC-14: reads the feed from `cursor`, up to 10 pages, applying each change and
    * moving the cursor past it in one transaction. A change that fails stops the tick with the
-   * cursor before it, so the next tick tries it again.
+   * cursor before it, so the next tick tries it again; after MAX_CHANGE_TRIES ticks in a row it
+   * is skipped.
    */
   private async readChanges(
     owner: string,
@@ -316,14 +321,30 @@ export class DirectorySync {
           });
         } catch (error) {
           if (error instanceof LeaseLostError) throw error;
+          const tries =
+            this.failedChange?.cursor === change.cursor
+              ? this.failedChange.tries + 1
+              : 1;
+          this.failedChange = { cursor: change.cursor, tries };
+          const reason = error instanceof Error ? error.message : String(error);
+          if (tries < MAX_CHANGE_TRIES) {
+            this.logger.error(
+              `Could not apply directory change ${change.cursor} for ${change.user.id}: ${reason}`,
+            );
+            reportJobFailure('directory-poll', error);
+            return { kind: 'error' };
+          }
+          // Skip it once, so the changes after it are not blocked; a full read repairs the person
           this.logger.error(
-            `Could not apply directory change ${change.cursor} for ${change.user.id}: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
+            `Skipping directory change ${change.cursor} for ${change.user.id} after ${tries} failed tries: ${reason}`,
           );
           reportJobFailure('directory-poll', error);
-          return { kind: 'error' };
+          this.failedChange = null;
+          await this.setCursor(this.prisma, owner, change.cursor);
+          at = change.cursor;
+          continue;
         }
+        this.failedChange = null;
         applied++;
         at = change.cursor;
       }

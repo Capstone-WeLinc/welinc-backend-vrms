@@ -339,6 +339,34 @@ describe('DirectorySync', () => {
       expect(row.cursor).toBe('safe');
     });
 
+    it('skips a change that failed 5 ticks in a row, so the changes after it go through', async () => {
+      // The feed answers only what comes after the cursor it is given
+      const feed = [change('c1', 'a'), change('c2', 'b'), change('c3', 'c')];
+      const changes = jest.fn((from: string) =>
+        Promise.resolve({
+          changes: feed.slice(feed.findIndex((c) => c.cursor === from) + 1),
+          next: 'safe',
+          hasMore: false,
+        }),
+      );
+      const { sync, row, roster } = setup({ cursor: 'c0' }, { changes });
+      roster.apply.mockImplementation((user: DirectoryUser) =>
+        user.id === 'b'
+          ? Promise.reject(new Error('always bad'))
+          : Promise.resolve('updated'),
+      );
+
+      for (let i = 0; i < 4; i++) {
+        expect(await sync.tick()).toEqual({ kind: 'error' });
+        expect(row.cursor).toBe('c1');
+      }
+      expect(await sync.tick()).toEqual({ kind: 'changes', applied: 1 });
+      expect(row.cursor).toBe('safe');
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('Skipping directory change c2'),
+      );
+    });
+
     // covers: AC-12
     it('drops the cursor on INVALID_CURSOR, with one warning, so the next tick reads everything', async () => {
       const changes = jest.fn().mockRejectedValue(new DirectoryCursorError());
