@@ -30,6 +30,7 @@ import { seedGarageMoves } from './seeds/garage-moves.seed';
 import { seedTransfers } from './seeds/transfers.seed';
 import { seedTicketViews } from './seeds/views.seed';
 import { seedReferralPhotos } from './seeds/referral-photos.seed';
+import { seedOpenTicketsToVmms } from './seeds/open-tickets-vmms.seed';
 import { seedReports } from './seeds/reports.seed';
 import { embedIssues } from './seeds/ai.seed';
 import { seedAiSuggestions } from './seeds/ai-suggestions.seed';
@@ -281,6 +282,8 @@ async function main() {
   await seedParts(prisma);
   // Spec 0052, AC-36: the VMMS inspection photos; no draws either
   await seedReferralPhotos(prisma);
+  // Last: every open ticket is queued to VMMS so its truck shows Under Repair there too
+  await seedOpenTicketsToVmms(prisma);
   embedIssues();
 
   console.log('Database seeded successfully!');
