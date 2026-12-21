@@ -43,16 +43,20 @@ export async function recordOffers(
       select: { id: true, rank: true },
     });
     if (!existing) {
-      await tx.knowledgeOffer.create({
-        data: {
-          repairIssueId: issueId,
-          entryId: entry.id,
-          entryVersion: entry.version,
-          source: o.source,
-          surface: o.surface,
-          rank: o.rank,
-          shownById,
-        },
+      // Two posts at once for the same issue and guide: the second finds the row made and does nothing
+      await tx.knowledgeOffer.createMany({
+        data: [
+          {
+            repairIssueId: issueId,
+            entryId: entry.id,
+            entryVersion: entry.version,
+            source: o.source,
+            surface: o.surface,
+            rank: o.rank,
+            shownById,
+          },
+        ],
+        skipDuplicates: true,
       });
     } else if (o.rank < existing.rank) {
       await tx.knowledgeOffer.update({

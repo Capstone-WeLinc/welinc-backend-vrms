@@ -12,7 +12,7 @@ function fakeTx(existing: { id: string; rank: number } | null = null) {
   const knowledgeOffer = {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findUnique: jest.fn().mockResolvedValue(existing),
-    create: jest.fn().mockResolvedValue({}),
+    createMany: jest.fn().mockResolvedValue({ count: 1 }),
     update: jest.fn().mockResolvedValue({}),
   };
   const knowledgeEntry = {
@@ -43,8 +43,9 @@ describe('offers (spec 0044 AC-38)', () => {
       ],
       'u1',
     );
-    expect(knowledgeOffer.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ entryVersion: 3, rank: 2 }) as unknown,
+    expect(knowledgeOffer.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ entryVersion: 3, rank: 2 })],
+      skipDuplicates: true,
     });
   });
 
@@ -56,7 +57,7 @@ describe('offers (spec 0044 AC-38)', () => {
       [{ entryId: 'e1', rank: 1, source: 'AI', surface: 'PHONE' }],
       null,
     );
-    expect(knowledgeOffer.create).not.toHaveBeenCalled();
+    expect(knowledgeOffer.createMany).not.toHaveBeenCalled();
     expect(knowledgeOffer.update).toHaveBeenCalledWith({
       where: { id: 'o1' },
       data: { rank: 1 },

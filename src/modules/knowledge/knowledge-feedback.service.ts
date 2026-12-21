@@ -53,6 +53,13 @@ export class KnowledgeFeedbackService {
     };
 
     if (dto.kind === FeedbackKind.FLAG) {
+      // The flag keeps a link to the issue, so an id that is not there is a 404, not a database error
+      if (dto.issueId) {
+        const found = await this.prisma.repairIssue.count({
+          where: { id: dto.issueId },
+        });
+        if (!found) throw new NotFoundException('Issue not found');
+      }
       const open = await this.prisma.knowledgeFeedback.findFirst({
         where: {
           entryId: entry.id,
