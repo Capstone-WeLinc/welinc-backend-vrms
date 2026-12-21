@@ -106,6 +106,8 @@ enum RetirementStatus {
   WAITING
   APPROVED
   DECLINED
+  // An Admin dismissed the failed request: VMMS was never asked, or will not answer
+  CANCELLED
 }
 
 // Spec 0029 (child 0005), AC-32: a register request turns READY when the truck arrives.

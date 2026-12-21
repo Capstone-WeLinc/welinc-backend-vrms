@@ -318,8 +318,8 @@ export class TicketLinkView {
 
 /** AC-28: the retirement request a beyond repair close sent, and VMMS's answer. */
 export class TicketRetirementView {
-  @ApiProperty({ enum: ['WAITING', 'APPROVED', 'DECLINED'] })
-  status!: 'WAITING' | 'APPROVED' | 'DECLINED';
+  @ApiProperty({ enum: ['WAITING', 'APPROVED', 'DECLINED', 'CANCELLED'] })
+  status!: 'WAITING' | 'APPROVED' | 'DECLINED' | 'CANCELLED';
 
   @ApiProperty({ description: 'Why the verifier closed it as beyond repair' })
   reason!: string;
@@ -334,7 +334,7 @@ export class TicketRetirementView {
   @ApiProperty({
     type: String,
     nullable: true,
-    description: "VMMS's reason, when declined",
+    description: "VMMS's reason when declined, the Admin's when cancelled",
   })
   decisionReason!: string | null;
 

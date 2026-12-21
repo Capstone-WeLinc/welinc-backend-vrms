@@ -272,7 +272,9 @@ export class RetirementDecisionsService {
         },
       },
     });
-    if (!row || row.status === 'WAITING') return null;
+    if (!row || row.status === 'WAITING' || row.status === 'CANCELLED') {
+      return null;
+    }
     if (row.receivedPayloadHash !== hash) {
       throw new ConflictException({
         statusCode: 409,
