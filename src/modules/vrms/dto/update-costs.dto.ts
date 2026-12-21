@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsInt,
   IsISO8601,
   IsNumber,
   IsOptional,
@@ -14,6 +15,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { MAX_AMOUNT } from '../ticket-total';
 import { MAX_SHOP_AMOUNT } from './outsourcing.dto';
 
 export class RepairPartDto {
@@ -23,10 +25,12 @@ export class RepairPartDto {
 
   @IsNumber()
   @Min(0)
+  @Max(MAX_AMOUNT)
   unitCost: number;
 
-  @IsNumber()
+  @IsInt({ message: 'Quantity must be a whole number.' })
   @Min(1)
+  @Max(999_999)
   quantity: number;
 
   // Spec 0044 AC-24: the guide's part line this row came from; kept when costs are edited by hand
@@ -49,11 +53,13 @@ export class UpdateCostsDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
+  @Max(MAX_AMOUNT)
   partsCost?: number; // used in lump sum mode
 
   @IsOptional()
   @IsNumber()
   @Min(0)
+  @Max(MAX_AMOUNT)
   laborCost?: number;
 
   @IsOptional()
