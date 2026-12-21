@@ -76,3 +76,15 @@ export async function stampEdit(
   });
   if (count === 0) throw new ConflictException(STALE_TICKET);
 }
+
+/**
+ * Moves lastActivityAt only. Raw SQL, so @updatedAt leaves the edit lock alone: writing back an
+ * updatedAt read earlier would undo a change saved in between.
+ */
+export async function touchActivity(
+  tx: Prisma.TransactionClient,
+  ticketId: string,
+  at: Date,
+): Promise<void> {
+  await tx.$executeRaw`UPDATE repair_tickets SET last_activity_at = ${at} WHERE id = ${ticketId}::uuid`;
+}

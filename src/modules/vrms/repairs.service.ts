@@ -99,6 +99,7 @@ import {
   whoName,
 } from './audit-events';
 import { resolvePartLinks } from './parts/part-link';
+import { touchActivity } from './ticket-edits';
 import { ticketTotal } from './ticket-total';
 import {
   type ApprovalPolicy,
@@ -2066,11 +2067,8 @@ export class RepairsService {
             ...auditData(user, stepTickEvent(dto.checked, step, issueId), now),
           },
         });
-        // updatedAt passed as stored, so @updatedAt leaves it alone (spec 0014)
-        await tx.repairTicket.update({
-          where: { id },
-          data: { lastActivityAt: now, updatedAt: ticket.updatedAt },
-        });
+        // A tick never touches updatedAt (spec 0014)
+        await touchActivity(tx, id, now);
       }
       return tx.repairIssueStep.findUniqueOrThrow({ where: { id: stepId } });
     });

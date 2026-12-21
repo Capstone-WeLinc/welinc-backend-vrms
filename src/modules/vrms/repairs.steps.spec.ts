@@ -47,6 +47,7 @@ function setup(
       }),
       update: jest.fn().mockResolvedValue({}),
     },
+    $executeRaw: jest.fn().mockResolvedValue(1),
     repairIssueStep: {
       findFirst: jest.fn().mockResolvedValue(step),
       updateMany: jest
@@ -118,10 +119,16 @@ describe('RepairsService.checkStep (spec 0021, AC-4, AC-5)', () => {
     });
     expect(row.createdAt).toBe(updateArgs.data.checkedAt);
 
-    expect(tx.repairTicket.update).toHaveBeenCalledWith({
-      where: { id: TICKET },
-      data: { lastActivityAt: row.createdAt, updatedAt: LOADED },
-    });
+    // Only lastActivityAt: an updatedAt written back would undo a change saved meanwhile
+    const [sql, ...values] = tx.$executeRaw.mock.calls[0] as [
+      string[],
+      ...unknown[],
+    ];
+    expect(sql.join('?')).toBe(
+      'UPDATE repair_tickets SET last_activity_at = ? WHERE id = ?::uuid',
+    );
+    expect(values).toEqual([row.createdAt, TICKET]);
+    expect(tx.repairTicket.update).not.toHaveBeenCalled();
     expect(result).toMatchObject({ id: STEP, checkedAt: LOADED });
     expect(tx.repairIssue.updateMany).toHaveBeenCalledWith({
       where: { id: { in: [ISSUE] }, reviewMark: { not: null } },
