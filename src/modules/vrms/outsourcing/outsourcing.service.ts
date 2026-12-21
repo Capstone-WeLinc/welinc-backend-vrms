@@ -732,7 +732,7 @@ export class OutsourcingService {
 
   /** AC-26: Retry. Idempotent: the stored file answers as it is, never rebuilt (AC-27). */
   async jobOrder(id: string, user: Actor, ability: AppAbility) {
-    await this.readable(id, ability, 'read');
+    await this.readable(id, ability, 'outsource');
     const job = await this.prisma.outsourcedJob.findFirst({
       where: { repairTicketId: id, state: { in: OPEN_JOB_STATES } },
       select: { id: true, vmmsProviderId: true },
