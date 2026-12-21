@@ -57,6 +57,7 @@ export class SearchQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(1_000_000)
   page?: number;
 }
 
