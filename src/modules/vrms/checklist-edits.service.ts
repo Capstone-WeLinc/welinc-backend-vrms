@@ -25,6 +25,7 @@ import {
 } from './checklist-edits';
 import { SaveChecklistDto } from './dto/save-checklist.dto';
 import { RepairsService, ticketInclude } from './repairs.service';
+import { touchActivity } from './ticket-edits';
 import { LINKABLE_STATUSES } from './ticket-knowledge';
 
 /** Thrown inside the transaction when the save changes nothing, so the version bump rolls back. */
@@ -174,14 +175,8 @@ export class ChecklistEditsService {
             ...auditData(user, event, stampedAt(now, i)),
           })),
         });
-        // (9) updatedAt passed as stored, so @updatedAt leaves the ticket's lock alone
-        await tx.repairTicket.update({
-          where: { id },
-          data: {
-            lastActivityAt: stampedAt(now, events.length - 1),
-            updatedAt: ticket.updatedAt,
-          },
-        });
+        // (9) only lastActivityAt, so the ticket's lock is left alone
+        await touchActivity(tx, id, stampedAt(now, events.length - 1));
         this.logger.log(
           `Checklist on ${ticket.repairNumber} issue ${issueId} saved by ${user.email}: ${events.length} changes`,
         );

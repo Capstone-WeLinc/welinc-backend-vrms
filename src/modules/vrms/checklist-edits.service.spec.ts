@@ -88,8 +88,9 @@ function setup(
           assignments: [{ mechanic: { authUserId: MECH_ID } }],
         }),
       ),
-      update: jest.fn().mockImplementation(track('ticketUpdate', {})),
+      update: jest.fn(),
     },
+    $executeRaw: jest.fn().mockImplementation(track('ticketUpdate', 1)),
     $queryRaw: jest
       .fn()
       .mockImplementation(
@@ -201,11 +202,12 @@ describe('ChecklistEditsService.save (spec 0023)', () => {
     const rows = auditRows(tx);
     expect(rows.map((r) => r.action)).toEqual(['STEP_EDITED', 'STEP_ADDED']);
     expect(rows[1].createdAt.getTime() - rows[0].createdAt.getTime()).toBe(1);
-    // AC-6: lastActivityAt is the newest stamp, and updatedAt passes through as stored
-    expect(tx.repairTicket.update).toHaveBeenCalledWith({
-      where: { id: TICKET },
-      data: { lastActivityAt: rows[1].createdAt, updatedAt: LOADED },
-    });
+    // AC-6: lastActivityAt is the newest stamp, and updatedAt is not written at all
+    expect((tx.$executeRaw.mock.calls[0] as unknown[]).slice(1)).toEqual([
+      rows[1].createdAt,
+      TICKET,
+    ]);
+    expect(tx.repairTicket.update).not.toHaveBeenCalled();
     expect(repairs.present).toHaveBeenCalled();
     expect(res).toEqual({ id: TICKET, presented: true });
   });
@@ -270,7 +272,7 @@ describe('ChecklistEditsService.save (spec 0023)', () => {
     ]);
     expect(tx.auditLog.createMany).not.toHaveBeenCalled();
     expect(tx.repairIssueStep.update).not.toHaveBeenCalled();
-    expect(tx.repairTicket.update).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
     expect(res).toEqual({ id: TICKET, presented: true });
     expect(repairs.present).toHaveBeenCalled();
   });
