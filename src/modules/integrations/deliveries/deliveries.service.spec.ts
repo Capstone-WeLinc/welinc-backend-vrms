@@ -2,11 +2,16 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { UserRole } from '../../../auth/built-in-roles.testing';
 import type { PrismaService } from '../../../shared/prisma.service';
 import { queueBmsRepairUpdate } from '../bms/bms-repair-updates';
+import { queueVmmsRepairEvent } from '../vmms-repair-events';
 import { DeliveriesService } from './deliveries.service';
 
 jest.mock('../bms/bms-repair-updates', () => ({
   ...jest.requireActual<object>('../bms/bms-repair-updates'),
   queueBmsRepairUpdate: jest.fn(() => Promise.resolve({ deliveryId: 'b-2' })),
+}));
+
+jest.mock('../vmms-repair-events', () => ({
+  queueVmmsRepairEvent: jest.fn(() => Promise.resolve({ deliveryId: 'v-2' })),
 }));
 
 // Spec 0029 (child 0004), AC-22: the Deliveries tab's reads, Retry and Dismiss.
@@ -34,7 +39,11 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 function setup(
-  opts: { count?: number; found?: Record<string, unknown> | null } = {},
+  opts: {
+    count?: number;
+    found?: Record<string, unknown> | null;
+    waiting?: number;
+  } = {},
 ) {
   const tx = {
     $executeRaw: jest.fn().mockResolvedValue(0),
@@ -49,6 +58,9 @@ function setup(
       updateMany: jest.fn().mockResolvedValue({ count: opts.count ?? 1 }),
     },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    retirementRequest: {
+      updateMany: jest.fn().mockResolvedValue({ count: opts.waiting ?? 1 }),
+    },
   };
   const prisma = {
     $queryRaw: jest.fn().mockResolvedValue([]),
@@ -140,6 +152,42 @@ describe('DeliveriesService.retry and dismiss (AC-22)', () => {
     // Any other kind is just dismissed
     queued.mockClear();
     await setup().service.dismiss('d1', 'Refused by VMMS', admin);
+    expect(queued).not.toHaveBeenCalled();
+  });
+
+  it('dismissing a retirement request cancels it and tells VMMS the repair is done', async () => {
+    const queued = jest.mocked(queueVmmsRepairEvent);
+    queued.mockClear();
+    const found = {
+      kind: 'RETIREMENT_REQUEST',
+      target: 'VMMS',
+      repairTicketId: 't1',
+    };
+    const { service, tx } = setup({ found });
+    await service.dismiss('d1', 'VMMS refuses it', admin);
+    expect(tx.retirementRequest.updateMany).toHaveBeenCalledWith({
+      where: { repairTicketId: 't1', status: 'WAITING' },
+      data: expect.objectContaining({
+        status: 'CANCELLED',
+        decisionReason: 'VMMS refuses it',
+      }) as Record<string, unknown>,
+    });
+    expect(queued).toHaveBeenCalledWith(tx, 't1', 'COMPLETED');
+    expect(tx.auditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        changes: [
+          {
+            field: 'delivery',
+            before: null,
+            after: 'VMMS RETIREMENT_REQUEST',
+          },
+          { field: 'retirement', before: 'WAITING', after: 'CANCELLED' },
+        ],
+      }) as Record<string, unknown>,
+    });
+    // A request VMMS already decided is left alone
+    queued.mockClear();
+    await setup({ found, waiting: 0 }).service.dismiss('d1', 'Old one', admin);
     expect(queued).not.toHaveBeenCalled();
   });
 

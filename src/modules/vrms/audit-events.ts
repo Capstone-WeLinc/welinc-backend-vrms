@@ -550,6 +550,10 @@ export function deliveryEvent(
         before: null,
         after: `${delivery.target} ${delivery.kind}`,
       },
+      ...(action === 'DELIVERY_DISMISSED' &&
+      delivery.kind === 'RETIREMENT_REQUEST'
+        ? [{ field: 'retirement', before: 'WAITING', after: 'CANCELLED' }]
+        : []),
     ],
     note,
   };

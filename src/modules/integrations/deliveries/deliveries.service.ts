@@ -22,6 +22,7 @@ import {
 } from '../../vrms/audit-events';
 import { makeModel } from '../../vrms/vehicle-model';
 import { CHANGE_REASON, queueBmsRepairUpdate } from '../bms/bms-repair-updates';
+import { queueVmmsRepairEvent } from '../vmms-repair-events';
 import { publish, queueMessage } from '../../notifications/notify-channel';
 
 // Spec 0029 (child 0004), AC-22: the Deliveries tab of the Audit Logs page. Reading needs
@@ -283,7 +284,8 @@ export class DeliveriesService {
 
   /**
    * A failed row is set aside with a reason, which unblocks the later rows for its ticket. No
-   * version number is used up, since versions are assigned at send.
+   * version number is used up, since versions are assigned at send. A dismissed retirement
+   * request is cancelled: the truck takes tickets again and VMMS hears the repair is done.
    */
   async dismiss(id: string, reason: string, user: Actor, viewCosts = false) {
     await this.decide(
@@ -301,6 +303,9 @@ export class DeliveriesService {
             row.repairTicketId,
             CHANGE_REASON.resent,
           );
+        }
+        if (row.kind === 'RETIREMENT_REQUEST' && row.repairTicketId) {
+          await cancelRetirement(tx, row.repairTicketId, reason);
         }
       },
     );
@@ -348,6 +353,26 @@ export class DeliveriesService {
     });
     this.logger.log(`Delivery ${id}: ${action} by ${user.email}`);
   }
+}
+
+/**
+ * No answer will come for a dismissed request, so it stops waiting. The close sent no COMPLETED
+ * (child 0005, AC-28), so it goes now. A request VMMS already decided is left as it is.
+ */
+async function cancelRetirement(
+  tx: Prisma.TransactionClient,
+  repairTicketId: string,
+  reason: string,
+) {
+  const { count } = await tx.retirementRequest.updateMany({
+    where: { repairTicketId, status: 'WAITING' },
+    data: {
+      status: 'CANCELLED',
+      decisionReason: reason,
+      decidedAt: new Date(),
+    },
+  });
+  if (count) await queueVmmsRepairEvent(tx, repairTicketId, 'COMPLETED');
 }
 
 function notFound() {
