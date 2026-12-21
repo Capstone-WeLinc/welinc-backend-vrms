@@ -24,7 +24,7 @@ import type {
   DeclineExpediteDto,
   ExpediteRequestListResponse,
 } from './dto/expedite-decisions.dto';
-import { assertManualDueAt } from './due-dates';
+import { assertManualDueAt, moveShopJobWithDueAt } from './due-dates';
 import { expediteView, requestSelect } from './expedite-views';
 import { RepairsService, ticketInclude } from './repairs.service';
 import { STALE_TICKET } from './ticket-knowledge';
@@ -166,10 +166,16 @@ export class ExpediteDecisionsService {
         });
       }
       if (dto.dueAt) {
+        // Spec 0038 (0002 AC-20): a truck at a shop keeps the shop's date, and the job's expected return moves too
+        const source = await moveShopJobWithDueAt(
+          tx,
+          ticket.id,
+          new Date(dto.dueAt),
+        );
         await setDueAt(
           tx,
           ticket,
-          { dueAt, source: 'MANUAL', reason: note },
+          { dueAt, source, reason: note },
           user,
           stampedAt(now, 2),
         );
