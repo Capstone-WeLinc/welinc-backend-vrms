@@ -1516,8 +1516,14 @@ export class RepairsService {
 
     // One clock reading for the audit row, lastActivityAt and the close fields
     const now = new Date();
+    const costs = this.costData(ticket, dto, ability);
+    // Spec 0010, AC-6: money changed with a move gets its own row, the move's stamped 1 ms later
+    const costChange = this.statusCostEvent(ticket, costs);
+    const moveAt = costChange.changes.length
+      ? new Date(now.getTime() + 1)
+      : now;
     const data: Prisma.RepairTicketUpdateManyMutationInput = {
-      ...this.costData(ticket, dto, ability),
+      ...costs,
       ...(move.to === RepairStatus.CANCELLED && { cancellationReason: reason }),
       // Send back's comment lives only in its audit row (AC-8); other moves keep the latest remark
       ...(remarks && !move.needs?.includes('remarks') && { remarks }),
@@ -1547,6 +1553,7 @@ export class RepairsService {
           {
             data,
             issues,
+            auditAt: moveAt,
             photoRules: this.photoSwitches(),
             repeatRule: this.repeatRule(),
             tidy:
@@ -1567,10 +1574,15 @@ export class RepairsService {
             // The retirement row sorts 1 ms after the move's own
             ...(beyondRepair && {
               beyondRepair,
-              activityAt: new Date(now.getTime() + 1),
+              activityAt: new Date(moveAt.getTime() + 1),
             }),
           },
         );
+        if (costChange.changes.length) {
+          await tx.auditLog.create({
+            data: { repairTicketId: id, ...auditData(user, costChange, now) },
+          });
+        }
         // Spec 0044 AC-33: the one tap reason, saved with the move
         for (const issue of ticket.issues) {
           const r = resolutions?.get(issue.id);
@@ -1770,6 +1782,28 @@ export class RepairsService {
     };
   }
 
+  /** The COST_UPDATE row for a status body's costs; its changes are empty when none differ. */
+  private statusCostEvent(
+    ticket: RepairTicket,
+    costs: Prisma.RepairTicketUpdateManyMutationInput,
+    note: string | null = null,
+  ): AuditEventData {
+    const before = storedCosts(ticket);
+    const after = (value: unknown, stored: number | null) =>
+      value === undefined ? stored : Number(value);
+    return costEvent(
+      before,
+      {
+        partsCost: after(costs.partsCost, before.partsCost),
+        laborCost: after(costs.laborCost, before.laborCost),
+        outsourcedCost: before.outsourcedCost,
+        totalCost: after(costs.totalCost, before.totalCost),
+        isLumpSum: before.isLumpSum,
+      },
+      note,
+    );
+  }
+
   /**
    * AC-4: an unlocked finished ticket saved with its own status. No move: the fields are saved
    * and the ticket locks again, through the same stale check. Spec 0021, AC-1 to AC-3b: it writes
@@ -1786,28 +1820,8 @@ export class RepairsService {
     const costs = this.costData(ticket, dto, ability);
     const note = ticket.isUnlocked ? ticket.unlockReason : null;
 
-    const before = storedCosts(ticket);
     const events = [
-      costEvent(
-        before,
-        {
-          partsCost:
-            costs.partsCost !== undefined
-              ? Number(costs.partsCost)
-              : before.partsCost,
-          laborCost:
-            costs.laborCost !== undefined
-              ? Number(costs.laborCost)
-              : before.laborCost,
-          outsourcedCost: before.outsourcedCost,
-          totalCost:
-            costs.totalCost !== undefined
-              ? Number(costs.totalCost)
-              : before.totalCost,
-          isLumpSum: before.isLumpSum,
-        },
-        note,
-      ),
+      this.statusCostEvent(ticket, costs, note),
       closedTicketTextEvent(
         {
           remarks: ticket.remarks,
