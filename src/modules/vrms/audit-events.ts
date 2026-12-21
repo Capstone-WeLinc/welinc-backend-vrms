@@ -264,6 +264,8 @@ export type Actor = {
 
 /** Spec 0029, AC-25: the system a row's change came from, when it was another system or VRMS itself. */
 export type SystemName = 'VMMS' | 'BMS' | 'VRMS';
+/** A stored system name as people read it. The stored value and the codes stay `VMMS`. */
+export const systemLabel = (name: string) => (name === 'VMMS' ? 'VMMMS' : name);
 export type SystemActor = {
   readonly kind: 'SYSTEM';
   readonly name?: SystemName;
@@ -1391,7 +1393,7 @@ export function toAuditEvent(row: AuditRow): AuditEvent {
       (row.actorRole === 'SYSTEM' && row.actorName)
         ? {
             id: row.actorUserId,
-            name: row.actorName ?? row.actorEmail,
+            name: row.actorName ? systemLabel(row.actorName) : row.actorEmail,
             email: row.actorEmail,
             role: row.actorRole,
           }

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { Response } from 'express';
 import { defaultAbility } from '../../../auth/permissions/permissions.fake';
 import type { PrismaService } from '../../../shared/prisma.service';
-import { AuditLogExportService } from './audit-log-export.service';
+import { AuditLogExportService, fileRow } from './audit-log-export.service';
 import type { AuditFiltersDto } from './audit-log.dto';
 
 // covers: spec 0045 AC-15
@@ -229,5 +229,23 @@ describe('audit log export', () => {
       ),
     ).rejects.toMatchObject({ response: { code: 'BAD_PERIOD' } });
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('how VMMS reads in the file', () => {
+  it('writes VMMMS for the system as a person and in a message line', () => {
+    const line = fileRow({
+      ...row,
+      action: 'DELIVERY_DISMISSED',
+      actorUserId: null,
+      actorName: 'VMMS',
+      actorEmail: null,
+      actorRole: 'SYSTEM',
+      changes: [
+        { field: 'delivery', before: null, after: 'VMMS REPAIR_EVENT' },
+      ],
+    });
+    expect(line.person).toBe('VMMMS');
+    expect(line.whatChanged).toContain('Repair event to VMMMS');
   });
 });

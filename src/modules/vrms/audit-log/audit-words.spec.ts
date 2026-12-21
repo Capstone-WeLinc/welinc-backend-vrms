@@ -181,12 +181,12 @@ describe('summaries', () => {
     [
       'DELIVERY_RETRIED',
       [change('delivery', null, 'VMMS REPAIR_EVENT')],
-      text('Repair event to VMMS'),
+      text('Repair event to VMMMS'),
     ],
     [
       'DELIVERY_DISMISSED',
       [change('delivery', null, 'VMMS REPEAT_REPAIR')],
-      text('Recurring issue to VMMS'),
+      text('Recurring issue to VMMMS'),
     ],
     [
       'SAVED_REPORT_DELETED',

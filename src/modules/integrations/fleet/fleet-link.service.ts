@@ -130,7 +130,7 @@ export class FleetLinkService {
               after: false,
               actorUserId: null,
               actorName: FLEET_ACTOR,
-              note: 'Not in VMMS: archived by the fleet link (spec 0029)',
+              note: 'Not in VMMMS: archived by the fleet link (spec 0029)',
             },
           });
         }
