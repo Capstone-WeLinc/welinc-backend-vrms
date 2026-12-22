@@ -644,18 +644,6 @@ suite('New ticket backend against PostgreSQL (spec 0048)', () => {
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
-    // Mechanic from another garage -> 400 MECHANIC_NOT_ASSIGNABLE
-    await expect(
-      repairs.create(
-        { ...base, mechanics: [{ id: ids.mechStaRosa }] },
-        adminUser as never,
-        adminAbility,
-      ),
-    ).rejects.toMatchObject({
-      status: 400,
-      response: { code: 'MECHANIC_NOT_ASSIGNABLE' },
-    });
-
     // Non-assignable mechanic in same garage -> 400 MECHANIC_NOT_ASSIGNABLE
     await expect(
       repairs.create(

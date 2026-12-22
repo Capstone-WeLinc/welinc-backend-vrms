@@ -524,6 +524,52 @@ describe('NewTicketService', () => {
   });
 
   describe('assignees sorting and garage scope (AC-15, AC-16, AC-26)', () => {
+    it('lists only the garage by default, and adds name or email matches from other garages with a search', async () => {
+      const admin = buildAbility('u1', new Set(['ticket.assign']));
+      const plain = setup({
+        prisma: { mechanic: { findMany: jest.fn().mockResolvedValue([]) } },
+      });
+      await plain.service.assignees({ garageId: G1 }, admin);
+      expect(plain.prisma.mechanic.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { isActive: true, assignable: true, garageId: G1 },
+        }),
+      );
+
+      const found = setup({
+        prisma: {
+          mechanic: {
+            findMany: jest.fn().mockResolvedValue([
+              {
+                id: 'm-far',
+                name: 'Juan Far',
+                email: null,
+                garage: { id: G2, name: 'Pulilan' },
+              },
+            ]),
+          },
+        },
+      });
+      const out = await found.service.assignees(
+        { garageId: G1, search: 'juan' },
+        admin,
+      );
+      expect(found.prisma.mechanic.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            isActive: true,
+            assignable: true,
+            OR: [
+              { garageId: G1 },
+              { name: { contains: 'juan', mode: 'insensitive' } },
+              { email: { contains: 'juan', mode: 'insensitive' } },
+            ],
+          },
+        }),
+      );
+      expect(out[0].homeGarage).toEqual({ id: G2, name: 'Pulilan' });
+    });
+
     it('answers 403 OTHER_GARAGE for a limited Chief asking another garage', async () => {
       const { service, prisma } = setup();
       const chiefMarikina = buildAbility(
@@ -846,7 +892,7 @@ describe('RepairsService.create spec 0048 rules (AC-23, AC-24, AC-25)', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects non-assignable or other-garage mechanics with 400 MECHANIC_NOT_ASSIGNABLE (AC-24)', async () => {
+  it('rejects unknown or non-assignable mechanics with 400 MECHANIC_NOT_ASSIGNABLE (AC-24)', async () => {
     const { service, prisma } = setupCreate({ mechanicsFound: [] });
     const withAssign = buildAbility(
       'u1',
@@ -867,7 +913,6 @@ describe('RepairsService.create spec 0048 rules (AC-23, AC-24, AC-25)', () => {
         id: { in: [mechId] },
         isActive: true,
         assignable: true,
-        garageId: G1,
       },
       select: { id: true, name: true },
     });

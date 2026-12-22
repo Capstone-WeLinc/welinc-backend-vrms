@@ -573,7 +573,8 @@ export class RepairsService {
     if (dto.driverId) await activeDriver(this.prisma, dto.driverId);
 
     // Mechanics are optional (spec 0016, AC-1). Spec 0048, AC-24: assigning on create needs
-    // ticket.assign and every mechanic must be active, assignable and in the ticket's garage.
+    // ticket.assign and every mechanic must be active and assignable. A mechanic from another
+    // garage is allowed, as when editing mechanics (spec 0046, AC-15).
     const mechanicIds = [...new Set((dto.mechanics ?? []).map((m) => m.id))];
     // Names for the MECHANIC_ASSIGNED row, in the order they were picked (spec 0021, AC-5b)
     let mechanicNames: string[] = [];
@@ -586,7 +587,6 @@ export class RepairsService {
           id: { in: mechanicIds },
           isActive: true,
           assignable: true,
-          garageId: garage.id,
         },
         select: { id: true, name: true },
       });
@@ -594,8 +594,7 @@ export class RepairsService {
         throw new BadRequestException({
           statusCode: 400,
           code: 'MECHANIC_NOT_ASSIGNABLE',
-          message:
-            'One or more chosen mechanics cannot be assigned at this garage.',
+          message: 'One or more chosen mechanics cannot be assigned.',
         });
       }
       const nameOf = new Map(active.map((m) => [m.id, m.name]));

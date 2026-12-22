@@ -1,6 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, IsOptional, IsUUID } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from 'class-validator';
 
 // Spec 0048: query DTOs for GET /vrms/repairs/new/trips and /assignees.
 
@@ -48,6 +54,18 @@ export class NewTicketAssigneesQueryDto {
   @ArrayMaxSize(20)
   @IsUUID('all', { each: true })
   categoryIds?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Name or email text. With it the list also holds matching mechanics from other garages',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }): unknown =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MaxLength(100)
+  search?: string;
 }
 
 export class LastDriverQueryDto {
