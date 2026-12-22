@@ -66,6 +66,8 @@ export type NewTicketAssignee = {
   name: string;
   /** Lowercased copy from welinc-auth; null with no login. The pickers show and search it (QA). */
   email: string | null;
+  /** The mechanic's own garage; the pickers label one that differs from the ticket's. */
+  homeGarage: { id: string; name: string } | null;
   rightNow: {
     state: 'AVAILABLE' | 'ON_TICKET';
     plate: string | null;
@@ -298,19 +300,36 @@ export class NewTicketService {
       garageId: string;
       vehicleId?: string;
       categoryIds?: string[];
+      search?: string;
     },
     ability: AppAbility,
     now = new Date(),
   ): Promise<NewTicketAssignee[]> {
     if (!inCallerGarages(ability, input.garageId)) throwOtherGarage();
 
+    // The list is the garage's own mechanics. Only a search adds matching people from other
+    // garages (spec 0046, AC-15).
+    const search = input.search?.trim();
     const mechanics = await this.prisma.mechanic.findMany({
       where: {
         isActive: true,
         assignable: true,
-        garageId: input.garageId,
+        ...(search
+          ? {
+              OR: [
+                { garageId: input.garageId },
+                { name: { contains: search, mode: 'insensitive' as const } },
+                { email: { contains: search, mode: 'insensitive' as const } },
+              ],
+            }
+          : { garageId: input.garageId }),
       },
-      select: { id: true, name: true, email: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        garage: { select: { id: true, name: true } },
+      },
       orderBy: { name: 'asc' },
     });
     if (mechanics.length === 0) return [];
@@ -583,6 +602,7 @@ export class NewTicketService {
           id: m.id,
           name: m.name,
           email: m.email,
+          homeGarage: m.garage ?? null,
           rightNow,
           openJobs,
           fixes90,

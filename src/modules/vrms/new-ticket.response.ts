@@ -163,6 +163,14 @@ export class NewTicketAssigneeLastOnTruckView {
   work!: string;
 }
 
+export class NewTicketAssigneeGarageView {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  @ApiProperty()
+  name!: string;
+}
+
 export class NewTicketAssigneeView {
   @ApiProperty({ format: 'uuid' })
   id!: string;
@@ -176,6 +184,13 @@ export class NewTicketAssigneeView {
     description: 'Lowercased; null with no login',
   })
   email!: string | null;
+
+  @ApiProperty({
+    type: () => NewTicketAssigneeGarageView,
+    nullable: true,
+    description: "The mechanic's own garage, null with none",
+  })
+  homeGarage!: NewTicketAssigneeGarageView | null;
 
   @ApiProperty({ type: NewTicketAssigneeRightNowView })
   rightNow!: NewTicketAssigneeRightNowView;
